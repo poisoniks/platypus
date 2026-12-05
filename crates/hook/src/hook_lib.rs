@@ -21,7 +21,7 @@ pub use impeccable_detect::config::{
 };
 use impeccable_detect::design_system::{load_design_system_for_cwd, resolve_design_md_path, resolve_design_sidecar_path, DesignSystem};
 use impeccable_detect::detect_text::{detect_text, TextOptions};
-use impeccable_detect::engines::{HtmlEngine, ScanOptions};
+use impeccable_detect::engines::ScanOptions;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -248,7 +248,7 @@ pub fn get_pending_path(cwd: &str) -> String {
 /// What the JS reached through `process.*`, `import.meta.url` and
 /// `lib/provider.mjs`: the process cwd, the environment, the command names
 /// printed in messages, and the detector engines.
-pub struct Runtime<'a> {
+pub struct Runtime {
     pub rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
     pub proc_cwd: String,
     pub env: HashMap<String, String>,
@@ -259,19 +259,17 @@ pub struct Runtime<'a> {
     pub hook_admin_command: String,
     /// The engine as the printed commands spell it (`'<self>'`).
     pub self_command: String,
-    pub html: &'a dyn HtmlEngine,
     /// `process.platform === 'win32'` (command-arg quoting).
     pub win32: bool,
     canonical_cache: std::cell::RefCell<HashMap<String, String>>,
 }
 
-impl<'a> Runtime<'a> {
+impl Runtime {
     pub fn new(
         proc_cwd: String,
         env: HashMap<String, String>,
         impeccable_command: String,
         self_cmd: &str,
-        html: &'a dyn HtmlEngine,
     ) -> Self {
         let win32 = cfg!(windows);
         let self_command = self_command_spelling(self_cmd, win32);
@@ -282,7 +280,6 @@ impl<'a> Runtime<'a> {
             impeccable_command,
             hook_admin_command: format!("{self_command} hooks"),
             self_command,
-            html,
             win32,
             canonical_cache: std::cell::RefCell::new(HashMap::new()),
         }
@@ -1880,14 +1877,8 @@ impl HookScanOptions {
         ScanOptions {
             inline_ignores: true,
             design_system: self.design_system.clone(),
-            viewport: None,
             profile: None,
             rule_pack: self.rule_pack,
-            keep_consent_banners: false,
-            keep_overlays: false,
-            unreported_rules: Vec::new(),
-            image_samples: impeccable_detect::engines::ImageSamples::CacheOnly,
-            ignored_linked_stylesheet: self.ignored_linked_stylesheet.clone(),
         }
     }
 }
@@ -2123,8 +2114,7 @@ pub fn design_system_options_for_file_content(
     HookScanOptions { rule_pack: rt.rule_pack, ignored_linked_stylesheet, ..design_system_options(config, root) }
 }
 
-/// The detector the hook drives: the regex engine from `impeccable-detect`
-/// and the static HTML engine through the `HtmlEngine` seam.
+/// The detector the hook drives: the text engine from `impeccable-detect`.
 pub fn detector_detect_text(
     content: &str,
     file_path: &str,
@@ -2138,17 +2128,6 @@ pub fn detector_detect_text(
         tokens: None,
     };
     detect_text(content, file_path, &opts)
-}
-
-pub fn detector_detect_html(
-    rt: &Runtime,
-    file_path: &str,
-    scan: &HookScanOptions,
-) -> Result<Vec<Finding>, String> {
-    let mut sink = std::io::sink();
-    rt.html
-        .detect_html(file_path, &scan.to_scan_options(), &mut sink)
-        .map_err(|e| e.message)
 }
 
 pub fn design_stale_note(rt: &Runtime) -> String {
@@ -3009,8 +2988,10 @@ pub fn normalize_scan_targets(
         if ordered.len() >= MAX_SCAN_TARGETS {
             break;
         }
-        let abs = if has_path_traversal(p) || jsp::is_absolute(p) {
+        let abs = if has_path_traversal(p) {
             p.clone()
+        } else if jsp::is_absolute(p) {
+            rt.resolve(&[p])
         } else {
             rt.resolve(&[base_cwd, p])
         };
@@ -3037,8 +3018,10 @@ pub fn expand_scan_targets(rt: &Runtime, primaries: &[String], project_cwd: &str
         if ordered.len() >= MAX_SCAN_TARGETS {
             return;
         }
-        let abs = if has_path_traversal(p) || jsp::is_absolute(p) {
+        let abs = if has_path_traversal(p) {
             p.to_string()
+        } else if jsp::is_absolute(p) {
+            rt.resolve(&[p])
         } else {
             rt.resolve(&[&base_cwd, p])
         };

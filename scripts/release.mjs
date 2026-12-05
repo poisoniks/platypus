@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Tags and publishes a GitHub release for one of the independently versioned
-// components: skill, cli, extension, engine.
+// components: skill, cli, engine.
 //
-// Usage: node scripts/release.mjs <skill|cli|extension|engine> [--channel beta] [--dry-run]
+// Usage: node scripts/release.mjs <skill|cli|engine> [--channel beta] [--dry-run]
 //
 // --channel beta (skill and cli): release from the unmerged release/… branch as
 // a GitHub prerelease, for the beta pointer and npm's beta tag (REN-2897).
@@ -61,21 +61,6 @@ const COMPONENTS = {
     tweetHeader: (v) => `Impeccable CLI v${v} is out.`,
     tweetCta: 'npm i -g impeccable',
   },
-  extension: {
-    manifest: 'extension/manifest.json',
-    tagPrefix: 'ext-v',
-    label: 'Extension',
-    changelogLabel: 'Extension v',
-    // The extension ships a vendored WASM detector and does not exec the engine
-    // binary, so it is exempt from the engine release-order guard.
-    engineGated: false,
-    buildCmd: 'bun run build:extension',
-    artifacts: ['dist/extension.zip', 'dist/extension-firefox.zip'],
-    postReleaseHint:
-      'Upload `dist/extension.zip` to the Chrome Web Store dashboard, and `dist/extension-firefox.zip` to addons.mozilla.org (AMO), to publish.',
-    tweetHeader: (v) => `Impeccable browser extension v${v} is out.`,
-    tweetCta: null,
-  },
   engine: {
     // Version comes from the root ENGINE_VERSION file, not a JSON manifest;
     // releaseEngine() below owns this component's whole flow.
@@ -100,7 +85,7 @@ if (channelAt !== -1) {
 const component = args.find((a) => !a.startsWith('--'));
 
 if (!component || !COMPONENTS[component]) {
-  console.error('usage: release.mjs <skill|cli|extension|engine> [--channel beta] [--dry-run]');
+  console.error('usage: release.mjs <skill|cli|engine> [--channel beta] [--dry-run]');
   process.exit(1);
 }
 if (channel !== 'stable' && channel !== 'beta') {
@@ -206,11 +191,7 @@ if (cfg.sibling) {
 // include_bytes!; tests/release.test.mjs fails when one is missing here.
 const ENGINE_SOURCE_PATHS = [
   'crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
-  'browser-bundle',
   'scripts/bundle-signing-keys.json',
-  'skill/scripts/live-browser*.js', 'skill/scripts/modern-screenshot.umd.js',
-  'ui/component-review/theme.css', 'ui/component-review/fonts',
-  'ui/component-review/vendor/*.css', 'ui/component-review/vendor/instrument-strip.js',
 ];
 if (cfg.engineGated && process.env.IMPECCABLE_SKIP_ENGINE_SOURCE_CHECK !== '1') {
   const engineTag = `engine-v${readEngineVersion(repoRoot)}`;
@@ -327,17 +308,6 @@ if (headerIdx === -1) {
   fail(`No changelog entry found for "${cfg.changelogLabel}${version}" in site/pages/changelog.astro. Add one before releasing.`);
 }
 
-// After the local checks: it reads another repository's main.
-if (component === 'extension') checkWalkHelpers();
-// Notes are the entry's bullet list. Scoping to <ul class="cf-items">
-// skips the optional lead paragraph, before/after figure, and stat row
-// that the headline release (v3.5.0) carries, so release notes stay clean.
-//
-// The search is bounded to this entry's own </article>. Unbounded, a version
-// whose list carried any other class was silently skipped and the NEXT
-// entry's bullets shipped as its release notes: every v4.0.x skill release
-// went out carrying v4.0.0's notes that way, and nothing failed. A mismatch
-// now stops the release instead of publishing another version's words.
 const articleEnd = changelogHtml.indexOf('</article>', headerIdx);
 if (articleEnd === -1) fail('Changelog entry markup is malformed.');
 // EVERY list in the entry, not the first. A long release is grouped into
@@ -574,32 +544,4 @@ async function releaseEngine() {
   console.log(`\n→ Next step: watch the release-engine workflow (${REPO_URL}/actions/workflows/release-engine.yml).`);
   console.log(`  It publishes the five binaries + .sha256 as ${REPO_URL}/releases/tag/${tag}.`);
   console.log('  Then publish the five @impeccable/cli-<os>-<arch> npm platform packages with `bun run release:platform-packages`, then release the CLI/skill.');
-}
-
-// The walk helpers the extension carries (extension/walks/page-helpers.js) are generated from the web app's own
-// helpers (pristine's scripts/gen-page-helpers.ts) and say their hash in every hello. Releasing helpers older than the
-// app's ships none of its fixes to the browsers that walk. Refuse unless they carry pristine main's PAGE_HELPERS_HASH,
-// read from a pristine checkout next to this one, or at PRISTINE_DIR.
-function checkWalkHelpers() {
-  step('Checking the walk helpers against pristine main');
-  const pristine = process.env.PRISTINE_DIR ?? path.resolve(repoRoot, '..', 'pristine');
-  if (!existsSync(path.join(pristine, '.git'))) fail(`No pristine checkout at ${pristine}. Set PRISTINE_DIR to one: the walk helpers are checked against its main.`);
-  try {
-    execSync('git fetch -q origin main', { cwd: pristine, stdio: 'ignore' });
-  } catch {
-    fail(`Could not fetch pristine's main in ${pristine}.`);
-  }
-  const registry = execSync('git show origin/main:src/outings/page-helpers.ts', { cwd: pristine, encoding: 'utf8' });
-  const want = /PAGE_HELPERS_HASH = '([0-9a-f]+)'/.exec(registry)?.[1];
-  if (!want) fail("pristine main's src/outings/page-helpers.ts names no PAGE_HELPERS_HASH.");
-  const file = path.join(repoRoot, 'extension', 'walks', 'page-helpers.js');
-  const have = existsSync(file) ? /export const HASH = '([0-9a-f]+)'/.exec(readFileSync(file, 'utf8'))?.[1] : undefined;
-  if (have !== want) {
-    fail(
-      `extension/walks carries walk helpers ${have ?? '(none)'}, but pristine main has ${want}. Regenerate them from a pristine ` +
-        `worktree at origin/main: bun --no-env-file --preload ./test/cloudflare-modules.preload.mjs scripts/gen-page-helpers.ts ` +
-        `${path.join(repoRoot, 'extension', 'walks')} , then commit them here.`,
-    );
-  }
-  ok(`walk helpers ${have} match pristine main`);
 }

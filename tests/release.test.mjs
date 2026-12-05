@@ -252,14 +252,12 @@ describe('release.mjs guards', () => {
   it('skill: counts files the engine compiles in from outside crates/', () => {
     tagEngine();
     fs.appendFileSync(path.join(workDir, 'scripts/bundle-signing-keys.json'), '\n');
-    write('skill/scripts/live-browser-dom.js', '// page js\n');
     git(workDir, 'add', '-A');
     git(workDir, 'commit', '-m', 'embedded inputs change after engine-v0.1.0');
     git(workDir, 'push', 'origin', 'main');
     const { code, stderr } = runReleaseWith(SOURCE_GUARD_ON, workDir, 'skill');
     assert.equal(code, 1);
     assert.match(stderr, /· scripts\/bundle-signing-keys\.json/);
-    assert.match(stderr, /· skill\/scripts\/live-browser-dom\.js/);
   });
 
   it('cli: counts an uncommitted engine source edit', () => {
@@ -302,15 +300,6 @@ describe('release.mjs guards', () => {
     const { code, stderr } = runReleaseWith(SOURCE_GUARD_ON, workDir, 'skill');
     assert.equal(code, 1);
     assert.match(stderr, /Local tag engine-v0\.1\.0 differs from origin's/);
-  });
-
-  it('extension: never runs the engine source guard', () => {
-    moveEngineSourcePastTag();
-    // The fixture has no extension changelog entry, so reaching that refusal
-    // proves the run went past where the source guard would have stopped it.
-    const { stdout, stderr } = runReleaseWith({ ...SOURCE_GUARD_ON, IMPECCABLE_SKIP_ENGINE_CHECK: '' }, workDir, 'extension');
-    assert.match(stderr, /No changelog entry found for "Extension v2\.0\.0"/);
-    assert.doesNotMatch(stdout, /engine source/);
   });
 
   it('dry-runs a clean skill release end to end', () => {
@@ -491,7 +480,7 @@ describe('release.mjs guards', () => {
   });
 
   it('beta: refuses a channel on components that have none, and an unknown channel', () => {
-    for (const comp of ['engine', 'extension']) {
+    for (const comp of ['engine']) {
       const { code, stderr } = runRelease(workDir, comp, '--channel', 'beta');
       assert.notEqual(code, 0, comp);
       assert.match(stderr, /has no channel/);
@@ -550,43 +539,13 @@ describe('release.mjs guards', () => {
   });
 
   it('refuses when the changelog entry is missing', () => {
-    write('extension/manifest.json', JSON.stringify({ version: '3.0.0' }));
+    write('package.json', JSON.stringify({ name: 'impeccable', version: '3.0.0' }));
     git(workDir, 'add', '-A');
     git(workDir, 'commit', '-m', 'bump without changelog');
     git(workDir, 'push', 'origin', 'main');
-    const { code, stderr } = runRelease(workDir, 'extension');
+    const { code, stderr } = runRelease(workDir, 'cli');
     assert.equal(code, 1);
-    assert.match(stderr, /No changelog entry found for "Extension v3\.0\.0"/);
-  });
-
-  // Catches an extension released with walk helpers older than the web app's (its stand-in and secret-typing fixes
-  // shipped nowhere): the release reads pristine main's PAGE_HELPERS_HASH and refuses any other.
-  it('extension: refuses walk helpers that differ from pristine main, and passes ones that match', () => {
-    const pristine = path.join(root, 'pristine');
-    const pristineOrigin = path.join(root, 'pristine-origin.git');
-    execFileSync('git', ['init', '--bare', pristineOrigin]);
-    fs.mkdirSync(path.join(pristine, 'src', 'outings'), { recursive: true });
-    git(pristine, 'init', '-b', 'main');
-    git(pristine, 'config', 'user.email', 'test@example.com');
-    git(pristine, 'config', 'user.name', 'Release Test');
-    fs.writeFileSync(path.join(pristine, 'src', 'outings', 'page-helpers.ts'), "export const PAGE_HELPERS_HASH = 'aaaa1111';\n");
-    git(pristine, 'add', '-A');
-    git(pristine, 'commit', '-m', 'helpers');
-    git(pristine, 'remote', 'add', 'origin', pristineOrigin);
-    git(pristine, 'push', '-u', 'origin', 'main');
-    const release = (hash) => {
-      write('site/pages/changelog.astro', `${CHANGELOG}<article>\n  <div class="changelog-version-header"><span class="cf-version">Extension v2.0.0</span></div>\n  <ul class="cf-items">\n    <li><strong>Walks.</strong> Fresh helpers.</li>\n  </ul>\n</article>\n`);
-      write('extension/walks/page-helpers.js', `export const HASH = '${hash}';\n`);
-      git(workDir, 'add', '-A');
-      git(workDir, 'commit', '-m', `helpers ${hash}`);
-      git(workDir, 'push', 'origin', 'main');
-      return runReleaseWith({ PRISTINE_DIR: pristine }, workDir, 'extension');
-    };
-    const stale = release('bbbb2222');
-    assert.equal(stale.code, 1);
-    assert.match(stale.stderr, /walk helpers bbbb2222, but pristine main has aaaa1111/);
-    const fresh = release('aaaa1111');
-    assert.match(fresh.stdout, /walk helpers aaaa1111 match pristine main/);
+    assert.match(stderr, /No changelog entry found for "CLI v3\.0\.0"/);
   });
 
   it('refuses when a release artifact is missing', () => {

@@ -1029,7 +1029,28 @@ fn extract_finding_ignore_value_raw(finding: &Finding, rule: &str) -> String {
 
 /// JS `decodeURIComponent` with the source's `try { } catch { raw }` fallback.
 pub fn decode_uri_component(s: &str) -> String {
-    impeccable_core::browser::driver::decode_uri_component(s).unwrap_or_else(|| s.to_string())
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return s.to_string();
+            }
+            let Some(hi) = (bytes[i + 1] as char).to_digit(16) else {
+                return s.to_string();
+            };
+            let Some(lo) = (bytes[i + 2] as char).to_digit(16) else {
+                return s.to_string();
+            };
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
 re!(

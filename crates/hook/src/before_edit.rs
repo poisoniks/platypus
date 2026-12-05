@@ -9,7 +9,6 @@
 
 use impeccable_core::findings::Finding;
 use impeccable_core::js;
-use impeccable_detect::file_system::uses_html_engine;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -507,33 +506,6 @@ fn relative_path(rt: &Runtime, file_path: &str, cwd: &str) -> String {
     jsp::to_posix(&rel)
 }
 
-/// JS: detectProposedHtml(detector, content, filePath, scanOptions)
-fn detect_proposed_html(
-    rt: &Runtime,
-    content: &str,
-    file_path: &str,
-    scan: &HookScanOptions,
-) -> Result<Vec<Finding>, String> {
-    let base = std::env::temp_dir();
-    let stamp = format!("{}{}", std::process::id(), now_ms() as u64);
-    let dir = base.join(format!("impeccable-pre-{stamp}"));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(jsp::basename(file_path));
-    let result = (|| {
-        std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
-        let findings = detector_detect_html(rt, &tmp.to_string_lossy(), scan)?;
-        Ok(findings
-            .into_iter()
-            .map(|mut f| {
-                f.file = file_path.to_string();
-                f
-            })
-            .collect())
-    })();
-    let _ = std::fs::remove_dir_all(&dir);
-    result
-}
-
 /// JS: cursorBlockMessage(findings, filePath, config, cwd, footerMode, reserveChars)
 fn cursor_block_message(
     rt: &Runtime,
@@ -821,26 +793,7 @@ fn main_flow(rt: &Runtime, stdin: &str) -> Out {
         return skip(&audit, "config-ignore-file");
     }
     let scan = design_system_options_for_file_content(rt, &config, &cwd, &file_path, Some(&content));
-    let use_html_engine = uses_html_engine(&file_path, &config.extensions);
-    let findings = if use_html_engine {
-        match detect_proposed_html(rt, &content, &file_path, &scan) {
-            Ok(f) => f,
-            Err(_) => {
-                return allow(
-                    ext(
-                        &audit,
-                        vec![
-                            ("error", Value::from("detector-threw")),
-                            ("durationMs", ms(started)),
-                        ],
-                    ),
-                    vec![],
-                )
-            }
-        }
-    } else {
-        detector_detect_text(&content, &file_path, &scan)
-    };
+    let findings = detector_detect_text(&content, &file_path, &scan);
     let raw_count = findings.len();
     let filtered = filter_findings(findings, &config);
     if filtered.is_empty() {

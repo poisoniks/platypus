@@ -184,11 +184,26 @@ function execBash(workspace, command, timeoutMs = 20_000, extraEnv = {}) {
     // Model credentials belong to generateText, not to child image helpers.
     // Real decision pages have browser E2E; this suite has a structured user.
     const shellEnv = withoutProviderKeys({ ...process.env, ...extraEnv });
+    const childEnv = {
+      ...shellEnv,
+      ...(ENGINE_BIN ? { IMPECCABLE_BIN: ENGINE_BIN } : {}),
+      IMPECCABLE_QUESTION_DISABLED: '1',
+      IMPECCABLE_TELEMETRY_CHANNEL: 'test',
+    };
+    if (process.platform === 'win32') {
+      childEnv.WSLENV = [
+        process.env.WSLENV,
+        'IMPECCABLE_BIN/p',
+        'IMPECCABLE_QUESTION_DISABLED',
+        'IMPECCABLE_TELEMETRY_CHANNEL',
+        'OPENAI_API_KEY',
+      ].filter(Boolean).join(':');
+    }
     const proc = spawn('bash', ['-lc', command], {
       cwd: workspace,
       // The agent may roll against the live API: tag its roll and choice
       // requests as test traffic so they stay out of the choice dataset.
-      env: { ...shellEnv, ...(ENGINE_BIN ? { IMPECCABLE_BIN: ENGINE_BIN } : {}), IMPECCABLE_QUESTION_DISABLED: '1', IMPECCABLE_TELEMETRY_CHANNEL: 'test' },
+      env: childEnv,
     });
     let stdout = '';
     let stderr = '';

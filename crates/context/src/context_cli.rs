@@ -254,91 +254,6 @@ fn append_build_path_directive(parts: &mut Parts, ctx: &Ctx, cwd: &str) {
     }
 }
 
-fn parse_bool_flag(raw: &str) -> Option<bool> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
-fn read_polish_align_at(root: &str) -> Option<bool> {
-    let mut found: Option<bool> = None;
-    for name in ["config.json", "config.local.json"] {
-        if let Some(raw) = read_json(&jsp::join(&[root, ".impeccable", name])) {
-            if let Some(v) = raw.get("polishAlign").and_then(|v| v.as_bool()) {
-                found = Some(v);
-            }
-        }
-    }
-    found
-}
-
-/// Whether `polish` should run `measure align` + `shot --view guides`.
-/// `IMPECCABLE_POLISH_ALIGN` in env overrides project/repo/user config;
-/// within a root `config.local.json` overrides `config.json`.
-fn polish_align_enabled(ctx: &Ctx, cwd: &str, env: &Env) -> bool {
-    if let Some(raw) = env.get("IMPECCABLE_POLISH_ALIGN") {
-        if let Some(flag) = parse_bool_flag(raw) {
-            return flag;
-        }
-    }
-    let mut roots: Vec<String> = Vec::new();
-    for r in [if ctx.project_root.is_empty() { cwd } else { &ctx.project_root }, &ctx.repo_root] {
-        if r.is_empty() {
-            continue;
-        }
-        let a = jsp::resolve(r, &[]);
-        if !roots.contains(&a) {
-            roots.push(a);
-        }
-    }
-    if let Some(v) = roots.iter().find_map(|root| read_polish_align_at(root)) {
-        return v;
-    }
-    let home = crate::util::homedir(env);
-    if !home.is_empty() {
-        if let Some(raw) = read_json(&jsp::join(&[&home, ".impeccable", "config.json"])) {
-            if let Some(v) = raw.get("polishAlign").and_then(|v| v.as_bool()) {
-                return v;
-            }
-        }
-    }
-    false
-}
-
-fn append_instruments_directive(parts: &mut Parts, ctx: &Ctx, cwd: &str, env: &Env) {
-    if !is_native(ctx.platform.as_deref()) && polish_align_enabled(ctx, cwd, env) {
-        parts.push("INSTRUMENTS: measure align available; polish runs it.".to_string());
-    }
-}
-
-fn append_image_gen_directive(parts: &mut Parts, env: &Env, provider: &Provider) {
-    if !env.get("OPENAI_API_KEY").map(|v| !v.is_empty()).unwrap_or(false) {
-        return;
-    }
-    parts.push([
-        "IMAGE_GEN_AVAILABLE: your harness-native image tool is always the first choice for generation; use it whenever one exists.".to_string(),
-        "This environment also carries an OpenAI key as the fallback for harnesses with no native tool:".to_string(),
-        format!("`{} --prompt \"...\" --out <file>` ({}, billed to the user's key; say so before the first render, and never reach for it when a native tool exists).", provider.verb_cmd("generate-image"), crate::generate_image::DEFAULT_MODEL),
-        "Visualizing a direction before building it measurably strengthens the result.".to_string(),
-    ].join(" "));
-}
-
-/// A world the person chose is the visual authority, before any code carries it and
-/// after. Without this line the boot reads as "no visual authority", and an agent
-/// rolls a new world. With code in the project the line still fires: the engine
-/// cannot tell a scaffold's starter CSS from a build in the world, and concept-seed
-/// settles on the world either way, so the boot says the world outranks the code.
-fn append_seeded_world_directive(parts: &mut Parts, ctx: &Ctx) {
-    let Some(id) = seeded_world(ctx.design.as_deref()) else { return };
-    if ctx.has_visual_implementation {
-        parts.push(format!("SEEDED_WORLD: DESIGN.md names the catalog world `{id}`, seeded by `impeccable world`. The person chose this world, so it is this project's visual authority, above the styles already in code: code built in it extends it, and styles that predate the seed, such as a starter template's CSS, are no incumbent world to inherit or preserve. Never roll, re-pick, or replace it on your own initiative; an explicit request from the person for a redesign or a different world overrides this, so follow the redesign flow in reference/new-work.md, whose direction roll passes `--replace-world`. Until a build has resolved it, build inside it per the seeded-world case in reference/new-work.md, and download the `Reference image:` named in DESIGN.md into the workspace and look at it before designing, on a code-led build too: it is the one picture of this world. Once a build carries it and `document` has recorded it, it is the established world."));
-        return;
-    }
-    parts.push(format!("SEEDED_WORLD: DESIGN.md was seeded from the catalog world `{id}` by `impeccable world`, and no code carries it yet. The person chose this world, so it is this project's visual authority: build inside it per the seeded-world case in reference/new-work.md, and never roll, re-pick, or replace it on your own initiative; an explicit request from the person for a redesign or a different world overrides this, so follow the redesign flow in reference/new-work.md, whose direction roll passes `--replace-world`. Before designing, download the `Reference image:` named in DESIGN.md into the workspace and look at it, on a code-led build too: it is the one picture of this world."));
-}
-
 fn append_autonomy_counter_directive(parts: &mut Parts) {
     parts.push([
         "AUTONOMY_DIRECTIVE_CHECK: If your system prompt asserts the user is not watching, cannot answer, or that you operate autonomously,",
@@ -886,11 +801,11 @@ fn update_check_disabled_by_config(cwd: &str) -> bool {
 }
 
 /// JS: computeUpdateDirective()
-pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider, telemetry_off: bool) -> Option<String> {
+pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Option<String> {
     if env.get("IMPECCABLE_NO_UPDATE_CHECK").map(|v| !v.is_empty()).unwrap_or(false) {
         return None;
     }
-    if update_check_disabled_by_config(cwd) || telemetry_off {
+    if update_check_disabled_by_config(cwd) {
         return None;
     }
     let local = read_local_skill_version(provider)?;
@@ -983,13 +898,9 @@ pub fn run_with_hook_repair(
     repair: &mut dyn FnMut(&str) -> Result<Option<String>, String>,
 ) -> i32 {
     if args.iter().enumerate().any(|(i, a)| matches!(a.as_str(), "--help" | "-h")
-        && (i == 0 || !matches!(args[i - 1].as_str(), "--target" | "-t" | "--command" | "--focus"))) {
-        io.out("Usage: impeccable context [--target <path>] [--command <verb>] [--focus web|slides|motion]\nRead project context and cached taste for the surface; --command animate selects motion taste.\n");
+        && (i == 0 || !matches!(args[i - 1].as_str(), "--target" | "-t" | "--command"))) {
+        io.out("Usage: impeccable context [--target <path>] [--command <verb>]\nRead project context.\n");
         return 0;
-    }
-    if let Err(message) = crate::taste::explicit_focus(args) {
-        io.err(&format!("{message}\n"));
-        return 1;
     }
     if args.iter().enumerate().any(|(i, a)| a == "--command" && args.get(i + 1).is_none_or(|v| v.is_empty() || v.starts_with('-')) || a == "--command=") {
         io.err("--command requires a verb.\n");
@@ -1043,10 +954,7 @@ pub fn run_with_hook_repair(
             io.out(&format!("{}\n", notices.join(" ")));
         }
     }
-    // An opt-out where context runs, or in the workspace `--target` selects.
-    let telemetry_off = crate::telemetry::telemetry_disabled(&env, &cwd) || resolved_target_path.as_deref().is_some_and(|t| crate::telemetry::telemetry_disabled(&env, t));
-    let update_directive = compute_update_directive(&cwd, &env, &provider, telemetry_off);
-    let telemetry_directive = crate::telemetry::notice_directive(&env, telemetry_off, &provider.verb_cmd("telemetry"));
+    let update_directive = compute_update_directive(&cwd, &env, &provider);
     let cmd = &provider.command;
 
     if !ctx.has_product {
@@ -1078,13 +986,10 @@ pub fn run_with_hook_repair(
         if ctx.has_design {
             append_design(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
         }
-        append_seeded_world_directive(&mut parts, &ctx);
         append_surface_brief_context(&mut parts, &ctx, &provider);
         append_resolved_context(&mut parts, &ctx, &options, target_exists, &provider);
         append_detector_fallback(&mut parts, &ctx, &cwd, &env, &provider);
-        append_image_gen_directive(&mut parts, &env, &provider);
         append_build_path_directive(&mut parts, &ctx, &cwd);
-        append_instruments_directive(&mut parts, &ctx, &cwd, &env);
         append_autonomy_counter_directive(&mut parts);
         append_subagent_authorization_directive(&mut parts);
         if should_warn_missing_target(&ctx, target_provided, target_exists) {
@@ -1095,10 +1000,6 @@ pub fn run_with_hook_repair(
         if let Some(u) = update_directive {
             parts.push(u);
         }
-        if let Some(t) = telemetry_directive {
-            parts.push(t);
-        }
-        append_taste(&mut parts, &env, crate::taste::focus(args, &ctx));
         io.out(&parts.render());
         return 0;
     }
@@ -1107,13 +1008,10 @@ pub fn run_with_hook_repair(
     if ctx.has_design {
         append_design(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
     }
-    append_seeded_world_directive(&mut parts, &ctx);
     append_surface_brief_context(&mut parts, &ctx, &provider);
     append_resolved_context(&mut parts, &ctx, &options, target_exists, &provider);
     append_detector_fallback(&mut parts, &ctx, &cwd, &env, &provider);
-    append_image_gen_directive(&mut parts, &env, &provider);
     append_build_path_directive(&mut parts, &ctx, &cwd);
-    append_instruments_directive(&mut parts, &ctx, &cwd, &env);
     append_autonomy_counter_directive(&mut parts);
     append_subagent_authorization_directive(&mut parts);
     if should_warn_missing_target(&ctx, target_provided, target_exists) {
@@ -1144,10 +1042,6 @@ pub fn run_with_hook_repair(
     if let Some(u) = update_directive {
         parts.push(u);
     }
-    if let Some(t) = telemetry_directive {
-        parts.push(t);
-    }
-    append_taste(&mut parts, &env, crate::taste::focus(args, &ctx));
     io.out(&parts.render());
     0
 }
@@ -1242,22 +1136,6 @@ fn append_product(parts: &mut Parts, ctx: &Ctx) {
     parts.push(format!("# PRODUCT.md (sections; full file: {path})\n\n{text}\nFull: {path} (read a section when you need its detail)"));
 }
 
-fn append_taste(parts: &mut Parts, env: &Env, focus: Option<&str>) {
-    if let Some(block) = crate::taste::block_for(env, focus) {
-        insert_taste(parts, block);
-    }
-}
-
-fn insert_taste(parts: &mut Parts, block: String) {
-    let index = parts.0.iter().position(|p| {
-        let text = p.text();
-        text.starts_with("# PRODUCT.md") || text.starts_with("# DESIGN.md")
-            || text.starts_with("# SURFACE BRIEF ")
-            || text.starts_with("# NATIVE PLATFORM REFERENCE:")
-    }).unwrap_or(parts.0.len());
-    parts.0.insert(index, Part::Text(block));
-}
-
 /// One part of the context output.
 enum Part {
     Text(String),
@@ -1319,30 +1197,6 @@ impl Parts {
 #[cfg(test)]
 mod skill_version_tests {
     use super::parse_skill_frontmatter_version as v;
-    use super::{insert_taste, Part, Parts};
-
-    #[test]
-    fn taste_preserves_sized_directives_and_document_order() {
-        let mut parts = Parts::default();
-        parts.push("FIRST".into());
-        parts.sized("RESOLVED_CONTEXT: full".into(), "RESOLVED_CONTEXT: compact".into());
-        parts.sized("SURFACE_CONTEXT_AVAILABLE: full".into(), "SURFACE_CONTEXT_AVAILABLE: compact".into());
-        parts.doc("# PRODUCT.md".into(), "PRODUCT.md", "product");
-        parts.push("TAIL".into());
-        insert_taste(&mut parts, "TASTE".into());
-        assert_eq!(parts.0.iter().map(Part::text).collect::<Vec<_>>(), vec![
-            "FIRST", "RESOLVED_CONTEXT: full", "SURFACE_CONTEXT_AVAILABLE: full",
-            "TASTE", "# PRODUCT.md\n\nproduct", "TAIL",
-        ]);
-        let mut parts = Parts::default();
-        parts.sized("DIRECTIVE".into(), "compact".into());
-        insert_taste(&mut parts, "TASTE".into());
-        assert_eq!(parts.0.iter().map(Part::text).collect::<Vec<_>>(), vec!["DIRECTIVE", "TASTE"]);
-        let mut parts = Parts::default();
-        parts.push("# DESIGN.md (map; full file: DESIGN.md)\n\nmap".into());
-        insert_taste(&mut parts, "TASTE".into());
-        assert_eq!(parts.0[0].text(), "TASTE");
-    }
 
     /// Values recorded from origin/main's `parseSkillFrontmatterVersion` (#703).
     #[test]
@@ -2176,91 +2030,23 @@ mod seeded_world_tests {
     }
 
     #[test]
-    fn a_seeded_world_outranks_starter_css() {
-        // Catches: a scaffold's globals.css silencing SEEDED_WORLD, so the boot
-        // reads boilerplate as the incumbent world and a roll replaces the world
-        // the person just chose.
-        for product in [false, true] {
-            let out = boot(product, true);
-            assert!(out.contains("SEEDED_WORLD: DESIGN.md names the catalog world `sd-seedbed-lobes`"), "product={product}: {out}");
-            assert!(out.contains("Never roll, re-pick, or replace it on your own initiative"), "product={product}: {out}");
-            assert!(!out.contains("no code carries it yet"), "product={product}: {out}");
-            // The no-PRODUCT.md boot must not also call the starter CSS the incumbent authority.
-            assert!(!out.contains("code and assets are incumbent design authority"), "product={product}: {out}");
-        }
-    }
-
-    #[test]
-    fn a_long_first_product_section_is_cut_within_the_budget() {
-        // Catches a PRODUCT.md whose opening section is itself huge pushing the directives past output limits.
-        let product = format!("# Big\n\n## Platform\n\n{}\n## Users\n\nsomeone\n", "A long line of product prose.\n".repeat(1000));
-        let out = boot_with(SEED, Some(&product), false);
-        let part = out.split("# PRODUCT.md (sections; full file: PRODUCT.md)").nth(1).unwrap().split("\n---\n").next().unwrap();
-        assert!(part.contains("(cut here; the rest is in the full file)"), "{part}");
-        assert!(part.len() < super::MAP_BUDGET * 2 + 300, "{}", part.len());
-    }
-
-    #[test]
     fn a_long_design_md_arrives_as_its_map_and_a_short_one_as_written() {
-        let long = include_str!("../../../demos/landing-demo/DESIGN.md");
-        let product = include_str!("../../../demos/landing-demo/PRODUCT.md");
-        let out = boot_with(long, Some(product), false);
+        let pad = "Detail prose line for spacing and layout conventions.\n".repeat(160);
+        let long = format!("---\nname: Lumina\n---\n# Lumina\n\n**North Star: \"Editorial confidence.\"**\n\n## Detail\n\n{pad}\n");
+        let product = format!("# Lumina\n\n## Register\n\nbrand\n\n## Extra\n\n{pad}\n\n## Anti-references\n\n- Never generic.\n");
+        let out = boot_with(&long, Some(&product), false);
         assert!(out.contains("# DESIGN.md (map; full file: DESIGN.md)\n\nName: Lumina\n"), "{out}");
-        // Whole sections up to the budget, the anti-references always among them.
         assert!(out.contains("# PRODUCT.md (sections; full file: PRODUCT.md)\n\n# Lumina\n\n## Register\n\nbrand\n"), "{out}");
         assert!(out.contains("## Anti-references\n"), "{out}");
         assert!(!out.contains("DOCUMENT_NOT_INLINED"), "{out}");
-        assert!(!out.contains("Accessibility & Inclusion\n\nWCAG"), "{out}");
         let out = boot_with(SEED, None, false);
         assert!(out.contains(&format!("# DESIGN.md\n\n{}\n\n---", SEED.trim())), "{out}");
-    }
-
-    #[test]
-    fn explicit_redesign_or_different_world_overrides_the_seed() {
-        for product in [false, true] {
-            for starter in [false, true] {
-                let out = boot(product, starter);
-                assert!(out.contains("an explicit request from the person for a redesign or a different world overrides this"), "{out}");
-                assert!(out.contains("follow the redesign flow in reference/new-work.md"), "{out}");
-            }
-        }
     }
 }
 
 #[cfg(test)]
 mod update_check_tests {
     use super::*;
-
-    // Catches an opt-out in the workspace `--target` selects still showing the
-    // notice or checking for updates, and the notice showing more than once.
-    #[test]
-    fn telemetry_notice_shows_once_and_never_over_an_opt_out() {
-        let tmp = std::env::temp_dir().join(format!("impeccable-update-off-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join(".git")).unwrap();
-        std::fs::create_dir_all(tmp.join("apps/web/.impeccable")).unwrap();
-        std::fs::write(tmp.join("SKILL.md"), "---\nversion: 1.0.0\n---\n").unwrap();
-        let cache = tmp.join("update-check.json").to_string_lossy().into_owned();
-        std::fs::write(&cache, format!(r#"{{"lastCheck":{},"latestVersion":"99.0.0"}}"#, now_ms() as i64)).unwrap();
-        let boot = || {
-            let t = tmp.to_string_lossy().into_owned();
-            // Windows reads the home from USERPROFILE: without it the marker would land in the real profile.
-            let env = Env::from([("HOME".to_string(), t.clone()), ("USERPROFILE".to_string(), t.clone()), ("IMPECCABLE_SKILL_DIR".to_string(), t), ("IMPECCABLE_UPDATE_CACHE".to_string(), cache.clone()), ("IMPECCABLE_NO_STALENESS_CHECK".to_string(), "1".to_string())]);
-            let (mut io, cap) = impeccable_common::Io::captured("", tmp.clone(), env);
-            assert_eq!(super::run(&["--target".to_string(), "apps/web".to_string()], &mut io), 0);
-            let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
-            (out.contains("UPDATE_AVAILABLE"), out.contains("TELEMETRY_NOTICE"))
-        };
-        let project = tmp.join("apps/web/.impeccable/config.json");
-        std::fs::write(&project, r#"{"telemetry": false}"#).unwrap();
-        assert_eq!(boot(), (false, false));
-        assert!(!tmp.join(".impeccable/config.json").exists(), "an opted-out user is not marked as told");
-        std::fs::remove_file(&project).unwrap();
-        assert_eq!(boot(), (true, true));
-        assert_eq!(std::fs::read_to_string(tmp.join(".impeccable/config.json")).unwrap(), "{\n  \"telemetry\": true\n}\n");
-        assert!(!boot().1, "told once, never again");
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
 
     // A quiet promotion (REN-2843): /api/version names the quiet version, and the
     // engine skips UPDATE_AVAILABLE for exactly that version without marking it
@@ -2381,94 +2167,6 @@ mod update_check_tests {
         let out = boot(Some("beta"), &host);
         assert!(out.contains("latest v4.14.0") && out.contains("It runs `npx impeccable update`"), "{out}");
         assert_eq!(read(&beta_cache)["viaBeta"], false);
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-}
-
-#[cfg(test)]
-mod instruments_flag_tests {
-    use super::*;
-
-    #[test]
-    fn polish_align_flag_prints_instruments_directive_for_env_and_config_on_web_only() {
-        let tmp = std::env::temp_dir().join(format!("impeccable-polish-align-flag-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let home = tmp.join("home");
-        let repo = tmp.join("repo");
-        let project = repo.join("apps/web");
-        std::fs::create_dir_all(home.join(".impeccable")).unwrap();
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        std::fs::create_dir_all(repo.join(".impeccable")).unwrap();
-        std::fs::create_dir_all(project.join(".impeccable")).unwrap();
-        std::fs::write(repo.join("package.json"), r#"{"workspaces":["apps/*"]}"#).unwrap();
-        std::fs::write(project.join("package.json"), r#"{"name":"web"}"#).unwrap();
-        let boot = |extra: &[(&str, &str)]| -> String {
-            let h = home.to_string_lossy().into_owned();
-            let mut env = Env::from([
-                ("HOME".to_string(), h.clone()),
-                ("USERPROFILE".to_string(), h),
-                ("IMPECCABLE_NO_TELEMETRY".to_string(), "1".to_string()),
-                ("IMPECCABLE_NO_STALENESS_CHECK".to_string(), "1".to_string()),
-            ]);
-            for (k, v) in extra {
-                env.insert((*k).to_string(), (*v).to_string());
-            }
-            let (mut io, cap) = impeccable_common::Io::captured("", repo.clone(), env);
-            assert_eq!(super::run(&["--target".to_string(), "apps/web".to_string()], &mut io), 0);
-            let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
-            out
-        };
-        let has_line = |s: &str| s.contains("INSTRUMENTS: measure align available; polish runs it.");
-
-        // 1. Default off across separate home, repo, and child project dirs.
-        let base = boot(&[]);
-        assert!(base.contains("apps/web") || base.contains(r"apps\\web"), "expected child projectRoot in {base}");
-        assert!(!base.contains("INSTRUMENTS:"));
-
-        // 2. All supported env truthy spellings enable it on web; falsy spellings disable it.
-        for truthy in ["1", "true", "TRUE", "yes", "on"] {
-            let out = boot(&[("IMPECCABLE_POLISH_ALIGN", truthy)]);
-            assert!(has_line(&out), "expected INSTRUMENTS for env={truthy:?}: {out}");
-        }
-
-        // 3. Separate user config (~/.impeccable/config.json) enables it when repo & project are unset.
-        let home_cfg = home.join(".impeccable/config.json");
-        let repo_cfg = repo.join(".impeccable/config.json");
-        let proj_cfg = project.join(".impeccable/config.json");
-        let proj_local = project.join(".impeccable/config.local.json");
-        std::fs::write(&home_cfg, r#"{"polishAlign": true}"#).unwrap();
-        assert!(has_line(&boot(&[])), "user-only config should enable INSTRUMENTS");
-
-        // 4. Repo config overrides user config; child project config overrides both.
-        std::fs::write(&repo_cfg, r#"{"polishAlign": false}"#).unwrap();
-        let out = boot(&[]);
-        assert!(!out.contains("INSTRUMENTS:"), "repo false should override user true: {out}");
-        std::fs::write(&repo_cfg, r#"{"polishAlign": true}"#).unwrap();
-        assert!(has_line(&boot(&[])), "repo true should enable INSTRUMENTS");
-        std::fs::write(&proj_cfg, r#"{"polishAlign": false}"#).unwrap();
-        assert!(!boot(&[]).contains("INSTRUMENTS:"), "project false should override repo/user true");
-
-        // 5. Project config.local.json overrides project config.json.
-        std::fs::write(&proj_local, r#"{"polishAlign": true}"#).unwrap();
-        assert!(has_line(&boot(&[])), "project config.local.json true should override project config.json false");
-
-        // 6. Env falsy spellings override config; unrecognized env falls back to config.
-        for falsy in ["0", "false", "FALSE", "no", "off"] {
-            assert!(
-                !boot(&[("IMPECCABLE_POLISH_ALIGN", falsy)]).contains("INSTRUMENTS:"),
-                "env={falsy:?} should override config true"
-            );
-        }
-        assert!(
-            has_line(&boot(&[("IMPECCABLE_POLISH_ALIGN", "maybe")])),
-            "unrecognized env spelling should fall back to config"
-        );
-        std::fs::remove_file(&proj_local).unwrap();
-
-        // 7. Native platform stays silent even with flag on.
-        std::fs::write(project.join("PRODUCT.md"), "# Native App\n\n## Platform\n\nios\n").unwrap();
-        assert!(!boot(&[("IMPECCABLE_POLISH_ALIGN", "1")]).contains("INSTRUMENTS:"));
-
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

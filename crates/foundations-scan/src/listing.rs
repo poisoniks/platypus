@@ -116,15 +116,9 @@ impl ListingScan {
         if self.facts.contains_key(path) {
             return;
         }
-        let stylesheet_unresolved = *size <= MAX_FILE
-            && text.is_some_and(|text| {
-                matches!(crate::ext(path), "html" | "htm")
-                    && text.to_ascii_lowercase().contains("<link")
-                    && listing_unread_stylesheet(&self.file_sizes, path, text)
-            });
         let mut fact = text
             .filter(|text| *size <= MAX_FILE && !text.as_bytes().iter().take(8192).any(|b| *b == 0))
-            .map(|text| FileFacts::from_text(path, text, stylesheet_unresolved));
+            .map(|text| FileFacts::from_text(path, text));
         let whole_candidate_bytes = fact
             .as_ref()
             .and_then(|fact| fact.whole.as_ref())
@@ -201,10 +195,6 @@ impl ListingScan {
         self.max_text_bytes_alive
     }
 }
-
-/// Where the listing's paths sit for the stylesheet test, which resolves
-/// links as absolute paths.
-const VIRTUAL_ROOT: &str = "/repo";
 
 struct Listing<'a> {
     sizes: BTreeMap<&'a str, u64>,
@@ -347,37 +337,4 @@ impl Source for Listing<'_> {
             complete: !self.options.capped,
         }
     }
-
-    fn unread_stylesheet(&self, page: &str, doc: &impeccable_html::dom::StaticDocument) -> bool {
-        listing_unread_stylesheet_doc(|path| self.sizes.contains_key(path), page, doc)
-    }
-}
-
-fn listing_unread_stylesheet(sizes: &BTreeMap<String, u64>, page: &str, text: &str) -> bool {
-    let doc = impeccable_html::dom::StaticDocument::parse(text);
-    listing_unread_stylesheet_doc(|path| sizes.contains_key(path), page, &doc)
-}
-
-fn listing_unread_stylesheet_doc(
-    listed: impl Fn(&str) -> bool,
-    page: &str,
-    doc: &impeccable_html::dom::StaticDocument,
-) -> bool {
-    let dir = match page.rfind('/') {
-        Some(i) => format!("{VIRTUAL_ROOT}/{}", &page[..i]),
-        None => VIRTUAL_ROOT.to_string(),
-    };
-    let is_file = |path: &str| {
-        path.strip_prefix(VIRTUAL_ROOT)
-            .and_then(|path| path.strip_prefix(['/', '\\']))
-            .map(|path| path.replace('\\', "/"))
-            .is_some_and(|path| listed(path.as_str()))
-    };
-    let exists = |path: &str| {
-        is_file(path)
-            || path
-                .strip_prefix(VIRTUAL_ROOT)
-                .is_some_and(|r| matches!(r, "/.git" | "\\.git"))
-    };
-    impeccable_html::cascade::has_unread_stylesheet_in(doc, &dir, &is_file, &exists)
 }

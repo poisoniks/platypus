@@ -95,14 +95,7 @@ pub trait Source {
         let Some(text) = text_of(bytes) else {
             return FactRead::Unreadable;
         };
-        let unread =
-            if matches!(ext(path), "html" | "htm") && text.to_ascii_lowercase().contains("<link") {
-                let doc = impeccable_html::dom::StaticDocument::parse(&text);
-                self.unread_stylesheet(path, &doc)
-            } else {
-                false
-            };
-        FactRead::Present(FileFacts::from_text(path, &text, unread))
+        FactRead::Present(FileFacts::from_text(path, &text))
     }
     /// Read and summarize one tracked file for the secrets check. Listing
     /// sources can answer from per-file secret facts and never return text.
@@ -132,9 +125,6 @@ pub trait Source {
     fn read_whole(&self, path: &str, limit: u64) -> Option<Vec<u8>>;
     /// The files git tracks under the root, for the secrets scan.
     fn tracked(&self) -> Tracked;
-    /// Whether a page links a local stylesheet that isn't there to read:
-    /// `impeccable_html`'s own test, resolved from `page`'s folder.
-    fn unread_stylesheet(&self, page: &str, doc: &impeccable_html::dom::StaticDocument) -> bool;
     /// The repository's top when the root is a folder inside it: a source
     /// whose [`Source::files`] lists just the [`TOP_CONFIG`] files there
     /// (and `.github/workflows/*`).
@@ -245,7 +235,6 @@ pub struct FileFacts {
     whole: Option<Rc<str>>,
     bytes: usize,
     inline_ignore: bool,
-    page_unresolved: bool,
     php_page: bool,
     ci_test: bool,
     ci_trigger: bool,
@@ -312,7 +301,7 @@ impl FileFacts {
             + self.astro_public_dir.as_ref().map_or(0, String::capacity)
     }
 
-    fn from_text(path: &str, text: &str, stylesheet_unresolved: bool) -> Self {
+    fn from_text(path: &str, text: &str) -> Self {
         let sample_len = text.len().min(MAX_BYTES as usize);
         let text = String::from_utf8_lossy(&text.as_bytes()[..sample_len]);
         let text = text.as_ref();
@@ -321,44 +310,8 @@ impl FileFacts {
             bytes: text.len(),
             inline_ignore: text.contains("impeccable-disable")
                 || text.contains("impeccable-ignore"),
-            page_unresolved: stylesheet_unresolved,
             ..Self::default()
         };
-
-        if UI_EXTS.contains(&ext(path)) {
-            static OUTSIDE: OnceLock<Regex> = OnceLock::new();
-            static SCRIPT: OnceLock<Regex> = OnceLock::new();
-            static KIND: OnceLock<Regex> = OnceLock::new();
-            static IMPORT: OnceLock<Regex> = OnceLock::new();
-            let outside = re(
-                &OUTSIDE,
-                r#"(?is)<link\b[^>]*\bstylesheet\b[^>]*\bhref\s*=\s*["']?(?:https?:)?//|<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?//[^>]*\bstylesheet\b"#,
-            );
-            let script = re(&SCRIPT, r"(?is)<script\b[^>]*>");
-            let kind = re(
-                &KIND,
-                r#"(?i)\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
-            );
-            let import = re(&IMPORT, r#"(?i)@import\s+(?:url\(\s*)?["']?(?:https?:)?//"#);
-            let runs_script = script.find_iter(text).any(|m| {
-                let Some(c) = kind.captures(m.as_str()) else {
-                    return true;
-                };
-                let value = c
-                    .get(1)
-                    .or(c.get(2))
-                    .or(c.get(3))
-                    .map_or("", |v| v.as_str())
-                    .trim()
-                    .to_ascii_lowercase();
-                !(value == "importmap" || value == "application/json" || value.ends_with("+json"))
-            });
-            facts.page_unresolved |= match ext(path) {
-                "html" | "htm" => outside.is_match(text) || runs_script || import.is_match(text),
-                "css" | "scss" | "sass" | "less" => import.is_match(text),
-                _ => false,
-            };
-        }
 
         if ext(path) == "php" {
             static PAGE: OnceLock<Regex> = OnceLock::new();
@@ -774,10 +727,6 @@ pub struct Report {
     pub empty: bool,
     /// A UI file carries an inline detector ignore, which can hide a finding.
     pub inline_ignores: bool,
-    /// A page runs a script, takes styles from another host (a linked or
-    /// imported stylesheet) or links a local stylesheet that isn't there, so
-    /// its styles aren't all in the files the detector read.
-    pub unresolved_pages: bool,
     /// The walk or the reads hit a cap: some file went unseen.
     pub incomplete: bool,
 }
@@ -878,9 +827,7 @@ pub fn scan(src: &dyn Source) -> Report {
             Some(either(w.error_tracking(), &|| p.error_tracking())),
         );
     }
-    let (ignores, unresolved) = p.page_hints();
-    r.inline_ignores = ignores;
-    r.unresolved_pages = unresolved;
+    r.inline_ignores = p.inline_ignores_hint();
     put("reduced-motion", p.reduced_motion());
     put("design-tokens", p.design_tokens());
     let (giant, giant_state) = p.giant_files();
@@ -1090,21 +1037,19 @@ impl<'a> Project<'a> {
         self.any(|f| PLACES.iter().any(|p| f.starts_with(p)) || f == "index.html")
     }
 
-    /// Inline detector ignores in UI files, and HTML pages whose styles
-    /// come from outside the files (a remote stylesheet, a linked local one
-    /// that isn't there to read, any script). Unread files count as both, so a pass is never assumed.
-    fn page_hints(&self) -> (bool, bool) {
-        let (mut ignores, mut unresolved) = (false, false);
+    /// Inline detector ignores in UI files. Unread files count as true, so a pass is never assumed.
+    fn inline_ignores_hint(&self) -> bool {
         let mut pages = self.files.iter().filter(|f| UI_EXTS.contains(&ext(f)));
         while let Some(f) = pages.next() {
             let Some(fact) = self.fact(f) else {
                 self.prefetch_after(f, pages);
-                return (true, true);
+                return true;
             };
-            ignores |= fact.inline_ignore;
-            unresolved |= fact.page_unresolved;
+            if fact.inline_ignore {
+                return true;
+            }
         }
-        (ignores, unresolved)
+        false
     }
 
     /// When `blocked` is only not fetched yet, the files a check would read

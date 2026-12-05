@@ -255,10 +255,20 @@ describe('rewritePluginMarkdownTree', () => {
     fs.writeFileSync(path.join(skillDir, 'scripts/probe.mjs'), 'console.log(process.argv[2]);');
     const env = { ...process.env };
     delete env.CLAUDE_SKILL_DIR;
+    let hasSh = true;
+    try {
+      execFileSync('sh', ['-c', 'true']);
+    } catch {
+      hasSh = false;
+    }
     for (const isSkillEntrypoint of [true, false]) {
       const command = rewritePluginMarkdown('node .claude/skills/impeccable/scripts/probe.mjs resolved', { isSkillEntrypoint })
         .replaceAll(isSkillEntrypoint ? '${CLAUDE_SKILL_DIR}' : '<skill-base-dir>', skillDir);
-      expect(execFileSync('sh', ['-c', command], { env, encoding: 'utf8' }).trim()).toBe('resolved');
+      if (hasSh) {
+        expect(execFileSync('sh', ['-c', command], { env, encoding: 'utf8' }).trim()).toBe('resolved');
+      } else {
+        expect(command).toContain(`node "${skillDir}/scripts/probe.mjs" resolved`);
+      }
     }
   });
 

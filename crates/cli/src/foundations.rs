@@ -156,11 +156,11 @@ fn outside(
     site::check(root, env, recheck)
 }
 
-/// The detector's two classes. A pass means "none found by the scan", and
-/// only where the scan ran those rules on files they can judge.
+/// The detector's two classes. A pass means "none found by the scan" when
+/// the scan could judge them.
 fn detector(
     full: &impeccable_detect::cli::FullScan,
-    local: &local::Report,
+    _local: &local::Report,
 ) -> BTreeMap<&'static str, &'static str> {
     let slop: Vec<&str> = impeccable_core::registry::ANTIPATTERNS
         .iter()
@@ -177,46 +177,13 @@ fn detector(
         }
     };
     let mut out = BTreeMap::new();
-    let mut advisory = Vec::new();
     for f in &full.findings {
         let Some(id) = class(&f.antipattern) else {
             continue;
         };
-        if f.advisory == Some(true) {
-            advisory.push(id);
-        } else {
+        if f.advisory != Some(true) {
             out.insert(id, "failing");
         }
-    }
-    let enabled = |id: &str| full.ruleset.iter().any(|r| r == id);
-    // `--no-advisory` hides the uncertain findings a pass must not ignore.
-    if full.ruleset.iter().any(|r| r == "no-advisory=true") {
-        return out;
-    }
-    // Element rules run only where the static HTML engine reads the page,
-    // so a component the regex engine read leaves a pass unproven; so do
-    // ignores (inline or configured values), which can hide a finding, and
-    // pages styled from outside (a remote stylesheet, linked or imported,
-    // or any script).
-    let ignores = local.inline_ignores
-        || full
-            .ruleset
-            .iter()
-            .any(|r| r.starts_with("ignore-values=") && r != "ignore-values=[]");
-    // A capped walk leaves pages unseen: nothing proves "none found".
-    let judged = full.html_files_scanned > 0
-        && full.regex_component_files == 0
-        && !ignores
-        && !local.incomplete;
-    if judged
-        && !local.unresolved_pages
-        && enabled("low-contrast")
-        && !advisory.contains(&"readable-contrast")
-    {
-        out.entry("readable-contrast").or_insert("checked");
-    }
-    if judged && slop.iter().all(|r| enabled(r)) && !advisory.contains(&"no-generic-ai-patterns") {
-        out.entry("no-generic-ai-patterns").or_insert("checked");
     }
     out
 }
@@ -225,7 +192,6 @@ fn detector(
 pub(crate) fn run(
     args: &[String],
     io: &mut Io,
-    engines: &impeccable_detect::Engines,
     rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
 ) -> i32 {
     let mut json = false;
@@ -269,7 +235,7 @@ pub(crate) fn run(
         let stdout = std::mem::replace(&mut io.stdout, Box::new(std::io::sink()));
         let stderr = std::mem::replace(&mut io.stderr, Box::new(std::io::sink()));
         let scan_args = vec!["--json".to_string(), root.to_string_lossy().into_owned()];
-        impeccable_detect::cli::run_detect_reporting(&scan_args, io, engines, rule_pack, &mut full);
+        impeccable_detect::cli::run_detect_reporting(&scan_args, io, rule_pack, &mut full);
         io.stdout = stdout;
         io.stderr = stderr;
     }

@@ -6,11 +6,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      skill_workflow:
-        description: 'Run billed, browser-backed Claude workflow completion tests'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -24,16 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       core: ${{ steps.plan.outputs.core }}
+      oracle: ${{ steps.plan.outputs.oracle }}
       rust: ${{ steps.plan.outputs.rust }}
-      detector: ${{ steps.plan.outputs.detector }}
-      live: ${{ steps.plan.outputs.live }}
-      framework: ${{ steps.plan.outputs.framework }}
       cli_remote_e2e: ${{ steps.plan.outputs.cli_remote_e2e }}
-      live_e2e: ${{ steps.plan.outputs.live_e2e }}
-      new_work_e2e: ${{ steps.plan.outputs.new_work_e2e }}
-      live_e2e_accept_cleanup: ${{ steps.plan.outputs.live_e2e_accept_cleanup }}
       skill_behavior: ${{ steps.plan.outputs.skill_behavior }}
-      live_svelte_adapter_deepseek: ${{ steps.plan.outputs.live_svelte_adapter_deepseek }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,86 +67,19 @@ jobs:
       - name: Run core tests
         run: bun run test:core
 
-      - name: Install Puppeteer browser
-        if: needs.changes.outputs.detector == 'true'
-        run: |
-          bunx puppeteer browsers install chrome
-          sudo env "PATH=$PATH" "HOME=$HOME" bunx puppeteer browsers install chrome --install-deps
-          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/puppeteer"
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-
-      - name: Run detector tests
-        if: needs.changes.outputs.detector == 'true'
-        run: bun run test:detector
-
-      - name: Run live unit tests
-        if: needs.changes.outputs.live == 'true'
-        run: bun run test:live
-
-      - name: Run framework fixture tests
-        if: needs.changes.outputs.framework == 'true'
-        run: bun run test:framework
-
       - name: Build
         run: bun run build
 
-      - name: Validate VS Code package
-        run: bunx --package @vscode/vsce@3.9.2 vsce package --no-dependencies
-        working-directory: dist/vscode
-
-      # `bun run build:extension` runs `cargo xtask bundle`: the rule core
-      # compiled to wasm plus the page JS in browser-bundle/.
-      - name: Install the pinned toolchain
-        if: needs.changes.outputs.detector == 'true'
-        run: rustup show && rustup target add wasm32-unknown-unknown
-
-      - name: Cache Rust
-        if: needs.changes.outputs.detector == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install wasm-pack
-        if: needs.changes.outputs.detector == 'true'
-        run: cargo install wasm-pack --locked
-
-      - name: Build extension
-        if: needs.changes.outputs.detector == 'true'
-        run: bun run build:extension
-
-      - name: Lint Firefox extension (web-ext)
-        if: needs.changes.outputs.detector == 'true'
-        # Pinned for reproducible CI. Fails on AMO errors; innerHTML style
-        # warnings in the panel renderer are non-blocking and not promoted to
-        # errors here.
-        run: npx --yes web-ext@10 lint --source-dir dist/extension-firefox
-
-      # Only meaningful right after the bundle was rebuilt, so it carries the
-      # same condition as that step rather than running unconditionally and
-      # comparing a committed artifact against an untouched tree. Every input
-      # `cargo xtask bundle` reads is in the detector trigger
-      # (scripts/test-suites.mjs), so a change to the registry rows or to how
-      # they are serialized lands here. The in-page bundle beside it is
-      # deliberately not checked: its bytes carry a wasm module built by
-      # whatever wasm-pack and wasm-opt the runner installed, so diffing it
-      # would fail on toolchain drift rather than on a real change.
-      - name: Verify the tracked rule registry is current
-        if: needs.changes.outputs.detector == 'true'
-        run: git diff --exit-code -- crates/live/assets/antipatterns.json
-
       - name: Verify generated tracked outputs
         # What `bun run build` writes, which runs on every PR.
-        # extension/detector/ is gitignored (built by `cargo xtask bundle`);
-        # it stays listed so a stray tracked copy shows up here.
-        run: git diff --exit-code -- .agents .claude .cursor .dsh .gemini .github/skills plugin extension/detector
+        run: git diff --exit-code -- .agents .claude .cursor .dsh .gemini .github/skills plugin
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: impeccable-build-node-${{ matrix.node-version }}
-          # Ship the packaged zips, not the unpacked staging trees.
           path: |
             dist/
-            !dist/extension-chrome/
-            !dist/extension-firefox/
           retention-days: 7
 
   # The Rust workspace: the engine binary, the rule core, and every crate
@@ -207,12 +129,6 @@ jobs:
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --workspace --all-targets
-      # The default TEMP is on the image's C: drive. Every browser test starts
-      # Chrome on a new profile there, and with several starting at once that
-      # disk queues 30 to 40 requests deep for 20 s at a stretch: profile
-      # stores took up to 27 s to load and a page load of fourteen requests
-      # took 14 s. The runner's own temp directory is on the work drive, where
-      # the same loads stay under 3 s.
       - name: Keep temporary files on the work drive
         shell: pwsh
         run: |
@@ -220,22 +136,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $temp | Out-Null
           "TEMP=$temp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "TMP=$temp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      # The first Chrome start after boot reads the browser off that same C:
-      # drive and has taken 25 s to open its DevTools port, against the
-      # launcher's 30 s limit. Pay that once here, where no test is timing it.
-      # The step has taken 4 to 38 s; a start that never returns ends after
-      # three minutes and the tests run anyway.
-      - name: Start the browser once before the tests
-        shell: pwsh
-        timeout-minutes: 3
-        continue-on-error: true
-        run: |
-          $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
-          if (Test-Path $chrome) {
-            $profile = Join-Path $env:TEMP 'browser-warmup'
-            & $chrome --headless=new --no-sandbox --disable-gpu "--user-data-dir=$profile" --dump-dom about:blank | Out-Null
-          }
-          exit 0
       - run: cargo test --workspace --no-fail-fast
 
   launcher-windows:
@@ -288,7 +188,7 @@ jobs:
   oracle:
     runs-on: ubuntu-latest
     needs: changes
-    if: needs.changes.outputs.oracle == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.new_work_e2e == 'true'
+    if: needs.changes.outputs.oracle == 'true' || needs.changes.outputs.rust == 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -317,14 +217,6 @@ jobs:
         env:
           IMPECCABLE_BIN: ${{ github.workspace }}/target/release/impeccable
         run: node tests/oracle/run.mjs
-
-      - name: Install review test browser
-        run: bunx playwright install --with-deps chromium
-
-      - name: Verify review workflows and system themes
-        env:
-          IMPECCABLE_BIN: ${{ github.workspace }}/target/release/impeccable
-        run: node --test --test-timeout=180000 tests/new-work-e2e.test.mjs tests/review-theme.test.mjs
 
   # Release-order guard (triage decision D4). Verifies that the engine release for
   # the pinned ENGINE_VERSION is fully published — the five dist binaries + .sha256
@@ -404,248 +296,6 @@ jobs:
       - name: Run remote CLI E2E smoke
         run: bun run test:cli-remote-e2e
 
-  live-e2e-smoke:
-    name: live-e2e smoke (${{ matrix.group }})
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.live_e2e == 'true' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
-    timeout-minutes: 15
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - group: platform
-            fixtures: astro-vite7,monorepo-nested-vite,nextjs-app-router,vite7-vue,vite8-sveltekit
-          - group: svelte
-            fixtures: vite8-sveltekit-stateful
-          - group: react
-            fixtures: vite8-react-css-modules,vite8-react-insert,vite8-react-plain,vite8-react-pricing-cards
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Setup Bun
-        uses: ./.github/actions/setup-bun
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Install Playwright Chromium
-        run: npx playwright install chromium
-
-      # The live verbs are the engine binary; build it from this checkout so the
-      # suite tests the branch, not the last published release.
-      - name: Install the pinned toolchain
-        run: rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Build the engine
-        run: cargo build --release -p impeccable
-
-      - name: Run live E2E tests
-        run: bun run test:live-e2e
-        env:
-          IMPECCABLE_E2E_ONLY: ${{ matrix.fixtures }}
-          IMPECCABLE_E2E_SCENARIOS: core,agent-target
-          IMPECCABLE_E2E_TEST_TIMEOUT_MS: 180000
-          IMPECCABLE_E2E_INSTALL_TIMEOUT_MS: 120000
-          IMPECCABLE_E2E_DEV_READY_TIMEOUT_MS: 60000
-          IMPECCABLE_E2E_ARTIFACT_DIR: test-results/live-e2e/${{ matrix.group }}
-
-      - name: Upload live E2E failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: live-e2e-smoke-${{ matrix.group }}-artifacts
-          path: test-results/live-e2e
-          if-no-files-found: ignore
-
-  live-e2e-full:
-    name: live-e2e full (${{ matrix.group }})
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.live_e2e == 'true' && github.event_name == 'workflow_dispatch'
-    timeout-minutes: 25
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - group: platform
-            fixtures: astro-vite7,monorepo-nested-vite,nextjs-app-router,nuxt-vite7,vite7-vue
-          - group: svelte
-            fixtures: vite8-sveltekit,vite8-sveltekit-stateful
-          - group: react-a
-            fixtures: vite8-https,vite8-react-base-path,vite8-react-csp-meta,vite8-react-css-modules,vite8-react-emotion
-          - group: react-b
-            fixtures: vite8-react-insert,vite8-react-mapped-list,vite8-react-modal,vite8-react-plain,vite8-react-pricing-cards
-          - group: stateful
-            fixtures: vite8-react-radix-dialog,vite8-react-router-spa,vite8-react-styled-components,vite8-react-tabs
-          - group: styling
-            fixtures: vite8-react-tailwindv3,vite8-react-tailwindv4,vite8-react-ts,vite8-react-tsx-repeated-aside,vite8-react-unocss,vite8-react-vanilla-extract
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Setup Bun
-        uses: ./.github/actions/setup-bun
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Install Playwright Chromium
-        run: npx playwright install chromium
-
-      # The live verbs are the engine binary; build it from this checkout so the
-      # suite tests the branch, not the last published release.
-      - name: Install the pinned toolchain
-        run: rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Build the engine
-        run: cargo build --release -p impeccable
-
-      - name: Run live E2E tests
-        run: bun run test:live-e2e
-        env:
-          IMPECCABLE_E2E_ONLY: ${{ matrix.fixtures }}
-          IMPECCABLE_E2E_TEST_TIMEOUT_MS: 300000
-          IMPECCABLE_E2E_INSTALL_TIMEOUT_MS: 180000
-          IMPECCABLE_E2E_DEV_READY_TIMEOUT_MS: 120000
-          IMPECCABLE_E2E_ARTIFACT_DIR: test-results/live-e2e/${{ matrix.group }}
-
-      - name: Upload live E2E failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: live-e2e-full-${{ matrix.group }}-artifacts
-          path: test-results/live-e2e
-          if-no-files-found: ignore
-
-  live-e2e-accept-cleanup:
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.live_e2e_accept_cleanup == 'true'
-    timeout-minutes: 15
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-    steps:
-      - name: Skip without provider key
-        if: ${{ env.ANTHROPIC_API_KEY == '' && env.DEEPSEEK_API_KEY == '' }}
-        run: echo "Skipping provider-backed accept-cleanup regression because no provider API key is configured."
-
-      - name: Checkout repository
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Setup Bun
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        uses: ./.github/actions/setup-bun
-
-      - name: Install dependencies
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        run: bun install
-
-      - name: Install Playwright Chromium
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        run: npx playwright install chromium
-
-      # The live verbs are the engine binary; build it from this checkout so the
-      # suite tests the branch, not the last published release.
-      - name: Install the pinned toolchain
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        run: rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-
-      - name: Build the engine
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        run: cargo build --release -p impeccable
-
-      - name: Run accept cleanup regression
-        if: ${{ env.ANTHROPIC_API_KEY != '' || env.DEEPSEEK_API_KEY != '' }}
-        run: |
-          if [ -n "$DEEPSEEK_API_KEY" ]; then
-            export IMPECCABLE_E2E_LLM_PROVIDER=deepseek
-          else
-            export IMPECCABLE_E2E_LLM_PROVIDER=anthropic
-          fi
-          bun run test:live-e2e-accept-cleanup
-
-  live-svelte-adapter-deepseek:
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.live_svelte_adapter_deepseek == 'true'
-    timeout-minutes: 25
-    env:
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-    steps:
-      - name: Skip without DeepSeek key
-        if: ${{ env.DEEPSEEK_API_KEY == '' }}
-        run: echo "Skipping Svelte adapter DeepSeek sweep because DEEPSEEK_API_KEY is not configured."
-
-      - name: Checkout repository
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Setup Bun
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        uses: ./.github/actions/setup-bun
-
-      - name: Install dependencies
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        run: bun install
-
-      - name: Install Playwright Chromium
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        run: npx playwright install chromium
-
-      # The live verbs are the engine binary; build it from this checkout so the
-      # suite tests the branch, not the last published release.
-      - name: Install the pinned toolchain
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        run: rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-
-      - name: Build the engine
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        run: cargo build --release -p impeccable
-
-      - name: Run Svelte adapter DeepSeek sweep
-        if: ${{ env.DEEPSEEK_API_KEY != '' }}
-        run: bun run test:live-svelte-adapter-deepseek
-
   skill-behavior:
     runs-on: ubuntu-latest
     needs: changes
@@ -675,39 +325,3 @@ jobs:
       - name: Run skill behavior tests
         run: bun run test:skill-behavior
 
-  skill-workflow:
-    # Expensive, manually opted-in completion diagnostics. This does not
-    # replace the multi-family skill-behavior protocol suite above.
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && inputs.skill_workflow
-    timeout-minutes: 70
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      IMPECCABLE_SKILL_BEHAVIOR_MODELS: claude-sonnet-5
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - name: Setup Bun
-        uses: ./.github/actions/setup-bun
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Prepare engine and browser before billing
-        run: |
-          test -n "$ANTHROPIC_API_KEY" || { echo 'ANTHROPIC_API_KEY is required'; exit 1; }
-          bun run fetch:engine
-          bunx playwright install --with-deps chromium
-      - name: Run completed skill workflows
-        env:
-          IMPECCABLE_SKILL_BEHAVIOR_TRACE_DIR: ${{ runner.temp }}/skill-workflow-traces
-        run: bun run test:skill-workflow
-      - name: Retain diagnostic traces
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: skill-workflow-traces
-          path: ${{ runner.temp }}/skill-workflow-traces
-          retention-days: 7

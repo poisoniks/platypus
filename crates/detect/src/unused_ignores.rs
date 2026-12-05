@@ -63,15 +63,12 @@ fn finding_for(file: &str, unused: &UnusedDirective) -> Finding {
     }
 }
 
-/// Which engine scanned a file, as far as judging its waivers needs.
+/// Which engine mode scanned a file, as far as judging its waivers needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanEngine {
-    /// The regex engine (CSS, JSX, TSX, Vue, Svelte, stdin, ...).
-    /// `page_analyzers` is whether its page analyzers ran on the file
-    /// ([`should_run_page_analyzers`]).
+    /// The regex/text engine. `page_analyzers` is whether its page analyzers
+    /// ran on the file ([`should_run_page_analyzers`]).
     Regex { page_analyzers: bool },
-    /// The static HTML engine, which runs the element and page rules.
-    Html,
 }
 
 impl ScanEngine {
@@ -124,7 +121,6 @@ pub fn rule_can_fire(rule: &str, engine: ScanEngine, design_system: Option<&Desi
         };
     }
     match engine {
-        ScanEngine::Html => true,
         ScanEngine::Regex { page_analyzers } => {
             !is_built_in(rule) || regex_engine_rule_ids(page_analyzers).contains(&rule)
         }
@@ -221,7 +217,7 @@ mod tests {
     fn a_star_that_waived_a_finding_stays_quiet() {
         let content = "<!-- impeccable-disable * -->\n<div></div>\n";
         let raw = vec![finding("side-tab", "page.html", "border-left", 0.0)];
-        let merged = merge_unused_ignores("page.html", raw, content, ScanEngine::Html, None);
+        let merged = merge_unused_ignores("page.html", raw, content, PAGE, None);
         assert!(merged.is_empty());
     }
 
@@ -236,10 +232,9 @@ mod tests {
     #[test]
     fn design_system_waivers_wait_for_a_loaded_design_system() {
         let content = "<p>x</p> <!-- impeccable-disable-line design-system-font -->\n";
-        let html = ScanEngine::Html;
-        assert!(merge_unused_ignores("p.html", Vec::new(), content, html, None).is_empty());
+        assert!(merge_unused_ignores("p.html", Vec::new(), content, PAGE, None).is_empty());
         let ds = design_system(true, true);
-        let merged = merge_unused_ignores("p.html", Vec::new(), content, html, Some(&ds));
+        let merged = merge_unused_ignores("p.html", Vec::new(), content, PAGE, Some(&ds));
         assert_eq!(merged.len(), 1);
         assert_eq!(
             merged[0].snippet,
@@ -270,9 +265,6 @@ mod tests {
         let merged = merge_unused_ignores("a.css", Vec::new(), content, CSS, None);
         let snippets: Vec<&str> = merged.iter().map(|f| f.snippet.as_str()).collect();
         assert_eq!(snippets, vec!["impeccable-disable bounce-easing"]);
-        // The HTML engine runs the element rules, so there they are judged.
-        let merged = merge_unused_ignores("a.html", Vec::new(), content, ScanEngine::Html, None);
-        assert_eq!(merged.len(), 3);
     }
 
     #[test]
@@ -293,20 +285,11 @@ mod tests {
         let ds = design_system(true, true);
         assert!(rule_can_fire("*", CSS, None));
         assert!(rule_can_fire("overused-font", CSS, None));
-        assert!(!rule_can_fire("because", ScanEngine::Html, Some(&ds)));
-        assert!(!rule_can_fire(
-            "design-system-color",
-            ScanEngine::Html,
-            None
-        ));
-        assert!(rule_can_fire(
-            "design-system-color",
-            ScanEngine::Html,
-            Some(&ds)
-        ));
+        assert!(!rule_can_fire("because", PAGE, Some(&ds)));
+        assert!(!rule_can_fire("design-system-color", PAGE, None));
+        assert!(rule_can_fire("design-system-color", PAGE, Some(&ds)));
         assert!(!rule_can_fire("low-contrast", CSS, None));
         assert!(!rule_can_fire("tiny-text", PAGE, None));
-        assert!(rule_can_fire("low-contrast", ScanEngine::Html, None));
     }
 
     /// Every id the regex engine is said to run is a catalog rule, and every

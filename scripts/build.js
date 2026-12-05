@@ -35,7 +35,6 @@ import {
 } from './lib/plugin-paths.js';
 import { stageOpenAIPlugin } from './lib/openai-plugin.js';
 import { stageCursorPlugin } from './lib/cursor-plugin.js';
-import { stageVSCodeExtension } from './lib/vscode-extension.js';
 import { ENGINE_TARGETS, binaryName, main as fetchEngineMain, readEngineVersion } from './fetch-engine.mjs';
 // Sub-page generation is now handled by Astro content collections.
 
@@ -125,10 +124,7 @@ function generateCounts(rootDir, skills, buildDir) {
   return errors;
 }
 
-const RULE_REGISTRY_PATHS = [
-  ['crates', 'live', 'assets', 'antipatterns.json'],
-  ['extension', 'detector', 'antipatterns.json'],
-];
+const RULE_REGISTRY_PATHS = [];
 
 /**
  * The number of distinct rule ids in the registry, or `{ count: null, reason }`
@@ -1007,10 +1003,6 @@ async function build() {
     fs.rmSync(destination, { recursive: true, force: true });
     fs.cpSync(cursorPluginRoot, destination, { recursive: true });
   }
-
-  // Declarative Marketplace skill bundle: no editor runtime or project hooks.
-  // Staged before optional engine bundling to keep the VSIX launcher-only.
-  stageVSCodeExtension(ROOT_DIR, DIST_DIR);
 
   // Release zips ship launcher-only by default: the launcher downloads the
   // pinned engine on first run. IMPECCABLE_BUNDLE_ENGINE=1 opts in to staging

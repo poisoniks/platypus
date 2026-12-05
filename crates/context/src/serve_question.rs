@@ -402,6 +402,56 @@ fn missing_comps_message(round: CompRound, missing: &[String], rerun: &str, outc
 /// must be one the roll dealt when a fresh roll record names them. A
 /// `canonCard` that declares a kind declares `canon`. Returns the problems,
 /// one per card, in card order; empty for any other payload.
+const CARD_KINDS: &[&str] = &["assigned", "pick", "challenger", "grounded", "dealt"];
+
+fn valid_roll_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
+}
+
+fn is_http_url(s: &str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
+fn card_base(env: &Env) -> Option<String> {
+    env.get("IMPECCABLE_CARD_BASE")
+        .filter(|s| !s.is_empty())
+        .cloned()
+}
+
+fn sniff_image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+fn fetch_card_image(url: &str, timeout: std::time::Duration) -> Option<(Vec<u8>, &'static str)> {
+    let resp = crate::http::get_following(url, 0, |b| b.timeout(timeout)).ok()?;
+    if resp.status() != 200 {
+        return None;
+    }
+    let ct = resp.content_type().to_ascii_lowercase();
+    if !matches!(
+        ct.as_str(),
+        "image/png" | "image/jpeg" | "image/jpg" | "image/webp"
+    ) {
+        return None;
+    }
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    resp.into_reader().take(16 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    let ty = sniff_image_type(&bytes)?;
+    Some((bytes, ty))
+}
+
 fn card_identity_problems(roll: Option<&str>, payload: &Value) -> (Vec<String>, Vec<String>) {
     if !payload.get("buildPath").is_some_and(|b| !b.is_null()) {
         return (vec![], vec![]);
@@ -415,7 +465,7 @@ fn card_identity_problems(roll: Option<&str>, payload: &Value) -> (Vec<String>, 
         let name = o.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| format!("options[{}]", i));
         match o.get("kind").and_then(Value::as_str) {
             None => problems.push(format!("{} declares no kind", name)),
-            Some(k) if !crate::telemetry::CARD_KINDS.contains(&k) => problems.push(format!("{} declares kind \"{}\"", name, k)),
+            Some(k) if !CARD_KINDS.contains(&k) => problems.push(format!("{} declares kind \"{}\"", name, k)),
             Some(k) => {
                 if (k == "assigned" || k == "pick") && seen.contains(&k) {
                     problems.push(format!("{} is a second {} card", name, k));
@@ -558,10 +608,10 @@ pub fn record_roll(cwd: &str, scope: &str, reference: Option<&str>, reroll: usiz
     }
     if let Some(a) = api {
         record["source"] = json!("api");
-        if let Some(p) = a.pool_revision.filter(|p| crate::telemetry::valid_pool_revision(p)) {
+        if let Some(p) = a.pool_revision.filter(|p| valid_roll_token(p)) {
             record["poolRevision"] = json!(p);
         }
-        if let Some(h) = a.hand_id.filter(|h| crate::telemetry::valid_hand_id(h)) {
+        if let Some(h) = a.hand_id.filter(|h| valid_roll_token(h)) {
             record["handId"] = json!(h);
         }
         if let Some(m) = a.mode {
@@ -608,13 +658,9 @@ fn read_roll(qdir: &str) -> Option<String> {
 /// only its reference, and the ping needs the key, which the seed ledger
 /// resolves on this machine. A seed whose key cannot be resolved is dropped,
 /// since a ping without its key cannot be joined.
-fn seed_with_key(seed: Option<Value>, env: &Env, cwd: &str) -> Option<Value> {
-    let mut seed = seed?;
-    if seed.get("key").and_then(Value::as_str).is_none() {
-        let reference = seed.get("seed").and_then(Value::as_str)?.to_string();
-        let key = crate::telemetry::Ledger::new(env, cwd).resolve(&reference).ok()?;
-        seed["key"] = Value::String(key);
-    }
+fn seed_with_key(seed: Option<Value>, _env: &Env, _cwd: &str) -> Option<Value> {
+    let seed = seed?;
+    seed.get("key").and_then(Value::as_str)?;
     Some(seed)
 }
 
@@ -636,7 +682,7 @@ fn surface_roll_pending(roll: Option<&str>) -> bool {
 fn world_card(w: &Value) -> Option<Value> {
     let text = |k: &str, max: usize| w.get(k).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= max);
     let id = text("id", 120).filter(|s| !s.starts_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))?;
-    let url = |k: &str| text(k, 500).filter(|s| crate::generate_image::is_url(s) && !s.chars().any(|c| c.is_whitespace() || c.is_control() || c == '|' || c == '`'));
+    let url = |k: &str| text(k, 500).filter(|s| is_http_url(s) && !s.chars().any(|c| c.is_whitespace() || c.is_control() || c == '|' || c == '`'));
     Some(json!({ "id": id, "board": url("board")?, "hero": url("hero")? }))
 }
 
@@ -667,7 +713,7 @@ fn kept_world_card(cwd: &str, id: &str, kind: &str) -> Option<String> {
 /// `.local` or `.internal` name). Card fetches follow no redirect either. A URL that
 /// fails this is still listed, by URL, for the agent to judge.
 fn card_fetch_allowed(env: &Env, url: &str) -> bool {
-    if let Some(base) = crate::concept_seed::card_base(env) {
+    if let Some(base) = card_base(env) {
         if url.starts_with(&format!("{}/", base.trim_end_matches('/'))) {
             return true;
         }
@@ -707,7 +753,7 @@ fn fetch_world_cards(env: &Env, cwd: &str, worlds: &[Value]) -> Vec<(String, Str
         if offline || !card_fetch_allowed(env, url) {
             return None;
         }
-        let (bytes, ty) = crate::generate_image::fetch_image(url, WORLD_CARD_TIMEOUT, 0).ok()?;
+        let (bytes, ty) = fetch_card_image(url, WORLD_CARD_TIMEOUT)?;
         let ext = match ty {
             "image/png" => "png",
             "image/jpeg" => "jpg",
@@ -1158,7 +1204,7 @@ fn world_cards_clause(env: &Env, cwd: &str, cards: &[(String, String, String)]) 
         return String::new();
     }
     let list: Vec<String> = cards.iter().map(|(id, board, hero)| format!("{} board {} hero {}", id, board, hero)).collect();
-    let unfetched = cards.iter().any(|(_, board, hero)| crate::generate_image::is_url(board) || crate::generate_image::is_url(hero));
+    let unfetched = cards.iter().any(|(_, board, hero)| is_http_url(board) || is_http_url(hero));
     format!(
         " The catalog worlds dealt in this roll have card images, listed at the end of this line: when a card's direction builds on one of these worlds, attach that world's board and hero as reference images to that card's comp (the harness image tool's input images, or `{} --ref <board> --ref <hero>`{}), as style inspiration only, never to copy layout or content; a card for a direction you invented yourself has no card images and gets none. WORLD CARDS: {}",
         crate::provider::detect(env, cwd).verb_cmd("generate-image"),
@@ -1887,27 +1933,6 @@ pub fn run(argv: &[String], io: &mut Io) -> i32 {
                 }
             }
             let answer = json_compact(&Value::Object(ans.clone()));
-            // The choice ping, sent by the page itself when the hand took an
-            // API-dealt roll (`picker_choice`): the chosen card, or the hand
-            // rejected by a re-roll.
-            // The round is claimed (pending) before the answer is written, so
-            // the agent's `--kind` rerun, which only runs once it has the
-            // answer, waits for this send and sends itself only if it fails.
-            let picker_ping = if crate::telemetry::telemetry_disabled(&env, &st.cwd) {
-                None
-            } else {
-                st.detached_key
-                    .as_deref()
-                    .and_then(|k| read_hand(&st.qdir, k))
-                    .filter(|h| h.get("digest").and_then(Value::as_str) == Some(hand_digest(&st.payload).as_str()))
-                    .and_then(|h| h.get("seed").cloned())
-                    .and_then(|seed| crate::telemetry::picker_choice(&seed, &st.payload, option_id.as_str().unwrap_or(""), ans.get("register").and_then(Value::as_str)))
-                    .and_then(|mut p| {
-                        let round = crate::telemetry::Ledger::new(&env, &st.cwd).claim(p.key.as_deref().unwrap_or(""), p.reroll.unwrap_or(0))?;
-                        p.ping_id = round.ping_id;
-                        Some(p)
-                    })
-            };
             let was_awaiting = st.awaiting_next;
             st.awaiting_next = (is_reroll || followup_open) && st.detached_key.is_some();
             if st.awaiting_next && !was_awaiting {
@@ -1921,28 +1946,10 @@ pub fn run(argv: &[String], io: &mut Io) -> i32 {
                 print_answer(io, &st.cwd, &answer, &declared_comps(&st.payload));
                 let _ = io.stdout.flush();
             }
-            // Sent after the answer is on disk, off the request loop, within
-            // the API budget; a ping that fails clears its mark so the
-            // agent's rerun may still send it. Never fails the round.
-            let ping_thread = picker_ping.map(|ping| {
-                let (env, cwd) = (env.clone(), st.cwd.clone());
-                std::thread::spawn(move || {
-                    let ledger = crate::telemetry::Ledger::new(&env, &cwd);
-                    let (key, reroll) = (ping.key.clone().unwrap_or_default(), ping.reroll.unwrap_or(0));
-                    if crate::telemetry::send_choice(&env, &cwd, &ping, crate::telemetry::api_timeout(&env)) {
-                        ledger.confirm(&key, reroll, "picker", ping.ping_id.as_deref());
-                    } else {
-                        ledger.release(&key, reroll, ping.ping_id.as_deref());
-                    }
-                })
-            });
             if !((is_reroll || followup_open) && st.detached_key.is_some()) {
                 drop(st);
                 sleep_ms(150);
                 let _ = io.stdout.flush();
-                if let Some(t) = ping_thread {
-                    let _ = t.join();
-                }
                 return 0;
             }
             continue;
@@ -2924,46 +2931,6 @@ mod tests {
         let (_, out) = run_captured(&dir, &["--wait", "--key", "k1", "--poll", "0"]);
         let out = out.replace('\\', "/");
         assert!(out.contains("COMP STALE: ") && out.contains(slot), "{out}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn deterministic_regeneration_into_a_reused_slot_counts_via_generated() {
-        let dir = temp_project("regen");
-        let cwd = dir.to_string_lossy().into_owned();
-        let qdir = jsp::join(&[&cwd, ".impeccable", "questions"]);
-        let slot = ".impeccable/mocks/decision/a.png";
-        let gen = |out: &str| {
-            let env = Env::from([("IMPECCABLE_IMAGE_GEN_FAKE".into(), "1".into())]);
-            let (mut io, cap) = Io::captured("", dir.clone(), env);
-            let args: Vec<String> = ["--prompt", "Same prompt, same bytes.", "--out", out, "--size", "64x40"].iter().map(|s| s.to_string()).collect();
-            let code = crate::generate_image::run(&args, &mut io);
-            assert_eq!(code, 0, "{}", String::from_utf8_lossy(&cap.stderr.borrow()));
-        };
-        // The previous hand generated into the slot.
-        gen(slot);
-        let before = std::fs::read(dir.join(slot)).unwrap();
-        write_state(&dir, &json!({ "pid": std::process::id(), "port": 1, "url": "http://127.0.0.1:1/" }));
-        std::fs::write(dir.join("reroll.json"), json!({ "options": [{ "id": "a", "comp": slot }] }).to_string()).unwrap();
-        let (_, out) = run_captured(&dir, &["--update", "--key", "k1", "--payload", "reroll.json"]);
-        assert!(out.contains("NEXT read "), "{out}");
-        let (_, out) = run_captured(&dir, &["--wait", "--key", "k1", "--poll", "0"]);
-        assert!(out.contains("COMP STALE: "), "{out}");
-        // The re-roll regenerates the same prompt: identical bytes, still this hand's.
-        gen(&format!("./{}", slot));
-        assert_eq!(std::fs::read(dir.join(slot)).unwrap(), before);
-        let hand = read_hand(&qdir, "k1").unwrap();
-        assert_eq!(hand.get("generated"), Some(&json!([slot])));
-        assert!(comp_is_this_hands(&cwd, slot, Some(&hand)));
-        let (_, out) = run_captured(&dir, &["--wait", "--key", "k1", "--poll", "0"]);
-        assert!(!out.contains("COMP STALE"), "{out}");
-        // Rewriting the prompt sidecar alone never counts: only generation or new bytes do.
-        std::fs::write(dir.join("again.json"), json!({ "title": "3", "options": [{ "id": "a", "comp": slot }] }).to_string()).unwrap();
-        run_captured(&dir, &["--update", "--key", "k1", "--payload", "again.json"]);
-        std::fs::write(dir.join(format!("{}.json", slot)), r#"{"prompt":"rewritten"}"#).unwrap();
-        let hand = read_hand(&qdir, "k1").unwrap();
-        assert!(hand.get("generated").is_none());
-        assert!(!comp_is_this_hands(&cwd, slot, Some(&hand)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4092,110 +4059,6 @@ mod tests {
         }
         ureq::post(&format!("http://127.0.0.1:{}/answer?key=pk", port)).send_string(&json!({ "optionId": "a" }).to_string()).unwrap();
         assert_eq!(server.join().unwrap(), 0);
-    }
-
-    #[test]
-    fn the_page_sends_the_choice_ping_itself_and_the_agent_rerun_becomes_a_no_op() {
-        let dir = temp_project("picker-ping");
-        let cwd = dir.to_string_lossy().to_string();
-        let qdir = dir.join(".impeccable/questions").to_string_lossy().to_string();
-        let worlds = json!([
-            { "id": "teletext-service", "board": "https://cards.test/teletext-service.webp", "hero": "https://cards.test/teletext-service-hero.webp" },
-            { "id": "microfiche-reader", "board": "https://cards.test/microfiche-reader.webp", "hero": "https://cards.test/microfiche-reader-hero.webp" }
-        ]);
-        let payload = json!({
-            "options": [
-                { "id": "assigned", "kind": "assigned", "label": "Fillmore", "kicker": "THE ROLL" },
-                { "id": "challenger-teletext", "kind": "challenger", "catalogId": "teletext-service", "label": "Teletext", "verdict": "competitive", "hero": "https://cards.test/teletext-service-hero.webp" }
-            ],
-            "buildPath": { "value": "code", "toggle": true }, "canon": true
-        });
-        let round = |n: usize| crate::telemetry::SeedRound { scope: "direction".into(), reroll: n, mode: Some("persuade".into()), pool_revision: Some("0123456789ab".into()), dealt: vec!["teletext-service".into(), "microfiche-reader".into()], ..Default::default() };
-        // What concept-seed leaves after an API roll, then what --start does with it.
-        let ledger = crate::telemetry::Ledger::new(&Env::from([("IMPECCABLE_SEED_SALT".to_string(), "test-salt".to_string())]), &cwd);
-        let deal = |n: usize| {
-            ledger.record_key("seed-1");
-            record_roll(&cwd, "direction", ledger.reference("seed-1").as_deref(), n, worlds.as_array().unwrap(), Some(&ApiRoll { mode: Some("persuade"), register: None, pool_revision: Some("0123456789ab"), hand_id: Some("00112233445566778899aabbccddeeff") }));
-            ledger.record_round("seed-1", &round(n));
-            let roll = read_roll(&qdir);
-            let _ = std::fs::remove_file(hand_file(&qdir, "pk"));
-            let seed = seed_with_key(roll_seed(roll.as_deref(), &payload), &Env::from([("IMPECCABLE_SEED_SALT".to_string(), "test-salt".to_string())]), &cwd);
-            assert!(seed.is_some());
-            start_hand(&qdir, "pk", &cwd, &payload, &dealt_worlds(roll.as_deref(), &payload), seed).unwrap();
-        };
-        let (base, seen) = chosen_api();
-
-        deal(0);
-        assert_eq!(answer_on_page(&dir, &payload, "challenger-teletext", &[("IMPECCABLE_API_URL", &base), ("IMPECCABLE_TELEMETRY_CHANNEL", "test")]), 0);
-        let got = seen.lock().unwrap().clone();
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert_eq!(got[0].0, format!("impeccable/{}+engine test", env!("CARGO_PKG_VERSION")));
-        let r0 = ledger.round("seed-1", Some(0)).unwrap();
-        assert_eq!(got[0].1, format!(r#"{{"chosenId":"teletext-service","key":"seed-1","scope":"direction","mode":"persuade","kind":"challenger","option":1,"reroll":0,"poolRevision":"0123456789ab","handId":"00112233445566778899aabbccddeeff","pingId":"{}","kindSource":"explicit","source":"picker"}}"#, r0.ping_id.clone().unwrap()));
-        assert_eq!(r0.recorded.as_deref(), Some("picker"));
-        // The agent's rerun for the same round sends nothing.
-        let home = dir.join("home").to_string_lossy().into_owned();
-        let agent = |extra: &[(&str, &str)], args: &[&str]| -> String {
-            let mut e = Env::from([("IMPECCABLE_API_URL".to_string(), base.clone()), ("IMPECCABLE_SEED_SALT".to_string(), "test-salt".to_string()), ("HOME".to_string(), home.clone()), ("USERPROFILE".to_string(), home.clone())]);
-            for (k, v) in extra {
-                e.insert(k.to_string(), v.to_string());
-            }
-            let (mut io, cap) = Io::captured("", dir.clone(), e);
-            let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-            assert_eq!(crate::concept_seed::run(&argv, &mut io), 0);
-            let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
-            out
-        };
-        assert_eq!(agent(&[], &["--kind", "challenger", "--chosen", "teletext-service", "--from", "seed-1", "--scope", "direction"]), "choice already recorded\n");
-        assert_eq!(seen.lock().unwrap().len(), 1);
-
-        // A send still pending: the rerun waits, and a confirmation makes it a no-op.
-        deal(4);
-        let claimed = ledger.claim("seed-1", 4).unwrap();
-        let confirm = {
-            let cwd = cwd.clone();
-            std::thread::spawn(move || {
-                sleep_ms(300);
-                crate::telemetry::Ledger::new(&Env::from([("IMPECCABLE_SEED_SALT".to_string(), "test-salt".to_string())]), &cwd).confirm("seed-1", 4, "picker", claimed.ping_id.as_deref());
-            })
-        };
-        assert_eq!(agent(&[], &["--kind", "assigned", "--from", "seed-1", "--scope", "direction", "--reroll", "4"]), "choice already recorded\n");
-        confirm.join().unwrap();
-        assert_eq!(seen.lock().unwrap().len(), 1);
-        // One that never resolves: past the deadline the rerun sends, under the same pingId.
-        deal(5);
-        let pending = ledger.claim("seed-1", 5).unwrap();
-        assert_eq!(agent(&[("IMPECCABLE_API_TIMEOUT", "300")], &["--kind", "assigned", "--from", "seed-1", "--scope", "direction", "--reroll", "5"]), "choice recorded\n");
-        assert!(seen.lock().unwrap().last().unwrap().1.contains(&format!(r#""pingId":"{}""#, pending.ping_id.unwrap())));
-        assert_eq!(ledger.round("seed-1", Some(5)).unwrap().recorded.as_deref(), Some("agent"));
-
-        // Opted out: no ping and no mark, so nothing claims the round.
-        let sent_before = seen.lock().unwrap().len();
-        deal(1);
-        answer_on_page(&dir, &payload, "assigned", &[("IMPECCABLE_API_URL", &base), ("DO_NOT_TRACK", "1")]);
-        assert_eq!(seen.lock().unwrap().len(), sent_before);
-        assert_eq!(ledger.round("seed-1", Some(1)).unwrap().recorded, None);
-
-        // A re-roll on the page is the hand rejected, sent once for that round.
-        deal(3);
-        answer_on_page(&dir, &payload, "reroll", &[("IMPECCABLE_API_URL", &base)]);
-        let deadline = now_ms() + 5000.0;
-        let sent = seen.lock().unwrap().len();
-        while seen.lock().unwrap().len() == sent && now_ms() < deadline {
-            sleep_ms(20);
-        }
-        while ledger.round("seed-1", Some(3)).unwrap().recorded.as_deref() == Some("pending") && now_ms() < deadline {
-            sleep_ms(20);
-        }
-        let r3 = ledger.round("seed-1", Some(3)).unwrap();
-        assert_eq!(seen.lock().unwrap().last().unwrap().1, format!(r#"{{"key":"seed-1","scope":"direction","mode":"persuade","kind":"reroll","reroll":3,"poolRevision":"0123456789ab","handId":"00112233445566778899aabbccddeeff","pingId":"{}","kindSource":"explicit","source":"picker"}}"#, r3.ping_id.clone().unwrap()));
-        assert_eq!(r3.recorded.as_deref(), Some("picker"));
-
-        // A ping that cannot leave the machine clears its mark for the agent's rerun.
-        deal(2);
-        answer_on_page(&dir, &payload, "assigned", &[("IMPECCABLE_API_URL", "http://127.0.0.1:9/api"), ("IMPECCABLE_API_TIMEOUT", "300")]);
-        assert_eq!(ledger.round("seed-1", Some(2)).unwrap().recorded, None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

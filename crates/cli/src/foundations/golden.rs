@@ -149,7 +149,6 @@ fn foundations_golden() {
             "giant_files": report.giant_files,
             "empty": report.empty,
             "inline_ignores": report.inline_ignores,
-            "unresolved_pages": report.unresolved_pages,
             "incomplete": report.incomplete,
         });
         let named = |items: BTreeMap<String, State>| {

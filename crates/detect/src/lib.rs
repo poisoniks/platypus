@@ -1,16 +1,6 @@
-//! impeccable-detect: `impeccable detect` orchestration and the non-DOM
-//! engines, ported from `cli/bin/cli.js`, `cli/engine/cli/main.mjs`,
-//! `cli/engine/node/file-system.mjs`, `cli/lib/impeccable-config.mjs`,
-//! `cli/engine/engines/regex/detect-text.mjs`, `cli/engine/design-system.mjs`,
-//! `cli/engine/profile/profiler.mjs`, and `cli/bin/commands/ignores.mjs`.
-//!
-//! Engine seams: [`engines::HtmlEngine`] (static HTML, crates/html) and
-//! [`engines::UrlEngine`] (browser, crates/browser). This crate never depends
-//! on those crates; the `cli` binary wires them in through
-//! [`engines::Engines`]. crates/html depends on this crate for the design
-//! system types and helpers ([`design_system`]).
+//! impeccable-detect: `impeccable detect` orchestration and the text/pattern
+//! engine, plus ignore management and skill-installer CLI dispatch.
 
-pub mod cdp_endpoint;
 pub mod changed;
 pub mod cli;
 pub mod config;
@@ -29,17 +19,14 @@ pub mod sarif;
 pub mod skills;
 pub mod unused_ignores;
 pub mod util;
-pub mod wiring;
 
 use impeccable_common::Io;
 
-pub use engines::{
-    Engines, HtmlEngine, MissingHtmlEngine, MissingUrlEngine, ScanOptions, UrlEngine,
-};
+pub use engines::ScanOptions;
 
 /// `impeccable detect [args]` (`detectCli`). Returns the exit code.
-pub fn run_detect(args: &[String], io: &mut Io, engines: &Engines) -> i32 {
-    cli::run_detect(args, io, engines)
+pub fn run_detect(args: &[String], io: &mut Io) -> i32 {
+    cli::run_detect(args, io)
 }
 
 /// `impeccable ignores [args]`.
@@ -55,13 +42,9 @@ pub fn run_skills(args: &[String], io: &mut Io) -> i32 {
 /// JS: cli.js#looksLikeDetectTarget
 pub fn looks_like_detect_target(arg: &str, cwd: &str) -> bool {
     let is_flag = arg.starts_with('-');
-    let is_url = {
-        let lower = arg.to_ascii_lowercase();
-        lower.starts_with("http://") || lower.starts_with("https://")
-    };
     let is_path_shaped = arg.contains('/') || arg.contains('\\') || arg.contains('.');
     let is_existing = util::exists(&jsp::resolve(cwd, &[arg]));
-    is_flag || is_url || is_path_shaped || is_existing
+    is_flag || is_path_shaped || is_existing
 }
 
 /// The root `impeccable --help` text (`cli.js`).
@@ -70,14 +53,13 @@ pub const ROOT_USAGE: &str = "Impeccable: the bar for what you ship when you bui
 Usage: impeccable <command> [options]
 
 Commands:
-  detect [file-or-dir-or-url...]   Scan for UI anti-patterns and design quality issues
+  detect [file-or-dir...]          Scan files for anti-patterns and quality issues
   ignores                          Manage detector ignore rules, files, and values
   help                             List all available skills and commands
   install                          Install impeccable skills into your project or global harness
   link                             Symlink skills from a local checkout or submodule
   update                           Update skills to the latest version
   check                            Check if skill updates are available
-  telemetry off|on|status          Turn anonymous usage data off or on, or show it
   context                          Read project context
   foundations [path]               Check which product foundations this project has in place
 

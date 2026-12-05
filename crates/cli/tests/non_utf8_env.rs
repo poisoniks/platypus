@@ -2,7 +2,6 @@
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
 use std::process::Command;
 
 fn command_with_non_utf8_env() -> Command {
@@ -27,13 +26,17 @@ fn context_ignores_non_utf8_environment_values() {
 
 #[test]
 fn detect_ignores_non_utf8_environment_values() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/antipatterns/radial-spotlight-glow.html");
+    let dir = std::env::temp_dir().join(format!("impeccable-non-utf8-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixture = dir.join("sample.css");
+    std::fs::write(&fixture, "body { color: #111; }\n").unwrap();
     let output = command_with_non_utf8_env()
         .args(["detect", "--json", "--scope", "layout"])
-        .arg(fixture)
+        .arg(&fixture)
         .output()
         .expect("run detect");
+    let _ = std::fs::remove_dir_all(&dir);
 
     assert!(
         output.status.success(),

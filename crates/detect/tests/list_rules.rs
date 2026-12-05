@@ -5,17 +5,12 @@ use std::collections::HashMap;
 use impeccable_common::Io;
 use impeccable_core::registry::all_antipatterns;
 use impeccable_detect::cli::run_detect;
-use impeccable_detect::{Engines, MissingHtmlEngine};
 use serde_json::Value;
 
 fn run(args: &[&str]) -> (i32, String, String) {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, cap) = Io::captured("", std::env::temp_dir(), HashMap::new());
-    let engines = Engines {
-        html: &MissingHtmlEngine,
-        url: None,
-    };
-    let code = run_detect(&args, &mut io, &engines);
+    let code = run_detect(&args, &mut io);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     let err = String::from_utf8(cap.stderr.borrow().clone()).unwrap();
     (code, out, err)
@@ -84,8 +79,8 @@ fn list_rules_rejects_a_file_target() {
 }
 
 #[test]
-fn list_rules_rejects_cdp() {
-    let (code, _, err) = run(&["--list-rules", "--cdp", "9222"]);
+fn list_rules_rejects_changed() {
+    let (code, _, err) = run(&["--list-rules", "--changed"]);
     assert_eq!(code, 1);
     assert!(err.contains("--list-rules prints the rule catalog"));
 }

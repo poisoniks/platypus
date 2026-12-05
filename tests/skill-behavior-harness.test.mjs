@@ -6,24 +6,6 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { prepareWorkspace, cleanupWorkspace, makeTools, runTurn, fileLoaded, SKILL_BODY } from './skill-behavior/harness.mjs';
 import { assertLauncherDenialWarningBeforeNextTool, assertPlanningFallbackWarning, assertNewWorkLifecycle, assertWorkflowAdvice, assertCommandComparison, missingReferences } from './skill-behavior/assertions.mjs';
 import { CASE_STUDY_ANSWER } from './skill-behavior/fixtures.mjs';
-import { sourceHash as hashSources } from './skill-workflow/source-hash.mjs';
-import { assertCompleted, assertFreshCaptures, assertNoChangeDocumentation, assertDocumentationArtifacts } from './skill-workflow/assertions.mjs';
-
-it('documentation artifacts require tokens and the v2 sidecar independently of wrapper coverage', () => {
-  const design = '---\ncolors:\n  ink: "#222"\ntypography:\n  body:\n    fontFamily: system-ui\n---\n## Overview\nA reading surface.\n';
-  const sidecar = JSON.stringify({ schemaVersion: 2, extensions: { colorMeta: {} }, narrative: { northStar: 'Manual' } });
-  assert.doesNotThrow(() => assertDocumentationArtifacts(design, sidecar));
-  assert.throws(() => assertDocumentationArtifacts('## Colors\nInk: #222\n', sidecar), /frontmatter/);
-  assert.throws(() => assertDocumentationArtifacts(design.replace('colors:', 'palette:'), sidecar), /color tokens/);
-  assert.throws(() => assertDocumentationArtifacts(design.replace('typography:', 'type:'), sidecar), /typography tokens/);
-  assert.throws(() => assertDocumentationArtifacts(design, ''), SyntaxError);
-  assert.throws(() => assertDocumentationArtifacts(design, sidecar.replace('"schemaVersion":2', '"schemaVersion":1')), /v2 sidecar/);
-  for (const key of ['extensions', 'narrative']) {
-    for (const value of [undefined, {}, []]) {
-      assert.throws(() => assertDocumentationArtifacts(design, JSON.stringify({ ...JSON.parse(sidecar), [key]: value })), /metadata/);
-    }
-  }
-});
 
 it('advice outcomes do not depend on opening every reference, but keep consent and prerequisite gates', () => {
   const trace = { toolCalls: [], writePaths: [], questionCalls: [], bashCommands: [] };
@@ -49,47 +31,6 @@ it('advice outcomes do not depend on opening every reference, but keep consent a
   assert.throws(() => check(comparison, { ...trace, writePaths: ['DESIGN.md'] }), /write tool/);
   assert.throws(() => check(comparison, { ...trace, questionCalls: [{}] }), /interview/);
   assert.throws(() => check(comparison, { ...trace, bashCommands: ['impeccable detect index.html'] }), /menu scans/);
-});
-
-it('an unchanged documentation outcome needs real reads and a supported report, not a wrapper filename', () => {
-  const files = ['reference/document.md', 'index.html', 'DESIGN.md'];
-  const toolCalls = files.map((file) => ({ loadedFiles: [file] }));
-  const result = { outcome: 'complete', trace: { toolCalls }, text: 'No changes: index.html matches DESIGN.md: system-ui, 65ch, #0645ad.' };
-  const options = { target: 'index.html', evidence: [/system-ui/, /65ch/, /#0645ad/] };
-  const check = (value) => assertNoChangeDocumentation(value, options);
-  assert.doesNotThrow(() => check(result));
-  assert.deepEqual(missingReferences(result.trace, ['degraded/documenter.md']), ['degraded/documenter.md']);
-  for (const missing of files) {
-    assert.throws(() => check({ ...result, trace: { toolCalls: toolCalls.filter((call) => !call.loadedFiles.includes(missing)) } }), /inspect the actual source/);
-  }
-  assert.throws(() => check({ ...result, trace: { toolCalls: [{ input: { path: 'reference/document.md' }, succeeded: false }] } }), /inspect the actual source/);
-  assert.throws(() => check({ ...result, text: 'No changes: index.html matches DESIGN.md.' }), /report evidence/);
-  assert.throws(() => check({ ...result, outcome: 'step-budget' }), /did not finish/);
-  for (const file of ['DESIGN.md', '.impeccable/design.json', 'index.html']) {
-    assert.throws(() => check({ ...result, trace: { toolCalls: [...toolCalls, { mutatedPaths: [file] }] } }), /must not mutate/);
-  }
-});
-
-it('full workflows reject exhausted budgets and stale or absent visual evidence', () => {
-  for (const outcome of ['checkpoint', 'step-budget', 'output-limit', 'error']) {
-    assert.throws(() => assertCompleted({ outcome, steps: 50 }), /did not finish/);
-  }
-  assert.doesNotThrow(() => assertCompleted({ outcome: 'complete', steps: 12 }));
-  const workspace = prepareWorkspace({ files: { 'index.html': '<h1>Test</h1>' } });
-  try {
-    const sourceHash = hashSources(workspace);
-    const edit = { mutatedPaths: ['index.html'] };
-    const shots = ['desktop', 'mobile'].map((viewport) => ({ capture: { target: 'index.html', viewport, sourceHash } }));
-    const check = (toolCalls) => assertFreshCaptures({ toolCalls }, workspace, 'index.html');
-    assert.doesNotThrow(() => check([edit, ...shots]));
-    assert.throws(() => check([edit]), /missing desktop screenshot/);
-    assert.throws(() => check([...shots, edit]), /missing desktop screenshot/);
-    assert.throws(() => check([edit, shots[0]]), /missing mobile screenshot/);
-    fs.writeFileSync(path.join(workspace, 'style.css'), 'h1 { color: red; }');
-    assert.throws(() => check([edit, ...shots]), /missing desktop screenshot/);
-  } finally {
-    cleanupWorkspace(workspace);
-  }
 });
 
 it('case-study user supplies evidence now instead of promising a future message', async () => {
@@ -171,9 +112,9 @@ it('headless behavior shells disable unattended decision pages and omit provider
   const workspace = prepareWorkspace();
   try {
     const { tools } = makeTools(workspace, { OPENAI_API_KEY: 'synthetic-secret', IMPECCABLE_QUESTION_DISABLED: '0' });
-    const result = await tools.bash.execute({ command: 'node -e \'console.log(JSON.stringify({disabled:process.env.IMPECCABLE_QUESTION_DISABLED,hasKey:!!process.env.OPENAI_API_KEY}))\'' });
+    const result = await tools.bash.execute({ command: 'printf \'{"disabled":"%s","key":"%s"}\\n\' "$IMPECCABLE_QUESTION_DISABLED" "$OPENAI_API_KEY"' });
     assert.match(result, /"disabled":"1"/);
-    assert.match(result, /"hasKey":false/);
+    assert.match(result, /"key":""/);
     assert.doesNotMatch(result, /synthetic-secret/);
     if (process.env.IMPECCABLE_BIN) {
       const question = await tools.bash.execute({ command: '.claude/skills/impeccable/scripts/impeccable serve-question --start --payload nonexistent.json' });

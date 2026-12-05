@@ -421,10 +421,9 @@ describe('skill scripts payload', () => {
   const scripts = skills[0]?.scripts ?? [];
   const names = new Set(scripts.map((s) => s.name));
 
-  test('ships the launcher, VERSION, page JS, and command metadata', () => {
+  test('ships the launcher, VERSION, checksums, and command metadata', () => {
     for (const expected of [
-      'impeccable', 'impeccable.cmd', 'VERSION', 'command-metadata.json',
-      'live-browser.js', 'live-browser-dom.js', 'live-browser-session.js', 'modern-screenshot.umd.js',
+      'impeccable', 'impeccable.cmd', 'VERSION', 'command-metadata.json', 'engine-checksums.txt',
     ]) {
       expect(names.has(expected)).toBe(true);
     }
@@ -465,7 +464,10 @@ describe('skill scripts payload', () => {
 
   test('the launcher is executable and VERSION matches ENGINE_VERSION', () => {
     const launcher = scripts.find((s) => s.name === 'impeccable');
-    expect(launcher.mode & 0o111).not.toBe(0);
+    expect(launcher.content.startsWith('#!/bin/sh')).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(launcher.mode & 0o111).not.toBe(0);
+    }
     const version = scripts.find((s) => s.name === 'VERSION');
     expect(version.content.trim()).toBe(fs.readFileSync(path.join(ROOT_DIR, 'ENGINE_VERSION'), 'utf-8').trim());
   });
@@ -498,11 +500,8 @@ describe('degraded-mode fallback reference generation', () => {
     const dir = path.join(DIST, 'codex', '.codex', 'skills', 'impeccable', 'reference', 'degraded');
     const files = fs.readdirSync(dir).sort();
     expect(files).toEqual([
-      'asset-producer.md',
       'documenter.md',
       'finish-reviewer.md',
-      'manual-edit-applier.md',
-      'motion-reviewer.md',
     ]);
   });
 
@@ -515,8 +514,10 @@ describe('degraded-mode fallback reference generation', () => {
     expect(content).toContain('material_fixes');
   });
 
-  test('the disclosure stays out of the output contract (#1245)', () => {
-    expect(readDegraded('codex', '.codex', 'manual-edit-applier')).toContain('outside the output contract');
+  test('documenter fallback opens with the preamble and carries its workflow', () => {
+    const content = readDegraded('codex', '.codex', 'documenter');
+    expect(content).toContain('reference/document.md');
+    expect(content).toContain('## Workflow');
   });
 
   test('generated fallbacks pass through provider-block compilation (codex keeps its block, others strip it)', () => {
@@ -576,11 +577,8 @@ describe('GitHub Copilot custom agent generation', () => {
   test('emits .github/agents/<name>.agent.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
-      'impeccable-asset-producer.agent.md',
       'impeccable-documenter.agent.md',
       'impeccable-finish-reviewer.agent.md',
-      'impeccable-manual-edit-applier.agent.md',
-      'impeccable-motion-reviewer.agent.md',
     ]);
   });
 
@@ -607,10 +605,6 @@ describe('GitHub Copilot custom agent generation', () => {
       expect(content).not.toContain('{{');
       expect(content).not.toMatch(/<!--\s*rule:/);
     }
-    // The asset producer's body references the skill's scripts dir; the
-    // placeholder resolves to the provider-aware path.
-    const assetProducer = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-asset-producer.agent.md'), 'utf-8');
-    expect(assetProducer).toContain('.github/skills/impeccable/scripts');
     // A distinctive body phrase proves the agent body itself was inlined.
     const reviewer = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-finish-reviewer.agent.md'), 'utf-8');
     expect(reviewer).toContain('material_fixes');
@@ -620,11 +614,8 @@ describe('GitHub Copilot custom agent generation', () => {
     const degradedDir = path.join(DIST, 'github', '.github', 'skills', 'impeccable', 'reference', 'degraded');
     const files = fs.readdirSync(degradedDir).sort();
     expect(files).toEqual([
-      'asset-producer.md',
       'documenter.md',
       'finish-reviewer.md',
-      'manual-edit-applier.md',
-      'motion-reviewer.md',
     ]);
   });
 });
@@ -649,11 +640,8 @@ describe('Cursor subagent generation', () => {
   test('emits .cursor/agents/<name>.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
-      'impeccable-asset-producer.md',
       'impeccable-documenter.md',
       'impeccable-finish-reviewer.md',
-      'impeccable-manual-edit-applier.md',
-      'impeccable-motion-reviewer.md',
     ]);
   });
 
@@ -670,8 +658,8 @@ describe('Cursor subagent generation', () => {
       expect(frontmatter).not.toContain('tools:');
       expect(frontmatter).not.toContain('effort:');
       expect(frontmatter).not.toContain('maxTurns:');
-      // Both reviewers omit Write and Edit; production roles can write.
-      if (name === 'impeccable-finish-reviewer.md' || name === 'impeccable-motion-reviewer.md') {
+      // The reviewer omits Write and Edit; documenter can write.
+      if (name === 'impeccable-finish-reviewer.md') {
         expect(frontmatter).toContain('readonly: true');
       } else {
         expect(frontmatter).not.toContain('readonly:');
@@ -685,8 +673,8 @@ describe('Cursor subagent generation', () => {
       expect(content).not.toContain('{{');
       expect(content).not.toMatch(/<!--\s*rule:/);
     }
-    const assetProducer = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-asset-producer.md'), 'utf-8');
-    expect(assetProducer).toContain('.cursor/skills/impeccable/scripts');
+    const documenter = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-documenter.md'), 'utf-8');
+    expect(documenter).toContain('reference/document.md');
   });
 });
 
@@ -699,49 +687,34 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
   const AGENT_TEST_DIR = path.join(ROOT, 'test-tmp-agent-placeholders');
   const DIST = path.join(AGENT_TEST_DIR, 'dist');
 
-  // [emitted file, the scripts path that provider installs to]
-  const SURFACES = [
-    // Nested Codex .toml: the skill install is the whole delivery for these.
-    ['codex/.codex/skills/impeccable/agents/impeccable_asset_producer.toml', '.codex/skills/impeccable/scripts'],
-    ['agents/.agents/skills/impeccable/agents/impeccable_asset_producer.toml', '.agents/skills/impeccable/scripts'],
-    // Native agent files.
-    ['claude-code/.claude/agents/impeccable-asset-producer.md', '.claude/skills/impeccable/scripts'],
-    ['github/.github/agents/impeccable-asset-producer.agent.md', '.github/skills/impeccable/scripts'],
-    ['grok/.grok/agents/impeccable-asset-producer.md', '.grok/skills/impeccable/scripts'],
-    // Degraded fallback reference generated from the same agent definition.
-    ['codex/.codex/skills/impeccable/reference/degraded/asset-producer.md', '.codex/skills/impeccable/scripts'],
-  ];
-
   beforeEach(() => {
     if (fs.existsSync(AGENT_TEST_DIR)) fs.rmSync(AGENT_TEST_DIR, { recursive: true, force: true });
     fs.mkdirSync(AGENT_TEST_DIR, { recursive: true });
-    const { skills } = utils.readSourceFiles(ROOT);
-    transformers.transformCodex(skills, DIST);
-    transformers.transformAgents(skills, DIST);
-    transformers.transformClaudeCode(skills, DIST);
-    transformers.transformGitHub(skills, DIST);
-    transformers.transformGrok(skills, DIST);
   });
 
   afterEach(() => {
     if (fs.existsSync(AGENT_TEST_DIR)) fs.rmSync(AGENT_TEST_DIR, { recursive: true, force: true });
   });
 
-  test('the asset producer ships a runnable embed-prompt command, never the raw token', () => {
-    for (const [relPath, scriptsPath] of SURFACES) {
+  test('no shipped agent carries unresolved placeholders or rule markers', () => {
+    const { skills } = utils.readSourceFiles(ROOT);
+    transformers.transformCodex(skills, DIST);
+    transformers.transformAgents(skills, DIST);
+    transformers.transformClaudeCode(skills, DIST);
+    transformers.transformGitHub(skills, DIST);
+    transformers.transformGrok(skills, DIST);
+    const surfaces = [
+      'codex/.codex/skills/impeccable/agents/impeccable_finish_reviewer.toml',
+      'agents/.agents/skills/impeccable/agents/impeccable_finish_reviewer.toml',
+      'claude-code/.claude/agents/impeccable-finish-reviewer.md',
+      'github/.github/agents/impeccable-finish-reviewer.agent.md',
+      'grok/.grok/agents/impeccable-finish-reviewer.md',
+      'codex/.codex/skills/impeccable/reference/degraded/finish-reviewer.md',
+    ];
+    for (const relPath of surfaces) {
       const content = fs.readFileSync(path.join(DIST, relPath), 'utf-8');
-      expect(content).toContain(`${scriptsPath}/impeccable embed-prompt`);
       expect(content).not.toContain('{{scripts_path}}');
-    }
-  });
-
-  // A markdown link resolves against its own file, so it differs per surface.
-  test('the asset producer links to component-review.md from every surface', () => {
-    for (const [relPath] of SURFACES) {
-      const file = path.join(DIST, relPath);
-      const match = fs.readFileSync(file, 'utf-8').match(/\[component-review\.md\]\(([^)]+)\)/);
-      expect(match).not.toBeNull();
-      expect(fs.existsSync(path.resolve(path.dirname(file), match[1]))).toBe(true);
+      expect(content).not.toMatch(/<!--\s*rule:/);
     }
   });
 

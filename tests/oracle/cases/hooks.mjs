@@ -96,6 +96,7 @@ export default [
   },
   {
     id: 'hook-design-system-skips-non-ui', workspace: 'hook-project', files: CACHE_FILES,
+    ...(process.platform === 'win32' ? { normalize: [['ignore-value ([a-z-]+) \\\\"(#[0-9a-fA-F]+)\\\\"', 'g', "ignore-value $1 '$2'"]] } : {}),
     setup(ws) {
       fs.mkdirSync(`${ws}/.impeccable`, { recursive: true });
       fs.mkdirSync(`${ws}/src/pipeline`, { recursive: true });
@@ -121,27 +122,10 @@ export default [
   { id: 'hook-edit-tsx-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), files: CACHE_FILES },
   { id: 'hook-edit-css-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES },
   { id: 'hook-edit-html-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/page.html'), files: CACHE_FILES },
-  // The edit hook never decodes an image (#560): white copy on an uncached
-  // light photo gets no sampled verdict from the hook, `detect` samples the
-  // photo and writes the sample cache under the isolated home, and the
-  // next hook run takes the verdict from that cache without opening the
-  // image.
-  {
-    id: 'hook-edit-html-image-cache', workspace: 'hook-project', files: CACHE_FILES,
-    setup(ws) {
-      fs.copyFileSync(new URL('../../fixtures/antipatterns/sampled-images/light.png', import.meta.url), `${ws}/src/hero.png`);
-      fs.writeFileSync(`${ws}/src/hero.html`, '<!doctype html><html><head><style>.hero{background:url(hero.png);padding:24px} p{color:#fdfdfd}</style></head><body><div class="hero"><p>White copy on a light photo</p></div></body></html>\n');
-    },
-    steps: [
-      { verb: 'hook', stdin: claudeEdit('src/hero.html') },
-      { verb: 'detect', args: ['src/hero.html'] },
-      { verb: 'hook', stdin: claudeEdit('src/hero.html') },
-    ],
-  },
   { id: 'hook-edit-clean-tsx', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Clean.tsx'), files: CACHE_FILES },
   { id: 'hook-edit-non-ui-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/util.ts'), files: CACHE_FILES },
   { id: 'hook-edit-missing-file', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/nope.tsx'), files: CACHE_FILES },
-  { id: 'hook-edit-outside-project', verb: 'hook', workspace: 'hook-project', stdin: { ...claudeEdit('x'), tool_input: { file_path: '<REPO>/tests/fixtures/antipatterns/blinking-cursor.html' } }, files: CACHE_FILES },
+  { id: 'hook-edit-outside-project', verb: 'hook', workspace: 'hook-project', stdin: { ...claudeEdit('x'), tool_input: { file_path: '<REPO>/crates/detect/tests/fixtures/unused-ignores/page.html' } }, files: CACHE_FILES },
   { id: 'hook-edit-sensitive', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('.env.local'), files: CACHE_FILES },
   { id: 'hook-edit-generated', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('dist/bundle.css'), files: CACHE_FILES },
   { id: 'hook-edit-write-tool', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx', { tool_name: 'Write' }), files: CACHE_FILES },
@@ -229,21 +213,6 @@ export default [
     setup: (ws) => { fs.mkdirSync(`${ws}/.impeccable`, { recursive: true }); fs.writeFileSync(`${ws}/.impeccable/config.json`, JSON.stringify({ detector: { ignoreFiles: ['src/components/**'] } }, null, 2) + '\n'); },
     stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
   },
-  // #1087: a linked stylesheet detector.ignoreFiles waives is not reported
-  // again under the page that links it.
-  ...[['hook-linked-sheet', null], ['hook-linked-sheet-ignored', ['src/vendor/**']]].map(([id, ignoreFiles]) => ({
-    id, verb: 'hook', workspace: 'hook-project',
-    setup: (ws) => {
-      fs.mkdirSync(`${ws}/src/vendor`, { recursive: true });
-      fs.writeFileSync(`${ws}/src/vendor/lib.css`, '.unused-text { background-image: linear-gradient(90deg, #f00, #00f); background-clip: text; -webkit-background-clip: text; color: transparent; }\n');
-      fs.writeFileSync(`${ws}/src/linked.html`, '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>mock</title>\n<link rel="stylesheet" href="vendor/lib.css"></head><body><main><h1>Mock</h1></main></body></html>\n');
-      if (ignoreFiles) {
-        fs.mkdirSync(`${ws}/.impeccable`, { recursive: true });
-        fs.writeFileSync(`${ws}/.impeccable/config.json`, JSON.stringify({ detector: { ignoreFiles } }, null, 2) + '\n');
-      }
-    },
-    stdin: claudeEdit('src/linked.html'), files: CACHE_FILES,
-  })),
   {
     id: 'hook-config-per-edit-all', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.impeccable`, { recursive: true }); fs.writeFileSync(`${ws}/.impeccable/config.json`, JSON.stringify({ hook: { perEditRules: 'all' } }, null, 2) + '\n'); },
@@ -252,7 +221,7 @@ export default [
   {
     id: 'hook-config-max-findings-1', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.impeccable`, { recursive: true }); fs.writeFileSync(`${ws}/.impeccable/config.json`, JSON.stringify({ hook: { perEditRules: 'all', limits: { maxFindings: 1, maxChars: 8000 } } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/page.html'), files: CACHE_FILES,
+    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
   },
   // Session flows
   {
@@ -344,7 +313,6 @@ export default [
   { id: 'hbe-shell-heredoc', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cat > src/x.css <<\'EOF\'\n.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\nEOF\n' } }, files: CACHE_FILES },
   { id: 'hbe-shell-redirect-no-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'echo hi > src/x.css' } }, files: CACHE_FILES },
   { id: 'hbe-shell-cp', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cp src/components/Card.module.css src/copy.css' } }, files: CACHE_FILES },
-  { id: 'hbe-html-engine', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.html', content: '<!doctype html><html><head><style>.k{color:#777;background:#666}</style></head><body><p class="k">low contrast</p></body></html>' } }, files: CACHE_FILES },
   { id: 'hbe-no-file', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'ls' } }, files: CACHE_FILES },
   { id: 'hbe-stdin-empty', verb: 'hook-before-edit', workspace: 'hook-project', stdin: '', files: CACHE_FILES },
   { id: 'hbe-stdin-malformed', verb: 'hook-before-edit', workspace: 'hook-project', stdin: '{', files: CACHE_FILES },

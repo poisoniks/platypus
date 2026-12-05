@@ -149,7 +149,7 @@ export function collectPluginManifestFindings(rootDir, { agentsDir = path.join(r
   for (const { sourceFile, shippedFile } of expectedClaudeAgentFiles(sourceAgentsDir)) {
     if (!shippedAgents.includes(shippedFile)) {
       findings.push({
-        relPath: path.relative(rootDir, path.join(agentsDir, shippedFile)),
+        relPath: path.relative(rootDir, path.join(agentsDir, shippedFile)).replaceAll('\\', '/'),
         reason:
           'missing from the agent output; auto-discovery relies on the shipped ' +
           `file, so skill/agents/${sourceFile} would never load. Run \`bun run build:release\``,

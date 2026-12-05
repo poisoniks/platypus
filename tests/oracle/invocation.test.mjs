@@ -5,16 +5,16 @@ import contextCases from './cases/context.mjs';
 
 const opts = { impl: 'bin', bin: '/test/impeccable', ws: '/test/workspace', isolatedHome: '/test/home' };
 
-test('every oracle verb disables personal taste by default', () => {
-  for (const verb of ['context', 'detect', 'doctor', 'taste-refresh']) {
+test('every oracle verb isolates home and disables staleness checks by default', () => {
+  for (const verb of ['context', 'detect', 'doctor']) {
     const { env } = buildInvocation({ verb }, opts);
-    assert.equal(env.IMPECCABLE_NO_TASTE, '1');
+    assert.equal(env.HOME, '/test/home');
   }
 });
 
-test('the taste case explicitly enables only its isolated copy', () => {
-  const tasteCase = contextCases.find(c => c.id === 'context-taste-ready');
-  const { env } = buildInvocation(tasteCase, opts);
-  assert.equal(env.IMPECCABLE_NO_TASTE, undefined);
-  assert.equal(env.IMPECCABLE_HOME, '/test/workspace/.oracle-taste');
+test('context cases isolate home cleanly', () => {
+  const emptyCase = contextCases.find(c => c.id === 'context-empty');
+  assert.ok(emptyCase);
+  const { env } = buildInvocation(emptyCase, opts);
+  assert.equal(env.HOME, '/test/home');
 });

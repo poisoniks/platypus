@@ -1,10 +1,8 @@
-use crate::font_render;
 use crate::VERSION;
 use impeccable_common::Io;
 
 /// Build-time composition of native scan hooks.
-pub type InstalledPack =
-    impeccable_core::rule_pack::RulePackSet<dyn impeccable_html::StaticRulePack>;
+pub type InstalledPack = impeccable_core::rule_pack::RulePackSet;
 
 fn buffers_storage_json(args: &[String]) -> bool {
     if !args.iter().any(|a| matches!(a.as_str(), "--json" | "-json"))
@@ -51,14 +49,6 @@ pub fn run(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
 
 fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
     pack.install();
-    let html = impeccable_html::StaticHtmlEngine {
-        static_rule_pack: pack.static_rule_pack,
-    };
-    let engines = impeccable_detect::Engines {
-        html: &html,
-        url: Some(url_engine()),
-    };
-    // cli/bin/cli.js dispatch: help / version / detect / ignores / skills verbs
     let Some(verb) = args.first().map(String::as_str) else {
         io.out(&root_usage());
         return 0;
@@ -82,19 +72,15 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
             io.out(&format!("impeccable-engine {VERSION}\n"));
             0
         }
-        "motion-capture" => impeccable_browser::motion::run(rest, io),
-        "detect" => detect(rest, io, &engines, pack.rule_pack),
-        "foundations" => crate::foundations::run(rest, io, &engines, pack.rule_pack),
+        "detect" => detect(rest, io, pack.rule_pack),
+        "foundations" => crate::foundations::run(rest, io, pack.rule_pack),
         "ignores" | "ignore" => impeccable_detect::run_ignores(rest, io),
         "skills" => impeccable_skills::run(rest, io),
-        "walkthrough" => crate::walkthrough::run(rest, io),
         "agents" => impeccable_agents::run(rest, io),
         "install" | "update" | "help" | "link" | "check" => impeccable_skills::run(args, io),
         // skill scripts
         "context" => impeccable_hook::run_context(rest, io),
         "pin" => impeccable_context::run_pin(rest, io),
-        "detect-csp" => impeccable_context::run_detect_csp(rest, io),
-        "palette" => impeccable_context::run_palette(rest, io),
         "surface-brief" => impeccable_context::run_surface_brief(rest, io),
         "critique-storage" => {
             impeccable_context::critique_storage::run_with_saved(rest, io, &mut |_| {})
@@ -102,80 +88,18 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         "audit-storage" => {
             impeccable_context::critique_storage::run_audit_with_saved(rest, io, &mut |_| {})
         }
-        "embed-prompt" => impeccable_context::run_embed_prompt(rest, io),
         "signals" | "context-signals" => impeccable_context::run_signals(rest, io),
         "doctor" => impeccable_context::run_doctor(rest, io),
         "design-compact" => impeccable_context::run_design_compact(rest, io),
         "design-lookup" => impeccable_context::run_design_lookup(rest, io),
-        "font-fetch" => impeccable_context::run_font_fetch(rest, io),
-        "concept-seed" => impeccable_context::run_concept_seed(rest, io),
-        "telemetry" => impeccable_context::run_telemetry(rest, io),
-        "generate-image" => impeccable_context::run_generate_image(rest, io),
         "serve-question" => impeccable_context::run_serve_question(rest, io),
-        "component-review" => impeccable_context::component_review::run_with_capturer(
-            rest,
-            io,
-            Some(&mut crate::component_capture::NativeComponentCapturer),
-        ),
-        // comp-fidelity verbs (crates/comp-verbs over crates/comp)
-        "first-viewport" => crate::first_viewport::run(rest, io),
-        "shot" => crate::shot::run(rest, io),
-        "measure" => crate::measure::run(rest, io),
-        "comp-spec" => impeccable_comp_verbs::run_comp_spec(rest, io),
-        "comp-diff" => impeccable_comp_verbs::run_comp_diff(rest, io),
-        "font-match" => {
-            let mut renderer = font_render::CdpFontRenderer::from_process_env();
-            impeccable_comp_verbs::run_font_match(rest, io, &mut renderer)
-        }
-        "capture-server" => match crate::capture_service::serve(rest) {
-            Ok(()) => 0,
-            Err(e) => {
-                io.err(&format!("Native capture service: {e}\n"));
-                1
-            }
-        },
-        "build-phase" => {
-            let organic = |html: &str| -> Vec<(Option<String>, String)> {
-                impeccable_core::checks::css_scan::scan_css_text_for_organic_clip_path(html)
-                    .into_iter()
-                    .map(|f| (f.selector, f.snippet))
-                    .collect()
-            };
-            match crate::capture_service::RemoteEntryRenderer::from_env(&io.env) {
-                Ok(Some(renderer)) => impeccable_comp_verbs::build_phase::run_with_renderer(
-                    rest,
-                    io,
-                    &organic,
-                    Some(&renderer),
-                ),
-                Ok(None) => {
-                    let renderer = crate::reviewed_entry::ReviewedEntryRenderer::local(
-                        &io.cwd,
-                        io.home().as_deref(),
-                    );
-                    impeccable_comp_verbs::build_phase::run_with_renderer(
-                        rest,
-                        io,
-                        &organic,
-                        Some(&renderer),
-                    )
-                }
-                Err(e) => {
-                    io.err(&format!("Native capture service: {e}\n"));
-                    1
-                }
-            }
-        }
-        "hook" => impeccable_hook::run_hook_with_pack(rest, io, engines.html, pack.rule_pack),
+        "hook" => impeccable_hook::run_hook_with_pack(rest, io, pack.rule_pack),
         "hook-before-edit" => {
-            impeccable_hook::run_hook_before_edit_with_pack(rest, io, engines.html, pack.rule_pack)
+            impeccable_hook::run_hook_before_edit_with_pack(rest, io, pack.rule_pack)
         }
         "hooks" | "hook-admin" => impeccable_hook::run_hook_admin(rest, io),
-        v if v.starts_with("live") => impeccable_live::run(v, rest, io),
-        // `npx impeccable src/` shorthand: a path-shaped, flag, URL, or existing
-        // first arg is a detect target (cli.js looksLikeDetectTarget).
         v if impeccable_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy()) => {
-            detect(args, io, &engines, pack.rule_pack)
+            detect(args, io, pack.rule_pack)
         }
         "init" => {
             io.err(impeccable_detect::INIT_MESSAGE);
@@ -193,13 +117,13 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
 fn detect(
     args: &[String],
     io: &mut Io,
-    engines: &impeccable_detect::Engines,
     rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
 ) -> i32 {
     let wants_help = args.iter().any(|a| a == "--help");
     if !wants_help {
         if args.iter().any(|a| a == "--fix") {
-            return impeccable_distill::run_detect_fix(args, io);
+            io.err("Error: --fix has no auto-fixers registered yet\n");
+            return 1;
         }
         if args.iter().any(|a| a == "--write") {
             io.err("Error: --write requires --fix\n");
@@ -213,17 +137,14 @@ fn detect(
             return 1;
         }
     }
-    impeccable_detect::cli::run_detect_with_pack(args, io, engines, rule_pack)
+    impeccable_detect::cli::run_detect_with_pack(args, io, rule_pack)
 }
 
 /// Whether this invocation is a scan verb (`detect`, its path shorthand, and the hooks).
 pub fn is_scan(args: &[String], io: &Io) -> bool {
-    if args.iter().any(|a| a == "--before" || a == "--kept") {
-        return false;
-    }
     match args.first().map(String::as_str) {
         Some("detect" | "hook" | "hook-before-edit") => true,
-        Some(v) if !KNOWN_VERBS.contains(&v) && !v.starts_with("live") => {
+        Some(v) if !KNOWN_VERBS.contains(&v) => {
             impeccable_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy())
         }
         _ => false,
@@ -239,12 +160,10 @@ const KNOWN_VERBS: &[&str] = &[
     "--version",
     "-v",
     "engine-probe",
-    "motion-capture",
     "ignores",
     "ignore",
     "foundations",
     "agents",
-    "walkthrough",
     "skills",
     "help",
     "install",
@@ -253,46 +172,19 @@ const KNOWN_VERBS: &[&str] = &[
     "check",
     "context",
     "pin",
-    "detect-csp",
-    "palette",
     "surface-brief",
     "critique-storage",
     "audit-storage",
-    "embed-prompt",
     "signals",
     "context-signals",
     "doctor",
     "design-compact",
     "design-lookup",
-    "font-fetch",
-    "concept-seed",
-    "telemetry",
-    "generate-image",
     "serve-question",
-    "component-review",
-    "first-viewport",
-    "shot",
-    "measure",
-    "comp-spec",
-    "comp-diff",
-    "font-match",
-    "capture-server",
-    "build-phase",
     "hooks",
     "hook-admin",
     "init",
 ];
-
-// --- browser engine (crates/browser) -------------------------------------
-/// The URL engine, built once from the process environment (browser
-/// discovery reads `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH` /
-/// `CHROME_PATH`, sandbox flags read `CI`).
-fn url_engine() -> &'static impeccable_browser::BrowserEngine {
-    static ENGINE: std::sync::OnceLock<impeccable_browser::BrowserEngine> =
-        std::sync::OnceLock::new();
-    ENGINE.get_or_init(impeccable_browser::BrowserEngine::from_process_env)
-}
-// -------------------------------------------------------------------------
 
 #[cfg(test)]
 mod verb_tests {
@@ -314,7 +206,7 @@ mod verb_tests {
                     .map(|v| v.trim().trim_matches('"').to_string()),
             );
         }
-        assert!(named.len() > 25, "parsed {named:?}");
+        assert!(named.len() >= 15, "parsed {named:?}");
         let scans = ["detect", "hook", "hook-before-edit"];
         let missing: Vec<_> = named
             .iter()
@@ -327,13 +219,12 @@ mod verb_tests {
     }
 
     #[test]
-    fn the_wiring_check_is_not_a_scan() {
+    fn scan_detection_matches_detect_and_hooks() {
         let (io, _) = impeccable_common::Io::captured("", std::env::temp_dir(), Default::default());
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(super::is_scan(&args(&["detect", "page.html"]), &io));
-        assert!(!super::is_scan(&args(&["detect", "--before", "page.html"]), &io));
-        assert!(!super::is_scan(&args(&["detect", "--kept", "--json", "page.html"]), &io));
-        assert!(!super::is_scan(&args(&["--kept", "page.html"]), &io));
+        assert!(super::is_scan(&args(&["hook"]), &io));
+        assert!(!super::is_scan(&args(&["context"]), &io));
     }
 }
 
@@ -369,9 +260,8 @@ mod receipt_tests {
     }
 
     #[test]
-    fn streaming_live_commands_are_never_buffered() {
-        let (_io, _) = Io::captured("", std::env::temp_dir(), Default::default());
-        for verb in ["live-poll", "live-server", "live-generate", "serve-question", "hook"] {
+    fn streaming_commands_are_never_buffered() {
+        for verb in ["serve-question", "hook"] {
             for flags in [vec!["--json"], vec!["--stream", "--json"]] {
                 let args = std::iter::once(verb).chain(flags).map(str::to_owned).collect::<Vec<_>>();
                 assert!(!buffers_storage_json(&args), "{args:?}");

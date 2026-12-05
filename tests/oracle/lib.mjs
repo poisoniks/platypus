@@ -28,15 +28,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { armLiveServerReaper, trackServerChild } from '../lib/live-servers.mjs';
-
-// Daemon steps spawn the engine's `live-server` detached, so it is orphaned to
-// pid 1 the moment this process dies and stopDaemon() is the only thing that
-// ever ends it. Arm the reaper before any case runs: it stamps this process's
-// environment, and buildInvocation() below inherits process.env, so the marker
-// reaches the daemon and a SIGKILLed oracle run leaves no server behind.
-// The marker vars are read by nothing in the engine, so goldens are unchanged.
-armLiveServerReaper();
 
 export const ORACLE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(ORACLE_DIR, '..', '..');
@@ -52,13 +43,8 @@ export const JS_VERBS = {
   ignores: ['node', path.join(REPO_ROOT, 'cli', 'bin', 'cli.js'), 'ignores'],
 };
 for (const script of [
-  'context', 'doctor', 'pin', 'surface-brief', 'critique-storage', 'palette',
-  'embed-prompt', 'context-signals', 'detect-csp', 'concept-seed',
-  'generate-image', 'serve-question',
-  'hook', 'hook-before-edit', 'hook-admin',
-  'live', 'live-server', 'live-poll', 'live-status', 'live-resume', 'live-complete',
-  'live-accept', 'live-wrap', 'live-insert', 'live-inject', 'live-target',
-  'live-commit-manual-edits', 'live-discard-manual-edits', 'live-manual-edit-evidence',
+  'context', 'doctor', 'pin', 'surface-brief', 'critique-storage',
+  'context-signals', 'serve-question', 'hook', 'hook-before-edit', 'hook-admin',
 ]) {
   JS_VERBS[script] = ['node', path.join(REPO_ROOT, 'skill', 'scripts', `${script}.mjs`)];
 }
@@ -130,8 +116,9 @@ export function normalize(text, { ws, home = os.homedir() }) {
   // before the generic binary-path mask below.
   out = out.replace(/node '[^']*\/hook-admin\.mjs'/g, '<HOOK_ADMIN_CMD>');
   out = out.replace(/node "[^"]*\/hook-admin\.mjs"/g, '<HOOK_ADMIN_CMD>');
-  out = out.replace(/'[^']*\/impeccable(?:\.exe)?' hooks/g, '<HOOK_ADMIN_CMD>');
-  out = out.replace(/"[^"]*\\impeccable(?:\.exe)?" hooks/g, '<HOOK_ADMIN_CMD>');
+  out = out.replace(/'[^'\n]*[\\/]impeccable(?:\.exe)?' hooks/g, '<HOOK_ADMIN_CMD>');
+  out = out.replace(/\\"[^"\n]*?(?:\/|\\\\)impeccable(?:\.exe)?\\" hooks/g, '<HOOK_ADMIN_CMD>');
+  out = out.replace(/"[^"\n]*[\\/]impeccable(?:\.exe)?" hooks/g, '<HOOK_ADMIN_CMD>');
   // Audit entries record the rendered message length, which includes that command's path.
   out = out.replace(/"chars":\s*\d+/g, '"chars": <N>');
   // The binary's own path: it may sit under $HOME or the repo.
@@ -148,8 +135,12 @@ export function normalize(text, { ws, home = os.homedir() }) {
     const e = Array.from(Buffer.from(p.replace(/\\/g, '/'), 'utf8'), (b) => /[A-Za-z0-9\-._~/:]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join('');
     return e === p ? null : e;
   };
+  const jsonEscaped = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '\\\\') : null);
+  const posixPath = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '/') : null);
   for (const [needle, tag] of [
-    [wsReal, '<WS>'], [ws, '<WS>'], [encoded(wsReal), '<WS>'], [encoded(ws), '<WS>'], [REPO_ROOT, '<REPO>'], [home, '<HOME>'],
+    [jsonEscaped(wsReal), '<WS>'], [jsonEscaped(ws), '<WS>'], [wsReal, '<WS>'], [ws, '<WS>'], [posixPath(wsReal), '<WS>'], [posixPath(ws), '<WS>'], [encoded(wsReal), '<WS>'], [encoded(ws), '<WS>'],
+    [jsonEscaped(REPO_ROOT), '<REPO>'], [REPO_ROOT, '<REPO>'], [posixPath(REPO_ROOT), '<REPO>'],
+    [jsonEscaped(home), '<HOME>'], [home, '<HOME>'], [posixPath(home), '<HOME>'],
   ]) {
     if (needle) out = maskPath(out, needle, tag);
   }
@@ -171,7 +162,7 @@ export function normalize(text, { ws, home = os.homedir() }) {
   // print the surface path relative to the root, which climbs as many levels
   // as the staged tmpdir is deep (7 on macOS, 2 on Linux). The climb is a
   // property of the machine, not of the verb.
-  out = out.replace(/(?:\.\.\/){2,}(?=\.impeccable\/)/g, '<UP_TO_ROOT>/');
+  out = out.replace(/(?:\.\.[\\/]){2,}(?=\.impeccable[\\/])/g, '<UP_TO_ROOT>/');
   // Hook audit entries carry wall-clock durations.
   out = out.replace(/"durationMs":\s*\d+(?:\.\d+)?/g, '"durationMs": <MS>');
   // ISO timestamps and epoch millis are run-dependent.
@@ -186,6 +177,18 @@ export function normalize(text, { ws, home = os.homedir() }) {
   out = out.replace(/"pid":(\s*)\d+/g, '"pid":$1<PID>');
   out = out.replace(/\(pid \d+\)/g, '(pid <PID>)');
   out = out.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<UUID>');
+  if (process.platform === 'win32') {
+    const saved = [];
+    const save = (m) => {
+      saved.push(m);
+      return `<WIN_KEEP_${saved.length - 1}>`;
+    };
+    out = out.replace(/& '[^'\n]+\.cmd'/g, save);
+    out = out.replace(/(?<=<WS>|<REPO>|<HOME>|<UP_TO_ROOT>|[A-Za-z0-9_.\-\/])\\\\(?=[A-Za-z0-9_.<>\-])/g, '/');
+    out = out.replace(/"(?:[^"\\\n]|\\.)*"/g, save);
+    out = out.replace(/(?<=<WS>|<REPO>|<HOME>|<UP_TO_ROOT>|[A-Za-z0-9_.\-\/])\\(?=[A-Za-z0-9_.<>\-])/g, '/');
+    out = out.replace(/<WIN_KEEP_(\d+)>/g, (_, idx) => saved[Number(idx)]);
+  }
   return out;
 }
 
@@ -324,6 +327,13 @@ export function buildInvocation(c, { impl, bin, ws, isolatedHome }) {
     argv = binArgv(bin, c.verb);
   }
   const sub = (v) => String(v).replaceAll('<WS>', ws).replaceAll('<REPO>', REPO_ROOT);
+  const subDeep = (v) => (typeof v === 'string'
+    ? sub(v)
+    : Array.isArray(v)
+      ? v.map(subDeep)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).map(([k, val]) => [k, subDeep(val)]))
+        : v);
   argv.push(...(c.args || []).map(sub));
   const env = {
     ...process.env,
@@ -345,7 +355,7 @@ export function buildInvocation(c, { impl, bin, ws, isolatedHome }) {
   // Tagged as test traffic last, so neither the shell nor a case can untag it.
   env.IMPECCABLE_TELEMETRY_CHANNEL = 'test';
   for (const [k, v] of Object.entries(env)) if (v == null) delete env[k];
-  const stdin = typeof c.stdin === 'string' ? sub(c.stdin) : c.stdin != null ? sub(JSON.stringify(c.stdin)) : '';
+  const stdin = typeof c.stdin === 'string' ? sub(c.stdin) : c.stdin != null ? JSON.stringify(subDeep(c.stdin)) : '';
   return { argv, cwd, env, stdin };
 }
 
@@ -364,9 +374,9 @@ function runDaemonStep(c, opts) {
   const errPath = path.join(outDir, `${n}.stderr`);
   const outFd = fs.openSync(outPath, 'w');
   const errFd = fs.openSync(errPath, 'w');
-  const child = trackServerChild(spawn(argv[0], argv.slice(1), {
+  const child = spawn(argv[0], argv.slice(1), {
     cwd, env, stdio: ['ignore', outFd, errFd], detached: true, windowsHide: true,
-  }));
+  });
   fs.closeSync(outFd);
   fs.closeSync(errFd);
   const readyFile = path.join(opts.ws, c.readyFile);
