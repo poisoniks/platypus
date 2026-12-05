@@ -144,6 +144,14 @@ export function normalize(text, { ws, home = os.homedir() }) {
   ]) {
     if (needle) out = maskPath(out, needle, tag);
   }
+  if (process.platform === 'win32') {
+    for (const parent of [wsReal && path.dirname(wsReal), ws && path.dirname(ws)]) {
+      if (!parent) continue;
+      for (const needle of [jsonEscaped(parent), parent, posixPath(parent)]) {
+        if (needle) out = maskPath(out, needle, '/tmp');
+      }
+    }
+  }
   // Self-referential command lines: the JS prints "node <scripts>/<verb>.mjs", the
   // binary prints "<bin> <verb>". Both collapse to "<IMPECCABLE> <verb>".
   out = out.replace(/node ['"]?<REPO>\/skill\/scripts\/([a-z-]+)\.mjs['"]?/g, (m, v) => `<IMPECCABLE> ${v === 'context-signals' ? 'signals' : v === 'hook-admin' ? 'hooks' : v}`);
