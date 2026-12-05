@@ -2,59 +2,68 @@
 //! human-readable findings stream. A clean scan still writes the log.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::Path;
 
 use impeccable_common::Io;
 use impeccable_core::findings::{finding, Finding};
-use impeccable_detect::cli::run_detect;
-use impeccable_detect::engines::EngineError;
-use impeccable_detect::{Engines, HtmlEngine, MissingHtmlEngine, ScanOptions};
+use impeccable_core::registry::Antipattern;
+use impeccable_core::rule_pack::RulePack;
+use impeccable_detect::cli::run_detect_with_pack;
 use serde_json::Value;
 
-struct CannedHtml(Vec<Finding>);
+#[derive(Debug)]
+struct CannedPack;
+static PACK: CannedPack = CannedPack;
 
-impl HtmlEngine for CannedHtml {
-    fn detect_html(
-        &self,
-        path: &str,
-        _options: &ScanOptions,
-        _stderr: &mut dyn Write,
-    ) -> Result<Vec<Finding>, EngineError> {
-        Ok(self
-            .0
-            .iter()
-            .map(|f| {
-                let mut row = f.clone();
-                row.file = path.to_string();
-                row
-            })
-            .collect())
+impl RulePack for CannedPack {
+    fn registry(&self) -> &'static [Antipattern] {
+        &[]
+    }
+
+    fn check_text(&self, content: &str, file_path: &str, _ext: &str) -> Vec<Finding> {
+        let mut out = Vec::new();
+        for tag in content.lines() {
+            if let Some(rest) = tag.strip_prefix("<!-- canned:") {
+                let spec = rest.strip_suffix(" -->").unwrap_or(rest).trim();
+                let mut parts = spec.splitn(3, '|');
+                let id = parts.next().unwrap_or("");
+                let snip = parts.next().unwrap_or("");
+                let line: f64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                out.push(finding(id, file_path, snip, line));
+            }
+        }
+        out
     }
 }
 
 fn run_with(
     dir: &Path,
     args: &[&str],
-    html: &dyn HtmlEngine,
+    pack: Option<&'static dyn RulePack>,
     env: HashMap<String, String>,
 ) -> (i32, String, String) {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, cap) = Io::captured("", dir.to_path_buf(), env);
-    let engines = Engines { html, url: None };
-    let code = run_detect(&argv, &mut io, &engines);
+    let code = run_detect_with_pack(&argv, &mut io, pack);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     let err = String::from_utf8(cap.stderr.borrow().clone()).unwrap();
     (code, out, err)
 }
 
-fn stage_card(dir: &Path) {
+fn stage_card_with(dir: &Path, tags: &[&str]) {
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(
-        dir.join("card.html"),
-        "<div style=\"border-left: 4px solid #ff0000; border-radius: 10px\">x</div>\n",
-    )
-    .unwrap();
+    let mut body = tags
+        .iter()
+        .map(|t| format!("<!-- canned:{t} -->\n"))
+        .collect::<String>();
+    if body.is_empty() {
+        body.push_str("<p>ok</p>\n");
+    }
+    std::fs::write(dir.join("card.html"), body).unwrap();
+}
+
+fn stage_card(dir: &Path) {
+    stage_card_with(dir, &[]);
 }
 
 fn sarif(out: &str) -> Value {
@@ -69,12 +78,11 @@ fn temp(tag: &str) -> std::path::PathBuf {
 #[test]
 fn sarif_writes_a_log_to_stdout() {
     let dir = temp("ann");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("side-tab", "", "border-left: 4px", 1.0)]);
+    stage_card_with(&dir, &["side-tab|border-left: 4px|1"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
@@ -123,12 +131,11 @@ fn sarif_writes_a_log_to_stdout() {
 #[test]
 fn sarif_advisory_is_note_and_does_not_fail() {
     let dir = temp("notice");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("em-dash-overuse", "", "—", 2.0)]);
+    stage_card_with(&dir, &["em-dash-overuse|—|2"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 0, "{err}");
@@ -141,12 +148,11 @@ fn sarif_advisory_is_note_and_does_not_fail() {
 #[test]
 fn sarif_error_severity_is_error() {
     let dir = temp("err");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("script-error", "", "TypeError: x", 9.0)]);
+    stage_card_with(&dir, &["script-error|TypeError: x|9"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
@@ -162,12 +168,11 @@ fn sarif_error_severity_is_error() {
 #[test]
 fn sarif_omits_start_line_when_the_finding_has_none() {
     let dir = temp("line0");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("side-tab", "", "snip", 0.0)]);
+    stage_card_with(&dir, &["side-tab|snip|0"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
@@ -182,8 +187,7 @@ fn sarif_omits_start_line_when_the_finding_has_none() {
 fn sarif_workspace_relativizes_nested_cwd() {
     let dir = temp("ws");
     let nested = dir.join("packages").join("web");
-    stage_card(&nested);
-    let html = CannedHtml(vec![finding("side-tab", "", "snip", 1.0)]);
+    stage_card_with(&nested, &["side-tab|snip|1"]);
     let mut env = HashMap::new();
     env.insert(
         "GITHUB_WORKSPACE".into(),
@@ -192,7 +196,7 @@ fn sarif_workspace_relativizes_nested_cwd() {
     let (code, out, err) = run_with(
         &nested,
         &["--no-config", "--sarif", "card.html"],
-        &html,
+        Some(&PACK),
         env,
     );
     assert_eq!(code, 2, "{err}");
@@ -211,7 +215,7 @@ fn sarif_clean_scan_writes_empty_results() {
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html"],
-        &CannedHtml(vec![]),
+        None,
         HashMap::new(),
     );
     assert_eq!(code, 0, "{err}");
@@ -233,7 +237,7 @@ fn sarif_missing_file_exits_1_with_a_log_marked_unsuccessful() {
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "missing.html"],
-        &MissingHtmlEngine,
+        None,
         HashMap::new(),
     );
     assert_eq!(code, 1, "{err}");
@@ -250,12 +254,11 @@ fn sarif_missing_file_exits_1_with_a_log_marked_unsuccessful() {
 #[test]
 fn sarif_partial_scan_keeps_exit_1_and_the_finding() {
     let dir = temp("partial");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("side-tab", "", "snip", 1.0)]);
+    stage_card_with(&dir, &["side-tab|snip|1"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "card.html", "missing.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 1, "{err}");
@@ -276,7 +279,7 @@ fn sarif_conflicts_with_json() {
     let (code, out, err) = run_with(
         &dir,
         &["--sarif", "--json", "card.html"],
-        &MissingHtmlEngine,
+        None,
         HashMap::new(),
     );
     assert_eq!(code, 1);
@@ -292,35 +295,12 @@ fn sarif_conflicts_with_github() {
     let (code, out, err) = run_with(
         &dir,
         &["--sarif", "--github", "card.html"],
-        &MissingHtmlEngine,
+        None,
         HashMap::new(),
     );
     assert_eq!(code, 1);
     assert!(out.is_empty(), "{out}");
     assert_eq!(err, "Error: --sarif cannot be used with --github\n");
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn sarif_conflicts_with_wiring_modes() {
-    let dir = temp("wiring");
-    std::fs::create_dir_all(&dir).unwrap();
-    for mode in ["--before", "--kept"] {
-        for args in [
-            &[mode, "--sarif", "page.html"][..],
-            &[mode, "--sarif", "--json", "page.html"][..],
-        ] {
-            let (code, out, err) = run_with(&dir, args, &MissingHtmlEngine, HashMap::new());
-            assert_eq!(code, 1, "{args:?} {err}");
-            assert!(out.is_empty(), "{out}");
-            assert_eq!(
-                err,
-                format!(
-                    "Error: {mode} works on local HTML files and cannot be used with --sarif\n"
-                )
-            );
-        }
-    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -332,7 +312,7 @@ fn sarif_conflicts_with_list_rules() {
         &["--list-rules", "--sarif"][..],
         &["--list-rules", "--sarif", "--json"][..],
     ] {
-        let (code, out, err) = run_with(&dir, args, &MissingHtmlEngine, HashMap::new());
+        let (code, out, err) = run_with(&dir, args, None, HashMap::new());
         assert_eq!(code, 1, "{args:?} {err}");
         assert!(out.is_empty(), "{out}");
         assert_eq!(
@@ -348,7 +328,7 @@ fn sarif_help_wins() {
     let (code, out, err) = run_with(
         Path::new("/tmp"),
         &["--sarif", "--json", "--github", "--list-rules", "--help"],
-        &MissingHtmlEngine,
+        None,
         HashMap::new(),
     );
     assert_eq!(code, 0, "{err}");
@@ -363,12 +343,11 @@ fn sarif_help_wins() {
 #[test]
 fn sarif_quiet_still_writes_the_log() {
     let dir = temp("quiet");
-    stage_card(&dir);
-    let html = CannedHtml(vec![finding("side-tab", "", "snip", 4.0)]);
+    stage_card_with(&dir, &["side-tab|snip|4"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "--quiet", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
@@ -384,15 +363,11 @@ fn sarif_quiet_still_writes_the_log() {
 #[test]
 fn sarif_no_advisory_drops_notes() {
     let dir = temp("adv");
-    stage_card(&dir);
-    let html = CannedHtml(vec![
-        finding("side-tab", "", "primary", 1.0),
-        finding("em-dash-overuse", "", "—", 2.0),
-    ]);
+    stage_card_with(&dir, &["side-tab|primary|1", "em-dash-overuse|—|2"]);
     let (code, out, err) = run_with(
         &dir,
         &["--no-config", "--sarif", "--no-advisory", "card.html"],
-        &html,
+        Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
@@ -409,60 +384,11 @@ fn sarif_no_advisory_drops_notes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn sarif_skips_the_regex_only_note() {
-    let dir = temp("regex");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("probe.astro"), "<p>ok</p>\n").unwrap();
-    let (code, out, err) = run_with(
-        &dir,
-        &["--no-config", "--sarif", "probe.astro"],
-        &MissingHtmlEngine,
-        HashMap::new(),
-    );
-    assert_eq!(code, 0, "{err}");
-    assert!(!err.contains("regex matching only"), "{err}");
-    let log = sarif(&out);
-    assert!(log["runs"][0]["results"].as_array().unwrap().is_empty());
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-fn stage_framework_dir(tag: &str) -> std::path::PathBuf {
-    let dir = temp(&format!("fw-{tag}"));
-    stage_card(&dir);
-    std::fs::write(
-        dir.join("next.config.js"),
-        "module.exports = { port: 59871 };\n",
-    )
-    .unwrap();
-    dir
-}
-
-#[test]
-fn sarif_skips_the_framework_note() {
-    let dir = stage_framework_dir("sarif");
-    let (code, _out, err) = run_with(
-        &dir,
-        &["--no-config", "--sarif", "."],
-        &CannedHtml(vec![]),
-        HashMap::new(),
-    );
-    assert_eq!(code, 0, "{err}");
-    assert!(!err.contains("project detected"), "{err}");
-    assert!(!err.contains("dev server detected"), "{err}");
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 fn run_tty(dir: &Path, args: &[&str]) -> (i32, String, String) {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, cap) = Io::captured("", dir.to_path_buf(), HashMap::new());
     io.stdin_is_tty = true;
-    let html = CannedHtml(vec![]);
-    let engines = Engines {
-        html: &html,
-        url: None,
-    };
-    let code = run_detect(&argv, &mut io, &engines);
+    let code = run_detect_with_pack(&argv, &mut io, None);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     let err = String::from_utf8(cap.stderr.borrow().clone()).unwrap();
     (code, out, err)

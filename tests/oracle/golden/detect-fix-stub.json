@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "Error: --fix has no auto-fixers registered yet\n",
+  "exit": 1,
+  "signal": null,
+  "files": {}
+}

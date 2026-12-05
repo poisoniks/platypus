@@ -8,7 +8,6 @@ use std::process::Command;
 
 use impeccable_common::Io;
 use impeccable_detect::cli::run_detect;
-use impeccable_detect::{Engines, MissingHtmlEngine};
 
 /// A CSS line every scan flags (overused-font), so the files a scan read
 /// show up in its findings.
@@ -45,8 +44,7 @@ fn run(cwd: &Path, flags: &[&str]) -> (i32, String, String) {
     let mut args: Vec<String> = flags.iter().map(|s| s.to_string()).collect();
     args.insert(0, "--no-design-system".into());
     let (mut io, cap) = Io::captured("", cwd.to_path_buf(), HashMap::new());
-    let engines = Engines { html: &MissingHtmlEngine, url: None };
-    let code = run_detect(&args, &mut io, &engines);
+    let code = run_detect(&args, &mut io);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     let err = String::from_utf8(cap.stderr.borrow().clone()).unwrap();
     (code, out, err)
@@ -156,7 +154,7 @@ fn a_clean_tree_is_a_clean_scan() {
     // A changed file that is not UI does not count.
     write(&dir, "README.md", "notes\n");
     assert_eq!(run(&dir, &["--json", "--changed"]), (0, "[]\n".into(), String::new()));
-    assert_eq!(run(&dir, &["--changed"]), (0, String::new(), "No changed UI files to scan.\n".into()));
+    assert_eq!(run(&dir, &["--changed"]), (0, String::new(), "No changed files to scan.\n".into()));
     assert_eq!(run(&dir, &["--quiet", "--changed"]), (0, String::new(), String::new()));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -187,20 +185,6 @@ fn takes_no_targets() {
     let dir = repo("targets");
     let (code, out, err) = run(&dir, &["--changed", "src"]);
     assert_eq!((code, out.as_str()), (1, ""));
-    assert_eq!(err, "Error: --changed scans the files git reports as changed and takes no file, URL, or --cdp targets\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Review (Greptile): `--changed` with a wiring mode was silently ignored.
-#[test]
-fn wiring_modes_reject_changed() {
-    let dir = repo("wiring");
-    std::fs::write(dir.join("page.html"), "<!DOCTYPE html><html><body><a href=\"/\">Home</a></body></html>\n").unwrap();
-    for mode in ["--before", "--kept"] {
-        let (code, out, err) = run(&dir, &[mode, "--changed", "page.html"]);
-        assert_eq!((code, out.as_str()), (1, ""), "{mode}");
-        assert_eq!(err, format!("Error: {mode} works on local HTML files and cannot be used with --changed\n"));
-    }
-    assert!(!dir.join(".impeccable/wiring").exists());
+    assert_eq!(err, "Error: --changed scans the files git reports as changed and takes no targets\n");
     let _ = std::fs::remove_dir_all(&dir);
 }

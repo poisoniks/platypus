@@ -13,10 +13,8 @@ const HARNESS_DIRS: [&str; 20] = [
     ".pi", ".omp", ".opencode", ".kiro", ".rovodev", ".vibe", ".qoder",
 ];
 const CODEX_HARNESSES: [&str; 2] = [".codex", ".agents"];
-pub const VALID_COMMANDS: [&str; 24] = [
-    "craft", "init", "extract", "document", "shape", "critique", "audit", "polish", "bolder", "quieter", "distill",
-    "harden", "onboard", "live", "animate", "colorize", "typeset", "layout", "delight", "overdrive", "clarify",
-    "adapt", "optimize", "generate",
+pub const VALID_COMMANDS: [&str; 11] = [
+    "init", "document", "extract", "shape", "critique", "audit", "polish", "distill", "harden", "clarify", "optimize",
 ];
 const PIN_MARKER: &str = "<!-- impeccable-pinned-skill -->";
 const OPENCODE_PIN_MARKER: &str = "<!-- impeccable-pinned-command -->";

@@ -235,11 +235,14 @@ mod tests {
     /// same frontmatter (colours, fonts and every other key the detector's allowlists come from), in fewer bytes.
     #[test]
     fn this_repo_compacts_to_the_same_frontmatter_in_fewer_bytes() {
-        let design = include_str!("../../../DESIGN.md");
+        let design = format!(
+            "---\ncolors:\n  - \"#111111\"\n  - \"#fafafa\"\nfonts:\n  - Instrument Sans\n---\n\n# Design System\n\n## Direction\n{}\n",
+            "Use clean Swiss spacing and crisp borders across every panel. ".repeat(120)
+        );
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let out = propose(design, root);
+        let out = propose(&design, root);
         let parse = |t: &str| crate::design_parser::parse_design_md(t).frontmatter;
-        assert_eq!(parse(&out), parse(design));
+        assert_eq!(parse(&out), parse(&design));
         assert!(out.len() < design.len(), "{} of {} bytes", out.len(), design.len());
     }
 

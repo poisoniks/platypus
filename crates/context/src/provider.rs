@@ -8,8 +8,8 @@
 //! - **Skill dir**: `IMPECCABLE_SKILL_DIR` when set; otherwise walk up from the
 //!   executable's path (the binary ships at `<skill>/scripts/bin/<target>/` or
 //!   is launched via `<skill>/scripts/impeccable`) until a directory holding
-//!   `reference/ios.md` is found. `None` when neither works (source checkouts
-//!   running `target/debug/impeccable` need the env var).
+//!   `scripts/command-metadata.json` is found. `None` when neither works
+//!   (source checkouts running `target/debug/impeccable` need the env var).
 //! - **Provider id**: `IMPECCABLE_PROVIDER_ID` when set; otherwise derived from
 //!   the skill dir's harness folder (`<root>/.codex/skills/impeccable` ->
 //!   `codex`); otherwise `source`, exactly what the JS reads in a source
@@ -44,7 +44,7 @@ fn exe_path() -> Option<String> {
 fn find_skill_dir_from(start: &str) -> Option<String> {
     let mut dir = start.to_string();
     loop {
-        if crate::util::exists(&jsp::join(&[&dir, "reference", "ios.md"])) {
+        if crate::util::exists(&jsp::join(&[&dir, "scripts", "command-metadata.json"])) {
             return Some(dir);
         }
         let parent = jsp::dirname(&dir);

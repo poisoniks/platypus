@@ -38,7 +38,7 @@ describe('try-branch', () => {
         fs.writeFileSync(path.join(root, rel, 'reference', 'SKILL.md'), 'nested, never a separate link');
       }
       fs.writeFileSync(path.join(root, 'README.txt'), 'x');
-      assert.deepEqual(skillPaths(root), ['.agents/skills/impeccable', '.claude/skills/impeccable', 'workspace/custom-skills/impeccable']);
+      assert.deepEqual(skillPaths(root).map((p) => p.replaceAll('\\', '/')), ['.agents/skills/impeccable', '.claude/skills/impeccable', 'workspace/custom-skills/impeccable']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -68,7 +68,7 @@ describe('try-branch', () => {
       assert.equal(gitRoot(path.join(root, 'apps/web')), root);
       fs.mkdirSync(path.join(root, 'u/.opencode/commands'), { recursive: true });
       fs.writeFileSync(path.join(root, 'u/.opencode/commands/impeccable.md'), 'x');
-      assert.deepEqual(commandFiles(path.join(root, 'u'), ['.opencode', '.claude']), ['.opencode/commands/impeccable.md']);
+      assert.deepEqual(commandFiles(path.join(root, 'u'), ['.opencode', '.claude']).map((p) => p.replaceAll('\\', '/')), ['.opencode/commands/impeccable.md']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

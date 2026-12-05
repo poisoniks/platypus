@@ -8,14 +8,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use impeccable_detect::MissingHtmlEngine;
 use impeccable_hook::hook_lib::{get_cache_path, get_pending_path, Runtime};
 use impeccable_hook::hook;
 use serde_json::json;
 
 static TMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-static HTML: MissingHtmlEngine = MissingHtmlEngine;
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 struct EnvGuard {
@@ -80,8 +78,8 @@ impl Drop for Tmp {
     }
 }
 
-fn rt(cwd: &str) -> Runtime<'static> {
-    Runtime::new(cwd.to_string(), HashMap::new(), "/impeccable".to_string(), "/opt/bin/impeccable", &HTML)
+fn rt(cwd: &str) -> Runtime {
+    Runtime::new(cwd.to_string(), HashMap::new(), "/impeccable".to_string(), "/opt/bin/impeccable")
 }
 
 fn edit_event(cwd: &str, file: &str, session: &str) -> String {

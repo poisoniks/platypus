@@ -1,7 +1,0 @@
-{
-  "stdout": "",
-  "stderr": "Error: --write requires --fix\n",
-  "exit": 1,
-  "signal": null,
-  "files": {}
-}

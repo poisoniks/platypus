@@ -349,7 +349,7 @@ describe('hook manifest builders', () => {
       }
       const manifest = fs.readFileSync(path.join(pluginDir, 'plugin.yaml'), 'utf8');
       assert.match(manifest, /^name: impeccable-design-hook$/m);
-      assert.match(manifest, /^provides_hooks:\n  - transform_tool_result\n  - pre_verify$/m);
+      assert.match(manifest, /^provides_hooks:\r?\n  - transform_tool_result\r?\n  - pre_verify$/m);
     } finally {
       fs.rmSync(distDir, { recursive: true, force: true });
     }

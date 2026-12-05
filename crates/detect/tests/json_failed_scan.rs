@@ -6,7 +6,6 @@ use std::collections::HashMap;
 
 use impeccable_common::Io;
 use impeccable_detect::cli::run_detect;
-use impeccable_detect::{Engines, MissingHtmlEngine};
 
 fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
     let args: Vec<String> = ["--no-config", "--no-design-system", "--json"]
@@ -15,11 +14,7 @@ fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
         .map(|s| s.to_string())
         .collect();
     let (mut io, cap) = Io::captured("", dir.to_path_buf(), HashMap::new());
-    let engines = Engines {
-        html: &MissingHtmlEngine,
-        url: None,
-    };
-    let code = run_detect(&args, &mut io, &engines);
+    let code = run_detect(&args, &mut io);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     (code, out)
 }
@@ -36,8 +31,6 @@ fn failed_json_scan_prints_no_findings_array() {
     .unwrap();
 
     assert_eq!(run(&dir, &["clean.css"]), (0, "[]\n".to_string()));
-    // A URL this build cannot scan (no URL engine), as a timed-out page.
-    assert_eq!(run(&dir, &["http://127.0.0.1:9/"]), (1, String::new()));
     assert_eq!(run(&dir, &["missing.css"]), (1, String::new()));
     assert_eq!(run(&dir, &["clean.css", "missing.css"]), (1, String::new()));
 

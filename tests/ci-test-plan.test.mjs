@@ -8,20 +8,15 @@ import { tmpdir } from 'node:os';
 const SCRIPT = 'scripts/ci-test-plan.mjs';
 
 describe('ci-test-plan', () => {
-  it('requires explicit manual opt-in and preprovisions the full workflow job', () => {
+  it('configures the skill-behavior job with multi-family API keys', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
-    assert.match(workflow, /skill_workflow:\s*description:[^\n]+\s*type: boolean\s*default: false/);
-    const job = workflow.split('\n  skill-workflow:')[1];
-    assert.doesNotMatch(job.split('\n    steps:')[0], /runner\./, 'runner context is unavailable at job-level env');
-    assert.match(job, /if: github.event_name == 'workflow_dispatch' && inputs.skill_workflow/);
-    assert.ok(job.indexOf('bun run fetch:engine') < job.indexOf('bun run test:skill-workflow'));
-    assert.ok(job.indexOf('playwright install --with-deps chromium') < job.indexOf('bun run test:skill-workflow'));
-    const protocol = workflow.split('\n  skill-behavior:')[1].split('\n  skill-workflow:')[0];
+    const protocol = workflow.split('\n  skill-behavior:')[1] ?? '';
     assert.match(protocol, /bun run fetch:engine/);
     assert.doesNotMatch(protocol, /IMPECCABLE_SKILL_BEHAVIOR_MODELS:/, 'protocol coverage must retain the multi-family defaults');
     assert.match(protocol, /GOOGLE_CLOUD_API_KEY:/);
     assert.match(protocol, /ANTHROPIC_API_KEY:/);
   });
+
   it('keeps docs-only pull requests on the core suite', () => {
     const outputs = runPlan({
       GITHUB_EVENT_NAME: 'pull_request',
@@ -29,48 +24,27 @@ describe('ci-test-plan', () => {
     });
 
     assert.equal(outputs.core, 'true');
-    assert.equal(outputs.detector, 'false');
-    assert.equal(outputs.live, 'false');
-    assert.equal(outputs.framework, 'false');
-    assert.equal(outputs.live_e2e, 'false');
-    assert.equal(outputs.live_e2e_accept_cleanup, 'false');
-    assert.equal(outputs.live_svelte_adapter_deepseek, 'false');
-    assert.equal(outputs.new_work_e2e, 'false');
+    assert.equal(outputs.oracle, 'false');
+    assert.equal(outputs.rust, 'false');
+    assert.equal(outputs.cli_remote_e2e, 'false');
+    assert.equal(outputs.skill_behavior, 'false');
   });
 
-  for (const file of ['ui/component-review/theme.css', 'tests/review-theme.test.mjs']) {
-    it(`runs source-built review browser checks for ${file}`, () => {
-      const outputs = runPlan({ GITHUB_EVENT_NAME: 'pull_request', CI_CHANGED_FILES: file });
-      assert.equal(outputs.new_work_e2e, 'true');
-      const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
-      assert.match(workflow, /new_work_e2e:\s*\$\{\{\s*steps\.plan\.outputs\.new_work_e2e\s*\}\}/);
-      const oracle = workflow.split('\n  oracle:')[1].split('\n    steps:')[0];
-      assert.match(oracle, /needs\.changes\.outputs\.new_work_e2e == 'true'/);
-    });
-  }
-
-  it('routes extension changes to detector tests only', () => {
-    const outputs = runPlan({
+  it('routes engine and oracle changes to rust and oracle suites', () => {
+    const rustOutputs = runPlan({
       GITHUB_EVENT_NAME: 'pull_request',
-      CI_CHANGED_FILES: 'extension/manifest.json',
+      CI_CHANGED_FILES: 'crates/cli/src/main.rs',
     });
 
-    assert.equal(outputs.detector, 'true');
-    assert.equal(outputs.live, 'false');
-    assert.equal(outputs.framework, 'false');
-  });
+    assert.equal(rustOutputs.core, 'true');
+    assert.equal(rustOutputs.rust, 'true');
 
-  it('routes an engine version bump to every binary-driven lane', () => {
-    const outputs = runPlan({
+    const oracleOutputs = runPlan({
       GITHUB_EVENT_NAME: 'pull_request',
-      CI_CHANGED_FILES: 'ENGINE_VERSION',
+      CI_CHANGED_FILES: 'tests/oracle/cases/context.mjs',
     });
 
-    assert.equal(outputs.framework, 'true');
-    assert.equal(outputs.live_e2e, 'true');
-    assert.equal(outputs.live_e2e_accept_cleanup, 'true');
-    assert.equal(outputs.live_svelte_adapter_deepseek, 'true');
-    assert.equal(outputs.detector, 'false');
+    assert.equal(oracleOutputs.oracle, 'true');
   });
 
   it('routes skill setup changes to the skill behavior lane', () => {
@@ -80,8 +54,7 @@ describe('ci-test-plan', () => {
     });
 
     assert.equal(outputs.skill_behavior, 'true');
-    assert.equal(outputs.detector, 'false');
-    assert.equal(outputs.live, 'false');
+    assert.equal(outputs.rust, 'false');
   });
 
   it('forces deterministic suites on push without forcing opt-in E2E suites', () => {
@@ -91,13 +64,10 @@ describe('ci-test-plan', () => {
     });
 
     assert.equal(outputs.core, 'true');
-    assert.equal(outputs.detector, 'true');
-    assert.equal(outputs.live, 'true');
-    assert.equal(outputs.framework, 'true');
+    assert.equal(outputs.oracle, 'true');
+    assert.equal(outputs.rust, 'true');
     assert.equal(outputs.cli_remote_e2e, 'false');
-    assert.equal(outputs.live_e2e, 'false');
-    assert.equal(outputs.live_e2e_accept_cleanup, 'false');
-    assert.equal(outputs.live_svelte_adapter_deepseek, 'false');
+    assert.equal(outputs.skill_behavior, 'false');
   });
 
   it('enables remote smoke suites on manual dispatch', () => {
@@ -107,31 +77,27 @@ describe('ci-test-plan', () => {
     });
 
     assert.equal(outputs.cli_remote_e2e, 'true');
-    assert.equal(outputs.live_e2e, 'true');
-    assert.equal(outputs.live_e2e_accept_cleanup, 'true');
     assert.equal(outputs.skill_behavior, 'true');
-    assert.equal(outputs.live_svelte_adapter_deepseek, 'true');
+    assert.equal(outputs.oracle, 'true');
+    assert.equal(outputs.rust, 'true');
   });
 
-  it('exposes planned opt-in suite outputs to workflow jobs', () => {
+  it('exposes planned suite outputs to workflow jobs', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf-8');
 
-    assert.match(workflow, /live_e2e_accept_cleanup:\s*\$\{\{\s*steps\.plan\.outputs\.live_e2e_accept_cleanup\s*\}\}/);
-    assert.match(workflow, /live_svelte_adapter_deepseek:\s*\$\{\{\s*steps\.plan\.outputs\.live_svelte_adapter_deepseek\s*\}\}/);
-    assert.match(workflow, /live-e2e-accept-cleanup:/);
-    assert.match(workflow, /live-svelte-adapter-deepseek:/);
+    assert.match(workflow, /oracle:\s*\$\{\{\s*steps\.plan\.outputs\.oracle\s*\}\}/);
+    assert.match(workflow, /skill_behavior:\s*\$\{\{\s*steps\.plan\.outputs\.skill_behavior\s*\}\}/);
+    assert.match(workflow, /\n  oracle:/);
+    assert.match(workflow, /\n  skill-behavior:/);
   });
-  it('schedule events run only the deterministic suites plus the full live-e2e matrix', () => {
+
+  it('schedule events run only the deterministic suites', () => {
     const outputs = runPlan({ GITHUB_EVENT_NAME: 'schedule' });
-    assert.equal(outputs.live_e2e, 'true');
-    assert.equal(outputs.live_e2e_accept_cleanup, 'false');
-    assert.equal(outputs.skill_behavior, 'false');
-    assert.equal(outputs.live_svelte_adapter_deepseek, 'false');
-    assert.equal(outputs.cli_remote_e2e, 'false');
     assert.equal(outputs.core, 'true');
-    assert.equal(outputs.detector, 'true');
-    assert.equal(outputs.live, 'true');
-    assert.equal(outputs.framework, 'true');
+    assert.equal(outputs.oracle, 'true');
+    assert.equal(outputs.rust, 'true');
+    assert.equal(outputs.cli_remote_e2e, 'false');
+    assert.equal(outputs.skill_behavior, 'false');
   });
 
 });

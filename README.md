@@ -51,27 +51,17 @@ Then name a command and a target:
 
 Or just describe what you want: `/impeccable redo this hero section`. Narrow targets get better results; a single section reviewed closely beats a whole page at a glance. Pin a command you use often with `/impeccable pin audit` to get `/audit` as its own shortcut.
 
-### 24 commands
+### 11 commands
 
 | | Commands |
 |---|---|
-| **Steer** | `bolder` amplifies safe designs · `quieter` tones down loud ones · `distill` removes what the page doesn't need · `colorize` brings color to a gray interface · `typeset` fixes fonts, hierarchy, and sizing · `layout` fixes spacing and rhythm · `animate` adds transitions and interaction feedback · `delight` adds personality · `overdrive` goes for shaders, spring physics, and scroll-driven effects |
-| **Review** | `critique` is a scored UX review · `audit` is a technical quality report |
-| **Finish** | `polish` is the final pass before shipping · `harden` covers errors, i18n, overflow, and edge cases · `clarify` rewrites unclear copy · `adapt` handles screen sizes and devices · `optimize` fixes loading and rendering performance · `onboard` designs first-run flows and empty states |
-| **Iterate live** | `live` lets you pick an element in the browser and cycle through variants · `generate` produces variants of a named element without manual picking |
-| **Plan and set up** | `shape` plans UX before code · `init` writes `PRODUCT.md` · `document` writes `DESIGN.md` · `extract` pulls repeated patterns into your design system |
+| **Evaluate** | `critique` is a scored architecture/design review · `audit` is a technical quality report |
+| **Refine** | `polish` is the final pass before shipping · `harden` covers errors and edge cases · `clarify` improves unclear messages and docs · `distill` removes unnecessary complexity · `optimize` fixes performance bottlenecks |
+| **Plan and set up** | `shape` plans before code · `init` writes context · `document` captures system conventions · `extract` pulls repeated patterns into shared primitives |
 
-The 24th, `craft`, is a deprecated alias for a plain build request. Type `/impeccable` alone to see the list in your agent. Each command has its own page: [impeccable.style/docs](https://impeccable.style/docs).
+Type `/impeccable` alone to see the list in your agent. Each command has its own playbook.
 
 On Codex, open `/skills` or type `$impeccable` instead of the slash command.
-
-### Live mode
-
-`/impeccable live` opens your running dev server with an overlay. Select an element, pick a direction, and Impeccable hot-swaps variants in place. Accept one and it is written back to your source. It works with Vite, Next, SvelteKit, Astro, Nuxt, and plain HTML. [Iterate in the browser](https://impeccable.style/tutorials/iterate-live).
-
-Live mode edits a local checkout only; don't inject it into a deployed site or weaken a production CSP to make it work. Applying copy edits runs your `package.json`'s optional `impeccable:manual-edit-validate` script with your permissions, so review it before using live mode in an unfamiliar repo.
-
-Apply sends staged copy edits only to the chat agent running live mode; it never starts an agent CLI on its own. If no live session is polling, Apply stops and asks you to start live mode in your chat. `IMPECCABLE_LIVE_COPY_AGENT=off` turns Apply off.
 
 ## Three ways to run the detector
 
@@ -129,9 +119,7 @@ Node is only needed for `npx`. The skill itself runs a self-contained engine bin
 
 **Claude Code:** `/plugin marketplace add pbakaus/impeccable`, then open `/plugin` and install Impeccable.
 
-**GitHub Copilot in VS Code:** install [Impeccable from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=renaissance-geek.impeccable) or run `code --install-extension renaissance-geek.impeccable`. Needs VS Code 1.109.3+, Copilot Chat, and a trusted workspace. It installs the skill without the hook. [Details](docs/VSCODE-EXTENSION.md).
-
-**Grok Build:** `grok plugin install pbakaus/impeccable#plugin --trust` installs the skill, agents, and hook.
+**Grok Build:** `grok plugin install poisoniks/platypus#plugin --trust` installs the skill, agents, and hook.
 
 </details>
 

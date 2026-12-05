@@ -70,10 +70,9 @@ pub fn capture(
     cache: &mut Cache,
     session: &str,
     file: &str,
-    html: bool,
     scan: &HookScanOptions,
 ) {
-    if html || session.is_empty() || session == "unknown" || entry(cache, session, file).is_some() {
+    if session.is_empty() || session == "unknown" || entry(cache, session, file).is_some() {
         return;
     }
     let Some(response) = event.get("tool_response").and_then(Value::as_object) else {
@@ -205,14 +204,9 @@ pub fn classify(
     cache: &Cache,
     session: &str,
     file: &str,
-    html: bool,
     findings: Vec<Finding>,
 ) -> Classified {
-    let mut baseline = if html {
-        None
-    } else {
-        baseline(cache, session, file)
-    };
+    let mut baseline = baseline(cache, session, file);
     let mut result = Classified::default();
     for (index, finding) in findings.into_iter().enumerate() {
         if let Some(counts) = baseline.as_mut() {
@@ -246,7 +240,7 @@ mod tests {
                 "version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": counts(std::slice::from_ref(&font)),
             }),
         );
-        let res = classify(&cache, "s", "a.css", false, vec![font]);
+        let res = classify(&cache, "s", "a.css", vec![font]);
         assert_eq!(res.pre_existing, 1);
         assert!(res.findings.is_empty());
     }
@@ -266,7 +260,7 @@ mod tests {
         let keys = finding_cache_keys(&scan);
         // Stop already reported the first three; the fourth is the new one.
         remember_findings(&mut cache, "s", "a.css", &keys[..3]);
-        let classified = classify(&cache, "s", "a.css", false, scan.to_vec());
+        let classified = classify(&cache, "s", "a.css", scan.to_vec());
         assert_eq!(classified.kept, vec![2, 3]);
         let kept: Vec<String> = classified.kept.iter().map(|&i| keys[i].clone()).collect();
         let fresh = dedupe_against_cache(&classified.findings, &kept, &mut cache, "s", "a.css");
@@ -283,7 +277,7 @@ mod tests {
             json!({"version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": {"bad": -1}}),
         ] {
             ensure_file(&mut cache, "s", "a.css").insert(FIELD.into(), record);
-            let res = classify(&cache, "s", "a.css", false, vec![f.clone()]);
+            let res = classify(&cache, "s", "a.css", vec![f.clone()]);
             assert_eq!(res.pre_existing, 0);
             assert_eq!(res.findings.len(), 1);
             assert!(!res.findings[0].name.contains("[attribution unknown]"));

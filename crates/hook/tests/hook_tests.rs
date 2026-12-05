@@ -12,74 +12,9 @@ use std::path::PathBuf;
 
 use impeccable_common::{jsp, Io};
 use impeccable_core::findings::{finding, Finding};
-use impeccable_detect::MissingHtmlEngine;
 use impeccable_hook::hook_lib::*;
 use impeccable_hook::{admin, before_edit, hook};
 use serde_json::{json, Map, Value};
-
-static HTML: MissingHtmlEngine = MissingHtmlEngine;
-
-#[test]
-#[cfg(unix)]
-fn gemini_before_tool_preserves_command_body_and_only_carries_literal_identity() {
-    let t = Tmp::new();
-    let command = "printf '%s\\n' \"$IMPECCABLE_SESSION_ID\" # impeccable build-phase completion\nexit 7";
-    for (name, session, disabled, expected) in [
-        ("run_shell_command", "owner-123", false, true),
-        ("read_file", "owner-123", false, false),
-        ("run_shell_command", "bad'$(touch unsafe)", false, false),
-        ("run_shell_command", "owner-123", true, false),
-    ] {
-        let r = rt_with(&t.path(), env(&[("IMPECCABLE_HOOK_DISABLED", if disabled { "1" } else { "" })]));
-        let event = json!({"hook_event_name":"BeforeTool", "session_id":session,
-            "cwd":t.path(), "tool_name":name, "tool_input":{"command":command, "timeout":12}});
-        let (mut io, capture) = Io::captured("", t.0.clone(), HashMap::new());
-        hook::run(&r, &event.to_string(), &mut io);
-        let stdout = String::from_utf8(capture.stdout.borrow().clone()).unwrap();
-        if expected {
-            let output: Value = serde_json::from_str(&stdout).unwrap();
-            let rewritten = output["hookSpecificOutput"]["tool_input"]["command"].as_str().unwrap();
-            assert_eq!(rewritten, format!("export IMPECCABLE_SESSION_ID='owner-123'\n{command}"));
-            assert!(output["hookSpecificOutput"].get("additionalContext").is_none());
-            #[cfg(unix)] {
-                let execution = std::process::Command::new("sh").args(["-c", rewritten]).output().unwrap();
-                assert_eq!(execution.status.code(), Some(7));
-                assert_eq!(String::from_utf8(execution.stdout).unwrap(), "owner-123\n");
-            }
-        } else { assert!(stdout.is_empty()); }
-    }
-}
-
-#[test]
-fn gemini_before_tool_leaves_unrelated_shell_commands_untouched() {
-    // Only build-phase reads IMPECCABLE_SESSION_ID. Every other shell command
-    // must reach Gemini's allowlist / coreTools policy exactly as the model
-    // wrote it, so its first word is unchanged.
-    let t = Tmp::new();
-    let r = rt(&t.path());
-    for command in ["npm test", "git status && ls", "impeccable build-phase completion --session-id x"] {
-        let event = json!({"hook_event_name":"BeforeTool", "session_id":"owner-123",
-            "cwd":t.path(), "tool_name":"run_shell_command", "tool_input":{"command":command}});
-        let (mut io, capture) = Io::captured("", t.0.clone(), HashMap::new());
-        hook::run(&r, &event.to_string(), &mut io);
-        assert!(capture.stdout.borrow().is_empty(), "{command} was rewritten");
-    }
-}
-
-#[test]
-fn build_completion_reminder_skips_native_projects() {
-    let t = Tmp::new();
-    t.write("PRODUCT.md", "# P\n\n## Platform\nios\n");
-    t.write("index.html", "<main>In progress</main>");
-    t.write(".impeccable/build/state.json", &json!({
-        "sessionId":"owner", "artifact":"index.html", "startedAt":"native-build",
-        "phases":{"hero":{"status":"open"}}, "finish":null
-    }).to_string());
-    let stop = hook::run_stop_hook(&rt(&t.path()), &stop_event(&t.path(), "owner"));
-    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
-    // Only the reminder is skipped; the scan still runs over web code (#1644).
-    assert_eq!(stop.audit["skipped"], "no-touched-files");
-}
 
 #[test]
 fn session_start_respects_disabled_hook_config() {
@@ -188,206 +123,6 @@ fn admin_on_writes_the_global_antigravity_hook_for_a_user_skill() {
     assert!(!line.contains("not wired"), "{line}");
 }
 
-#[test]
-fn gemini_after_agent_uses_native_retry_contract_and_session_scope() {
-    let t = Tmp::new();
-    t.write("index.html", "<main>In progress</main>");
-    t.write(".impeccable/build/state.json", &json!({
-        "sessionId":"gemini-owner", "artifact":"index.html", "startedAt":"gemini-build",
-        "phases":{"hero":{"status":"open"}}, "finish":null
-    }).to_string());
-    let r = rt(&t.path());
-    for (session, active, expected) in [("other", false, false), ("gemini-owner", false, true),
-        ("gemini-owner", true, true), ("gemini-owner", true, true), ("gemini-owner", true, false)] {
-        let event = json!({"hook_event_name":"AfterAgent", "session_id":session,
-            "cwd":t.path(), "stop_hook_active":active});
-        assert!(is_stop_event(event.as_object().unwrap()));
-        let result = hook::run_stop_hook(&r, &event.to_string());
-        if expected {
-            let output: Value = serde_json::from_str(&result.stdout).unwrap();
-            assert_eq!(output["decision"], "deny");
-            assert!(output["reason"].as_str().unwrap().contains("Comp build"));
-            assert!(output.get("hookSpecificOutput").is_none());
-        } else { assert!(result.stdout.is_empty()); }
-    }
-}
-
-#[test]
-fn session_start_persists_only_a_literal_session_identity() {
-    let t = Tmp::new();
-    let env_path = t.write("session.env", "export EXISTING=kept\n");
-    let r = rt_with(&t.path(), env(&[("CLAUDE_ENV_FILE", &env_path)]));
-    let mut io = Io::captured("", t.0.clone(), HashMap::new()).0;
-    for session in ["owner-123", "bad'$(touch unsafe)"] {
-        let event = json!({"hook_event_name":"SessionStart", "session_id":session, "cwd":t.path()}).to_string();
-        assert_eq!(hook::run(&r, &event, &mut io), 0);
-    }
-    assert_eq!(t.read("session.env"), "export EXISTING=kept\nexport IMPECCABLE_SESSION_ID='owner-123'\n");
-}
-
-#[test]
-fn session_start_writes_the_session_identity_once_across_resumes() {
-    let t = Tmp::new();
-    let env_path = t.write("session.env", "export EXISTING=kept\n");
-    let r = rt_with(&t.path(), env(&[("CLAUDE_ENV_FILE", &env_path)]));
-    let mut io = Io::captured("", t.0.clone(), HashMap::new()).0;
-    for session in ["owner-123", "owner-123", "other-456", "owner-123", "owner-123"] {
-        let event = json!({"hook_event_name":"SessionStart", "session_id":session, "cwd":t.path()}).to_string();
-        assert_eq!(hook::run(&r, &event, &mut io), 0);
-    }
-    assert_eq!(
-        t.read("session.env"),
-        "export EXISTING=kept\nexport IMPECCABLE_SESSION_ID='owner-123'\nexport IMPECCABLE_SESSION_ID='other-456'\nexport IMPECCABLE_SESSION_ID='owner-123'\n"
-    );
-}
-
-#[test]
-fn unfinished_comp_stop_is_owned_bounded_and_does_not_reopen_on_unrelated_turn() {
-    let t = Tmp::new();
-    t.write("index.html", "<main>In progress</main>");
-    t.write(".impeccable/build/state.json", &json!({
-        "tool":"build-phase", "version":2, "startedAt":"build-one",
-        "sessionId":"owner", "artifact":"index.html", "finish":null,
-        "phases":{"hero":{"status":"open"}}
-    }).to_string());
-    let r = rt(&t.path());
-    assert!(hook::run_stop_hook(&r, &stop_event(&t.path(), "other")).stdout.is_empty());
-    let first = hook::run_stop_hook(&r, &stop_event(&t.path(), "owner"));
-    assert!(first.stdout.contains("Comp build"), "{}", first.stdout);
-    // A new unrelated turn must not spend another reminder on unchanged work.
-    assert!(hook::run_stop_hook(&r, &stop_event(&t.path(), "owner")).stdout.is_empty());
-    let active = json!({"session_id":"owner","cwd":t.path(),"hook_event_name":"Stop","stop_hook_active":true}).to_string();
-    assert!(hook::run_stop_hook(&r, &active).stdout.contains("Comp build"));
-    assert!(hook::run_stop_hook(&r, &active).stdout.contains("Comp build"));
-    assert!(hook::run_stop_hook(&r, &active).stdout.is_empty());
-}
-
-/// A comp build this session recorded as shipped, the way `finish` leaves it.
-fn shipped_build(t: &Tmp) {
-    shipped_build_in(t, "");
-}
-
-/// `shipped_build` under `dir` (empty or ending in `/`), where `build-phase` ran.
-fn shipped_build_in(t: &Tmp, dir: &str) {
-    t.write(&format!("{dir}index.html"), "<main>Shipped</main>");
-    let mut state = json!({
-        "tool":"build-phase", "version":2, "startedAt":"build-one", "phase":"review",
-        "sessionId":"owner", "artifact":"index.html", "capturePolicy":"native-html-v1", "phases":{}
-    });
-    for phase in ["comps", "spec", "plates", "hero", "sections", "motion", "responsive", "review"] {
-        state["phases"][phase] = json!({"status":"closed"});
-    }
-    let hash = impeccable_comp_verbs::completion::artifact_hash(&t.0.join(dir), &state).unwrap();
-    state["finish"] = json!({"disposition":"ship", "phaseAtFinish":"review", "artifactSha256":hash,
-        "captureInputs":[{"path":"index.html","sha256":hash}]});
-    t.write(&format!("{dir}.impeccable/build/state.json"), &state.to_string());
-}
-
-#[test]
-fn findings_over_a_shipped_build_say_a_fix_voids_the_finish_and_the_follow_up_asks_for_it_again() {
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    shipped_build(&t);
-    let file = t.write("card.css", SIDE_TAB_CSS);
-    let r = rt(&t.path());
-    hook::run_hook(&r, &edit_with_original(&t.path(), &file, "owner", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
-    // The finish holds, so the Stop pass shows the findings, with the note that a fix voids it.
-    let first = hook::run_stop_hook(&r, &stop_event(&t.path(), "owner"));
-    assert!(first.stdout.contains("side-tab") || first.stdout.contains("Side-tab"), "{}", first.stdout);
-    assert!(first.stdout.contains("The comp build for index.html has finish --disposition ship recorded. A fix after it voids that finish"), "{}", first.stdout);
-    assert!(first.stdout.contains("/opt/bin/impeccable") && first.stdout.contains(" build-phase finish --disposition ship again"), "{}", first.stdout);
-    // The agent fixes the page in the continuation those findings started.
-    t.write("index.html", "<main>Shipped, then fixed</main>");
-    let active = json!({"session_id":"owner","cwd":t.path(),"hook_event_name":"Stop","stop_hook_active":true}).to_string();
-    let follow_up = hook::run_stop_hook(&r, &active);
-    assert_eq!(follow_up.audit["kind"], "build-completion", "{:?}", follow_up.audit);
-    assert!(follow_up.stdout.contains("A file the recorded finish bound changed after it (index.html)"), "{}", follow_up.stdout);
-    assert!(follow_up.stdout.contains("build-phase finish --disposition ship again before you stop"), "{}", follow_up.stdout);
-}
-
-#[test]
-fn another_hooks_continuation_after_a_shipped_build_is_not_taken_over() {
-    let t = Tmp::new();
-    shipped_build(&t);
-    t.write("index.html", "<main>Changed by someone else's continuation</main>");
-    let active = json!({"session_id":"owner","cwd":t.path(),"hook_event_name":"Stop","stop_hook_active":true}).to_string();
-    let stop = hook::run_stop_hook(&rt(&t.path()), &active);
-    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
-    // A new turn is still told the ship no longer covers the page.
-    let fresh = hook::run_stop_hook(&rt(&t.path()), &stop_event(&t.path(), "owner"));
-    assert!(fresh.stdout.contains("changed after it (index.html)"), "{}", fresh.stdout);
-}
-
-#[test]
-fn the_findings_marker_grants_one_continuation_not_the_build() {
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    shipped_build(&t);
-    let file = t.write("card.css", SIDE_TAB_CSS);
-    let r = rt(&t.path());
-    hook::run_hook(&r, &edit_with_original(&t.path(), &file, "owner", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
-    assert!(hook::run_stop_hook(&r, &stop_event(&t.path(), "owner")).stdout.contains("finish --disposition ship recorded"));
-    // The continuation the findings started changes nothing the finish bound.
-    let active = json!({"session_id":"owner","cwd":t.path(),"hook_event_name":"Stop","stop_hook_active":true}).to_string();
-    assert!(hook::run_stop_hook(&r, &active).audit.get("kind").is_none());
-    // A later continuation another hook started changes the page: not ours to take over.
-    t.write("index.html", "<main>Changed in another hook's continuation</main>");
-    let later = hook::run_stop_hook(&r, &active);
-    assert!(!later.stdout.contains("Comp build"), "{}", later.stdout);
-}
-
-#[test]
-fn a_bound_stylesheet_edit_after_a_reminder_earns_another() {
-    let t = Tmp::new();
-    t.write("site.css", "body{}");
-    shipped_build(&t);
-    let path = t.0.join(".impeccable/build/state.json");
-    let mut state: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let css_hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(b"body{}"));
-    state["finish"]["captureInputs"].as_array_mut().unwrap().push(json!({"path":"site.css","sha256":css_hash}));
-    std::fs::write(&path, state.to_string()).unwrap();
-    let r = rt(&t.path());
-    t.write("index.html", "<main>Edited after ship</main>");
-    assert!(hook::run_stop_hook(&r, &stop_event(&t.path(), "owner")).stdout.contains("Comp build"));
-    assert!(hook::run_stop_hook(&r, &stop_event(&t.path(), "owner")).stdout.is_empty());
-    // Only the stylesheet changes now; the entry bytes stay as the last reminder saw them.
-    t.write("site.css", "body{color:red}");
-    let stop = hook::run_stop_hook(&r, &stop_event(&t.path(), "owner"));
-    assert!(stop.stdout.contains("(index.html, site.css)"), "{}", stop.stdout);
-}
-
-#[test]
-fn findings_with_no_shipped_build_carry_no_finish_note() {
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
-    let r = rt(&t.path());
-    hook::run_hook(&r, &edit_with_original(&t.path(), &file, "owner", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
-    let stop = hook::run_stop_hook(&r, &stop_event(&t.path(), "owner"));
-    assert!(!stop.stdout.is_empty());
-    assert!(!stop.stdout.contains("finish --disposition ship"), "{}", stop.stdout);
-}
-
-#[test]
-fn legacy_comp_state_never_implicitly_claims_the_current_session() {
-    let t = Tmp::new();
-    t.write("index.html", "<main>Old work</main>");
-    t.write(".impeccable/build/state.json", &json!({"artifact":"index.html","startedAt":"old","phases":{}}).to_string());
-    assert!(hook::run_stop_hook(&rt(&t.path()), &stop_event(&t.path(), "new")).stdout.is_empty());
-}
-
-#[test]
-fn completion_only_transport_does_not_duplicate_detector_feedback() {
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
-    let r = rt_with(&t.path(), env(&[("IMPECCABLE_HOOK_COMPLETION_ONLY", "1")]));
-    hook::run_hook(&r, &edit_with_original(&t.path(), &file, "owner", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
-    let stop = hook::run_stop_hook(&r, &stop_event(&t.path(), "owner"));
-    assert!(stop.stdout.is_empty());
-    assert_eq!(stop.audit["skipped"], "no-build-continuation");
-}
-
 struct Tmp(PathBuf);
 impl Tmp {
     fn new() -> Tmp {
@@ -450,7 +185,7 @@ fn local_config_rel() -> String {
     jsp::join(&[".impeccable", "config.local.json"])
 }
 
-fn rt_with(cwd: &str, mut env: HashMap<String, String>) -> Runtime<'static> {
+fn rt_with(cwd: &str, mut env: HashMap<String, String>) -> Runtime {
     // A test never reads the developer's real home: an install of the skill there would make every "not wired" case read as wired.
     let home = format!("{cwd}/.test-home");
     env.entry("HOME".into()).or_insert_with(|| home.clone());
@@ -460,11 +195,10 @@ fn rt_with(cwd: &str, mut env: HashMap<String, String>) -> Runtime<'static> {
         env,
         "/impeccable".to_string(),
         "/opt/bin/impeccable",
-        &HTML,
     )
 }
 
-fn rt(cwd: &str) -> Runtime<'static> {
+fn rt(cwd: &str) -> Runtime {
     rt_with(cwd, HashMap::new())
 }
 
@@ -3086,58 +2820,6 @@ fn stop_from_a_subfolder_finds_the_root_cache() {
         assert!(res.stdout.contains("[side-tab]"), "{session}: {}", res.stdout);
         assert_eq!(audit_str(&res.audit, "cwd"), Some(cwd.as_str()));
     }
-}
-
-#[test]
-fn stop_from_a_subfolder_build_keeps_its_reminder_and_scans_the_root_cache() {
-    // #1088: `build-phase` keeps its state under its own cwd, so the reminder
-    // and its config stay there, while the scan still finds root edits.
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    let cwd = t.path();
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
-    t.write("app/index.html", "<main>In progress</main>");
-    let build = |owner: &str| t.write("app/.impeccable/build/state.json", &json!({
-        "tool":"build-phase", "version":2, "startedAt":"build-one",
-        "sessionId":owner, "artifact":"index.html", "finish":null,
-        "phases":{"hero":{"status":"open"}}
-    }).to_string());
-    let app = jsp::join(&[&cwd, "app"]);
-    hook::run_hook(&rt(&cwd), &edit_event(&cwd, &css, "owner"));
-    build("other");
-    let res = hook::run_stop_hook(&rt(&app), &stop_event(&app, "owner"));
-    assert!(res.stdout.contains("[side-tab]"), "{}", res.stdout);
-    build("owner");
-    let res = hook::run_stop_hook(&rt(&app), &stop_event(&app, "owner"));
-    assert!(res.stdout.contains("Comp build"), "{}", res.stdout);
-    t.write("app/.impeccable/config.json", r#"{"hook":{"enabled":false}}"#);
-    let res = hook::run_stop_hook(&rt(&app), &stop_event(&app, "owner"));
-    assert_eq!(audit_str(&res.audit, "skipped"), Some("config-disabled"));
-    // The root's own config gates the scan of root edits.
-    t.write("app/.impeccable/config.json", "{}");
-    t.write("app/.impeccable/build/state.json", "{}");
-    t.write(".impeccable/config.json", r#"{"hook":{"enabled":false}}"#);
-    let res = hook::run_stop_hook(&rt(&app), &stop_event(&app, "owner"));
-    assert_eq!(audit_str(&res.audit, "skipped"), Some("config-disabled"));
-    assert_eq!(audit_str(&res.audit, "cwd"), Some(cwd.as_str()));
-}
-
-#[test]
-fn stop_from_a_subfolder_shipped_build_marks_the_build_folder_cache() {
-    // #1088: findings from a root edit over a build shipped in the subfolder
-    // carry the finish note, and its marker lands where the reminder reads it.
-    let t = Tmp::new();
-    t.write("package.json", "{}");
-    let cwd = t.path();
-    shipped_build_in(&t, "app/");
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
-    hook::run_hook(&rt(&cwd), &edit_event(&cwd, &css, "owner"));
-    let app = jsp::join(&[&cwd, "app"]);
-    let res = hook::run_stop_hook(&rt(&app), &stop_event(&app, "owner"));
-    assert!(res.stdout.contains("[side-tab]"), "{}", res.stdout);
-    assert!(res.stdout.contains("finish --disposition ship recorded"), "{}", res.stdout);
-    assert!(t.read("app/.impeccable/hook.cache.json").contains("findingsAfterFinish"));
-    assert!(!t.read(".impeccable/hook.cache.json").contains("findingsAfterFinish"));
 }
 
 #[test]

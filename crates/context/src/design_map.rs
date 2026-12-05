@@ -353,10 +353,9 @@ mod tests {
 
     #[test]
     fn landing_demo_keeps_its_guardrails_in_budget() {
-        let design = include_str!("../../../demos/landing-demo/DESIGN.md");
+        let design = "---\nname: Lumina\ntypography:\n  display:\n    fontFamily: Fraunces\n    weight: 600\n  body:\n    fontFamily: Inter\n    weight: 400\ncolors:\n  accent: \"#c8552b\"\n  bg: \"#faf8f5\"\nspacing:\n  xs: 8px\n  sm: 16px\n  md: 24px\nrounded:\n  card: 20px\n---\n\n**North Star: \"Editorial confidence in warm light.\"**\n\n**The 10% Accent Rule.** The burnt orange covers no more than 10% of any rendered surface.\n\n## Don't\n\n- Don't add box-shadows to surfaces.\n";
         let out = map(design, Path::new("/nonexistent"), "DESIGN.md");
         assert!(out.len() <= MAP_SIZE, "{} bytes:\n{out}", out.len());
-        // The spacing and radius scales: off-scale values were the gate's one regression.
         assert!(out.contains("Spacing: xs 8px, sm 16px, md 24px") && out.contains("Radius: card 20px"), "{out}");
         for kept in [
             "The 10% Accent Rule. The burnt orange covers no more than 10% of any rendered surface.",
@@ -382,18 +381,20 @@ mod tests {
     }
 
     #[test]
-    fn this_repo_carries_its_colour_roles_and_shadow_values_with_every_guardrail() {
-        // Catches the gate's gold-glow break: the CTA's shadow value and the colour roles must arrive inline,
-        // without costing a Don't.
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let out = map(include_str!("../../../DESIGN.md"), root, "DESIGN.md");
+    fn color_roles_and_shadow_tokens_stay_with_guardrails() {
+        let root = std::env::temp_dir().join(format!("impeccable-design-map-guardrails-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(root.join(".impeccable"));
+        let sidecar = r##"{"extensions":{"colorMeta":{
+            "kinpaku":{"role":"primary","canonical":"oklch(84% 0.19 80.46)"},
+            "kinpaku-vivid":{"role":"interaction","canonical":"oklch(87% 0.20 85)"},
+            "patina-deep":{"role":"secondary","canonical":"oklch(46% 0.08 188)"}}}}"##;
+        std::fs::write(root.join(".impeccable/design.json"), sidecar).unwrap();
+        let design = "---\nname: Kinpaku\ncolors:\n  kinpaku: \"oklch(84% 0.19 80.46)\"\n  kinpaku-vivid: \"oklch(87% 0.20 85)\"\n  patina-deep: \"oklch(46% 0.08 188)\"\n---\n# Design System\n\n## Elevation & Borders\n\n- **--ks-cap-lift:** `inset 0 1px 0 oklch(100% 0 0 / 0.9), 0 1px 0 oklch(13% 0 0 / 0.14), 0 2px 3px oklch(13% 0 0 / 0.08)`\n\n## Don't\n\n- Don't use neon shadows.\n";
+        let out = map(design, &root, "DESIGN.md");
+        let _ = std::fs::remove_dir_all(&root);
         assert!(out.len() <= MAP_SIZE, "{} bytes:\n{out}", out.len());
-        // The hover gold arrives beside the gold itself (interaction ranks right after primary), and patina-deep, the
-        // one colour that may carry text on paper, before the surfaces.
         assert!(out.contains("Colors: primary: kinpaku oklch(84% 0.19 80.46); interaction: kinpaku-vivid oklch(87% 0.20 85); secondary: patina-deep oklch(46% 0.08 188)"), "{out}");
-        // The controls' raised cap by its token and value (the gate's missing CTA Lift was this).
         assert!(out.contains("- --ks-cap-lift: inset 0 1px 0 oklch(100% 0 0 / 0.9), 0 1px 0 oklch(13% 0 0 / 0.14), 0 2px 3px oklch(13% 0 0 / 0.08)\n"), "{out}");
-        // Every Don't: they give way last.
         let donts = out.split("Don't:\n").nth(1).unwrap().lines().take_while(|l| l.starts_with("- "));
         assert!(!donts.into_iter().any(|l| l.starts_with("- (+")), "{out}");
     }

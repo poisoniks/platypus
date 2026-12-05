@@ -94,12 +94,6 @@ impl Source for Disk {
         }
     }
 
-    fn unread_stylesheet(&self, page: &str, doc: &impeccable_html::dom::StaticDocument) -> bool {
-        let page = self.root.join(page);
-        let dir = page.parent().unwrap_or(&self.root);
-        impeccable_html::cascade::has_unread_stylesheet(doc, dir)
-    }
-
     fn top(&self) -> Option<Box<dyn Source + '_>> {
         let top = repo_top(&self.root).filter(|t| !same_dir(t, &self.root))?;
         Some(Box::new(Disk {

@@ -4,7 +4,6 @@
 
 use impeccable_core::findings::Finding;
 use impeccable_core::js;
-use impeccable_detect::file_system::uses_html_engine;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
@@ -230,7 +229,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
     let mut clean_ack_deduped = false;
     let mut skipped_bytes: u64 = 0;
     let quiet_mode = truthy(rt.env("IMPECCABLE_HOOK_QUIET")) || config.quiet;
-    let mut detector_threw_any = false;
     let mut last_skip = "no-scannable-file";
     let mut live_preview_edit: Option<String> = None;
     let mut suppressed_hit = false;
@@ -314,7 +312,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             last_skip = "live-preview";
             continue;
         }
-        let use_html_engine = uses_html_engine(file_path, &config.extensions);
         let scan = scans.entry(file_path.clone()).or_insert_with(|| {
             design_system_options_for_file_content(rt, &config, &project_cwd, file_path, Some(&content))
         });
@@ -324,7 +321,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
                 session_delta.record_edited_file(&project_cwd, file_path);
             }
             if harness == "claude" {
-                stop_baseline::capture(rt, &event, &mut cache, &session_id, file_path, use_html_engine, scan);
+                stop_baseline::capture(rt, &event, &mut cache, &session_id, file_path, scan);
             }
             let edit_count = bump_edit_count(&mut cache, &session_id, file_path);
             cache_dirty = true;
@@ -344,21 +341,8 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             cache_dirty = true;
         }
 
-        let mut detector_threw = false;
-        let findings: Vec<Finding> = if use_html_engine {
-            match detector_detect_html(rt, file_path, scan) {
-                Ok(f) => f,
-                Err(_) => {
-                    detector_threw = true;
-                    vec![]
-                }
-            }
-        } else {
-            detector_detect_text(&content, file_path, scan)
-        };
-        if !detector_threw && !use_html_engine {
-            stop_baseline::reconcile(&mut cache, &session_id, file_path, &findings);
-        }
+        let findings = detector_detect_text(&content, file_path, scan);
+        stop_baseline::reconcile(&mut cache, &session_id, file_path, &findings);
         let raw_count = findings.len();
         let filtered = filter_findings(findings, &config);
         let (immediate, deferred) = if tiered {
@@ -381,10 +365,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         audit.insert("freshFindings".into(), Value::from(fresh.len()));
         if deferred_total > 0 {
             audit.insert("deferred".into(), Value::from(deferred_total));
-        }
-        if detector_threw {
-            detector_threw_any = true;
-            continue;
         }
         // JS: Grok and Antigravity ignore PostToolUse stdout, so Stop is the
         // user-visible pass. Remembering here would dedupe those findings out
@@ -562,16 +542,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         };
     }
 
-    if detector_threw_any && !already_reported_hit && clean_winner.is_none() {
-        return result(
-            &audit,
-            vec![
-                ("emitted", Value::Bool(false)),
-                ("error", Value::from("detector-threw")),
-                ("durationMs", ms_since(started)),
-            ],
-        );
-    }
     if quiet_mode {
         return result(
             &audit,
@@ -778,24 +748,9 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             ],
         );
     }
-    // Native projects skip the build-completion reminder. Resolving the
-    // platform reads PRODUCT.md, so it is paid only when a build state exists.
-    let native_build = std::path::Path::new(&session_cwd).join(".impeccable/build/state.json").is_file()
-        && resolve_project_platform(rt, &session_cwd).is_native();
-    let mut cache = read_cache(&session_cwd);
-    if !native_build && matches!(harness, "claude" | "codex" | "gemini" | "hermes") {
-        if let Some(message) = crate::build_completion::reminder(rt, &session_cwd, &session_id, stop_hook_active, &mut cache) {
-            return RunResult {
-                stdout: payload(&message, "Stop", harness),
-                audit: with(&audit, vec![("kind", Value::from("build-completion")), ("emitted", Value::Bool(true)), ("durationMs", ms_since(started))]),
-            };
-        }
-    }
+    let cache = read_cache(&session_cwd);
     if stop_hook_active {
         return result(&audit, vec![("skipped", Value::from("stop-hook-active")), ("durationMs", ms_since(started))]);
-    }
-    if truthy(rt.env("IMPECCABLE_HOOK_COMPLETION_ONLY")) {
-        return result(&audit, vec![("skipped", Value::from("no-build-continuation")), ("durationMs", ms_since(started))]);
     }
     // The roots to scan: the nearest one from the session cwd up whose cache
     // this session edited (#1088), then every root the per-edit pass recorded
@@ -925,23 +880,13 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             if crate::hook_lib::has_live_preview_markers(&content) {
                 continue;
             }
-            let use_html_engine = uses_html_engine(file_path, &root_config.extensions);
             let scan = scans.entry(file_path.clone()).or_insert_with(|| {
                 design_system_options_for_file_content(rt, &root_config, root, file_path, Some(&content))
             });
-            let findings = if use_html_engine {
-                match detector_detect_html(rt, file_path, scan) {
-                    Ok(f) => f,
-                    Err(_) => continue,
-                }
-            } else {
-                detector_detect_text(&content, file_path, scan)
-            };
-            if !use_html_engine {
-                stop_baseline::reconcile(&mut root_cache, &session_id, file_path, &findings);
-            }
+            let findings = detector_detect_text(&content, file_path, scan);
+            stop_baseline::reconcile(&mut root_cache, &session_id, file_path, &findings);
             let filtered = filter_findings(findings, &root_config);
-            let classified = stop_baseline::classify(&root_cache, &session_id, file_path, use_html_engine, filtered.clone());
+            let classified = stop_baseline::classify(&root_cache, &session_id, file_path, filtered.clone());
             pre_existing += classified.pre_existing;
             new_findings += classified.new;
             let keys = finding_cache_keys(&filtered);
@@ -1038,23 +983,6 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
     if !note_before && session_state.design_note_shown {
         session_delta.design_note_shown = true;
     }
-    // Findings shown over a comp build already recorded as shipped: a fix voids
-    // that finish, so say so with the findings, not after the agent stops.
-    let note = match passes.iter().position(|p| p.cwd == session_cwd) {
-        Some(i) => {
-            passes[i].dirty = true;
-            crate::build_completion::finished_build_note(rt, &session_cwd, &session_id, &mut passes[i].cache)
-        }
-        None => {
-            let note = crate::build_completion::finished_build_note(rt, &session_cwd, &session_id, &mut cache);
-            if note.is_some() { persist_cache(rt, &session_cwd, &cache); }
-            note
-        }
-    };
-    let text = match note {
-        Some(note) => format!("{text}\n\n{note}"),
-        None => text,
-    };
     for &(gi, fi) in &rendered.shown {
         let pass_idx = group_roots[gi];
         let root_cwd = passes[pass_idx].cwd.clone();
@@ -1129,23 +1057,10 @@ pub fn run(rt: &Runtime, stdin: &str, io: &mut impeccable_common::Io) -> i32 {
 pub fn run_with_session_lines(rt: &Runtime, stdin: &str, io: &mut impeccable_common::Io,
     lines: &mut dyn FnMut(&mut impeccable_common::Io)) -> i32 {
     if let Ok(Value::Object(event)) = serde_json::from_str::<Value>(stdin) {
-        if event.get("hook_event_name").and_then(Value::as_str) == Some("BeforeTool")
-            && resolve_harness(rt, Some(&event)) == "gemini" {
-            // String checks first: this fires before every Gemini shell call.
-            if let Some(output) = crate::build_completion::gemini_shell_identity(rt, &event) {
-                if !truthy(rt.env("IMPECCABLE_HOOK_DISABLED")) && read_config(&rt.proc_cwd).enabled {
-                    io.out(&format!("{output}\n"));
-                }
-            }
-            return 0;
-        }
         if event.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart") {
             let cwd = rt.resolve(&[event.get("cwd").and_then(Value::as_str).unwrap_or(&rt.proc_cwd)]);
             if !truthy(rt.env("IMPECCABLE_HOOK_DISABLED")) && resolve_harness(rt, Some(&event)) == "claude"
                 && read_config(&cwd).enabled {
-                if let Some(session) = event.get("session_id").and_then(Value::as_str) {
-                    crate::build_completion::persist_session_identity(rt, session);
-                }
                 let original = io.cwd.clone();
                 io.cwd = std::path::PathBuf::from(&cwd);
                 lines(io);

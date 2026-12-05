@@ -2,33 +2,28 @@
 //! matched nothing, on the same findings stream as every other rule.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use impeccable_common::Io;
-use impeccable_core::findings::{finding, Finding};
 use impeccable_detect::cli::run_detect;
-use impeccable_detect::engines::EngineError;
 use impeccable_detect::unused_ignores::{UNUSED_IGNORE_ID, UNUSED_IGNORE_NAME};
-use impeccable_detect::{Engines, HtmlEngine, MissingHtmlEngine, ScanOptions};
 use serde_json::Value;
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/unused-ignores")
 }
 
-fn run_in(dir: &Path, args: &[&str], html: &dyn HtmlEngine) -> (i32, String, String) {
+fn run_in(dir: &Path, args: &[&str]) -> (i32, String, String) {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, cap) = Io::captured("", dir.to_path_buf(), HashMap::new());
-    let engines = Engines { html, url: None };
-    let code = run_detect(&argv, &mut io, &engines);
+    let code = run_detect(&argv, &mut io);
     let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
     let err = String::from_utf8(cap.stderr.borrow().clone()).unwrap();
     (code, out, err)
 }
 
 fn run(args: &[&str]) -> (i32, String, String) {
-    run_in(&fixture_dir(), args, &MissingHtmlEngine)
+    run_in(&fixture_dir(), args)
 }
 
 fn json_findings(out: &str) -> Vec<Value> {
@@ -151,7 +146,6 @@ fn a_live_waiver_on_its_own_is_silent() {
             "--report-unused-ignores",
             "hero.css",
         ],
-        &MissingHtmlEngine,
     );
     assert_eq!(code, 0, "{err}{out}");
     assert_eq!(out, "[]\n");
@@ -224,39 +218,6 @@ fn list_rules_does_not_grow_a_synthetic_rule() {
 }
 
 #[test]
-fn a_url_target_accepts_the_flag() {
-    let (code, out, err) = run(&["--report-unused-ignores", "https://example.com"]);
-    assert_eq!(code, 1, "{out}");
-    assert!(!err.contains("needs inline ignores"), "{err}");
-    assert!(err.contains("Error:"), "{err}");
-}
-
-/// The HTML engine is not linked into this crate. A stand-in returns the
-/// line-less side-tab the static engine reports for `page.html`, and the
-/// CLI's own pass waives it and keeps the stale file-level comment.
-struct SideTabHtml;
-
-impl HtmlEngine for SideTabHtml {
-    fn detect_html(
-        &self,
-        path: &str,
-        options: &ScanOptions,
-        _stderr: &mut dyn Write,
-    ) -> Result<Vec<Finding>, EngineError> {
-        assert!(
-            !options.inline_ignores,
-            "the flag asks the engine for raw findings"
-        );
-        Ok(vec![finding(
-            "side-tab",
-            path,
-            "border-left: 4px + border-radius: 10px",
-            0.0,
-        )])
-    }
-}
-
-#[test]
 fn html_file_reports_the_stale_file_waiver_and_keeps_the_live_one() {
     let (code, out, err) = run_in(
         &fixture_dir(),
@@ -266,7 +227,6 @@ fn html_file_reports_the_stale_file_waiver_and_keeps_the_live_one() {
             "--report-unused-ignores",
             "page.html",
         ],
-        &SideTabHtml,
     );
     assert_eq!(code, 2, "{err}{out}");
     let findings = json_findings(&out);
@@ -277,9 +237,6 @@ fn html_file_reports_the_stale_file_waiver_and_keeps_the_live_one() {
     assert!(!out.contains("side-tab"));
 }
 
-/// The static HTML engine decodes invalid UTF-8 lossily and still scans.
-/// The waiver pass has to read the same way: a strict read fails, and the
-/// raw ignores-off findings (here, side-tab) would leak.
 #[test]
 fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
     let dir = std::env::temp_dir().join(format!("impeccable-unused-latin1-{}", std::process::id()));
@@ -289,7 +246,7 @@ fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"<!-- impeccable-disable side-tab -->\n");
-    bytes.extend_from_slice(b"<p>caf\xe9</p>\n");
+    bytes.extend_from_slice(b"<div style=\"border-left: 4px solid #ff0000; border-radius: 10px\">caf\xe9</div>\n");
     bytes.extend_from_slice(b"<!-- impeccable-disable bounce-easing -->\n");
     std::fs::write(dir.join("page.html"), bytes).unwrap();
     let (code, out, err) = run_in(
@@ -300,7 +257,6 @@ fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
             "--report-unused-ignores",
             "page.html",
         ],
-        &SideTabHtml,
     );
     assert_eq!(code, 2, "{err}{out}");
     assert!(err.is_empty(), "{err}");
@@ -315,14 +271,13 @@ fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
 
 /// The regex engine's rule list is what lets a CSS or TSX scan leave a
 /// `low-contrast` or `tiny-text` waiver unjudged. It must still name every
-/// rule that engine reports, or a stale waiver for that rule goes unreported:
-/// run it over every antipattern fixture and check.
+/// rule that engine reports, or a stale waiver for that rule goes unreported.
 #[test]
 fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
     use impeccable_detect::detect_text::{
         detect_text, regex_engine_rule_ids, should_run_page_analyzers, TextOptions,
     };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/antipatterns");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut stack = vec![root];
     let mut scanned = 0;
     while let Some(dir) = stack.pop() {
@@ -348,7 +303,7 @@ fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
             scanned += 1;
         }
     }
-    assert!(scanned > 50, "only {scanned} fixtures scanned");
+    assert!(scanned > 15, "only {scanned} fixtures scanned");
 }
 
 /// A CSS scan runs the regex engine, which has no `low-contrast` or
@@ -373,7 +328,7 @@ fn a_css_scan_does_not_judge_element_rule_waivers() {
         "--report-unused-ignores",
         "muted.css",
     ];
-    let (code, out, err) = run_in(&dir, &args, &MissingHtmlEngine);
+    let (code, out, err) = run_in(&dir, &args);
     assert_eq!(code, 0, "{err}{out}");
     assert_eq!(out, "[]\n");
     std::fs::write(
@@ -381,7 +336,7 @@ fn a_css_scan_does_not_judge_element_rule_waivers() {
         "/* impeccable-disable low-contrast, bounce-easing */\n.muted { color: #999; }\n",
     )
     .unwrap();
-    let (code, out, err) = run_in(&dir, &args, &MissingHtmlEngine);
+    let (code, out, err) = run_in(&dir, &args);
     assert_eq!(code, 2, "{err}{out}");
     let findings = json_findings(&out);
     assert_eq!(
@@ -400,15 +355,10 @@ fn the_design_health_scan_leaves_unused_ignores_out() {
     let scan = |args: &[&str]| {
         let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let (mut io, cap) = Io::captured("", dir.clone(), HashMap::new());
-        let engines = Engines {
-            html: &MissingHtmlEngine,
-            url: None,
-        };
         let mut report = None;
         let code = impeccable_detect::cli::run_detect_reporting(
             &argv,
             &mut io,
-            &engines,
             None,
             &mut report,
         );

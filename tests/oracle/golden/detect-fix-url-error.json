@@ -1,7 +1,0 @@
-{
-  "stdout": "",
-  "stderr": "Error: --fix only works on local files and directories (got \"https://example.com\")\n",
-  "exit": 1,
-  "signal": null,
-  "files": {}
-}
