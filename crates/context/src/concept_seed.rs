@@ -122,12 +122,12 @@ impl ApiBudget {
     }
 }
 
-fn api_base(env: &Env) -> String {
+fn api_base(env: &Env) -> Option<String> {
     telemetry::api_base(env)
 }
 
-pub(crate) fn card_base(env: &Env) -> String {
-    env.get("IMPECCABLE_CARD_BASE").filter(|v| !v.is_empty()).cloned().unwrap_or_else(|| "https://impeccable.style/worlds/cards".to_string())
+pub(crate) fn card_base(env: &Env) -> Option<String> {
+    env.get("IMPECCABLE_CARD_BASE").map(|v| v.trim_end_matches('/').to_string()).filter(|v| !v.is_empty())
 }
 
 /// URLSearchParams serialization (application/x-www-form-urlencoded).
@@ -154,8 +154,9 @@ fn fetch_roll(env: &Env, cwd: &str, budget: &mut ApiBudget, scope: &str, key: &s
     if let Some(p) = platform {
         params.push(("platform", p.to_string()));
     }
+    let base = api_base(env)?;
     let qs: Vec<String> = params.iter().map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v))).collect();
-    let url = format!("{}/roll?{}", api_base(env), qs.join("&"));
+    let url = format!("{base}/roll?{}", qs.join("&"));
     let remaining = budget.remaining();
     // Opted out: the roll API is not contacted.
     if remaining.is_zero() || telemetry::telemetry_disabled(env, cwd) {
@@ -320,10 +321,10 @@ fn render_challenger(env: &Env, concept: &Value, index: usize) -> String {
 /// A dealt challenger's catalog id and its two card images: the QUALITY BAR
 /// line prints them and the roll record carries them, from this one place.
 fn challenger_card(env: &Env, concept: &Value) -> (String, String, String) {
-    let cb = card_base(env);
+    let cb = card_base(env).unwrap_or_default();
     let id = vs(concept, "id");
-    let board = concept.get("cardBoard").filter(|v| crate::staleness::js_truthy(v)).map(value_str).unwrap_or_else(|| format!("{}/{}.webp", cb, id));
-    let hero = concept.get("cardHero").filter(|v| crate::staleness::js_truthy(v)).map(value_str).unwrap_or_else(|| format!("{}/{}-hero.webp", cb, id));
+    let board = concept.get("cardBoard").filter(|v| crate::staleness::js_truthy(v)).map(value_str).unwrap_or_else(|| if cb.is_empty() { format!("{id}.webp") } else { format!("{cb}/{id}.webp") });
+    let hero = concept.get("cardHero").filter(|v| crate::staleness::js_truthy(v)).map(value_str).unwrap_or_else(|| if cb.is_empty() { format!("{id}-hero.webp") } else { format!("{cb}/{id}-hero.webp") });
     (id, board, hero)
 }
 

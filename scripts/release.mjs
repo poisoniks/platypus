@@ -2,12 +2,7 @@
 // Tags and publishes a GitHub release for one of the independently versioned
 // components: skill, cli, extension, engine.
 //
-// Usage: node scripts/release.mjs <skill|cli|extension|engine> [--channel beta] [--allow-prelaunch-copy] [--dry-run]
-//
-// --allow-prelaunch-copy: ship a changelog entry that names Pro, an account,
-// signing in or a subscription while the account server still says sign-in is
-// off. Without it those words stop the release: notes are public on tagging,
-// prerelease included (cli-v4.13.3 named Pro before launch).
+// Usage: node scripts/release.mjs <skill|cli|extension|engine> [--channel beta] [--dry-run]
 //
 // --channel beta (skill and cli): release from the unmerged release/… branch as
 // a GitHub prerelease, for the beta pointer and npm's beta tag (REN-2897).
@@ -28,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { checkEngineRelease } from './check-engine-release.mjs';
 import { readEngineVersion } from './fetch-engine.mjs';
 import { signReleaseBundle } from './sign-bundle.mjs';
-import { lockGate, prelaunchCopyGate, proKeyringGate, signInOffered } from './release-gates.mjs';
+import { lockGate } from './release-gates.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,12 +85,11 @@ const COMPONENTS = {
   },
 };
 
-const REPO_URL = 'https://github.com/pbakaus/impeccable';
+const REPO_URL = 'https://github.com/poisoniks/platypus';
 const TWEET_LIMIT = 280;
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
-const allowPrelaunchCopy = args.includes('--allow-prelaunch-copy');
 // --channel beta|stable (also --channel=beta). Its value is not the component.
 let channel = 'stable';
 const channelAt = args.findIndex((a) => a === '--channel' || a.startsWith('--channel='));
@@ -106,7 +100,7 @@ if (channelAt !== -1) {
 const component = args.find((a) => !a.startsWith('--'));
 
 if (!component || !COMPONENTS[component]) {
-  console.error('usage: release.mjs <skill|cli|extension|engine> [--channel beta] [--allow-prelaunch-copy] [--dry-run]');
+  console.error('usage: release.mjs <skill|cli|extension|engine> [--channel beta] [--dry-run]');
   process.exit(1);
 }
 if (channel !== 'stable' && channel !== 'beta') {
@@ -213,7 +207,7 @@ if (cfg.sibling) {
 const ENGINE_SOURCE_PATHS = [
   'crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
   'browser-bundle',
-  'scripts/bundle-signing-keys.json', 'scripts/cli-pro-release-keys.json',
+  'scripts/bundle-signing-keys.json',
   'skill/scripts/live-browser*.js', 'skill/scripts/modern-screenshot.umd.js',
   'ui/component-review/theme.css', 'ui/component-review/fonts',
   'ui/component-review/vendor/*.css', 'ui/component-review/vendor/instrument-strip.js',
@@ -366,28 +360,6 @@ const entryHtml = lists.join('\n');
 const notes = htmlToMarkdown(entryHtml);
 ok('extracted');
 
-// The whole entry, lead included: the site shows it and the tweet draws on it.
-step('Checking the entry for pre-launch words (Pro, account, sign-in, subscription)');
-{
-  // One line per rendered item, the way a reader sees it: tags dropped,
-  // entities and &nbsp; decoded, whitespace (source line breaks included)
-  // collapsed, so "sign\n in", "sign <em>in</em>" and "sign&nbsp;in" all read
-  // as "sign in". Items are numbered in the refusal.
-  const entryText = entryScope
-    .split(/<\/(?:li|p|h\d|figcaption|div)>/i)
-    .map((block) => block
-      .replace(/<[^>]+>/g, '')
-      .replace(/&(?:nbsp|#160|#x[aA]0);/g, ' ')
-      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-      .replace(/\s+/g, ' ')
-      .trim())
-    .filter(Boolean)
-    .join('\n');
-  const gate = prelaunchCopyGate(entryText, { offered: await signInOffered(), allow: allowPrelaunchCopy });
-  if (!gate.ok) fail(gate.detail);
-  ok(gate.detail);
-}
-
 step('Verifying release artifacts exist');
 for (const artifact of cfg.artifacts) {
   const abs = path.join(repoRoot, artifact);
@@ -447,36 +419,13 @@ try {
 
 console.log(`\n✓ ${cfg.label} ${version} released as ${tag}`);
 
-// npx impeccable install/update serve the version named by impeccable-site's
-// published-skill.json, a signed pointer that never follows this release on
-// its own. Redeploying alone republishes the old pointer. Warn loudly when the
-// served version lags so a release never silently strands update users on old
-// content again (the 4.0.0 release did exactly that).
 if (beta) {
   console.log('\n→ Beta next steps (the stable pointer and npm latest stay where they are):');
   if (component === 'skill') {
-    console.log(`  In impeccable-site, on a branch from main: bun run skill:publish-pointer ${version} --channel beta, then merge it.`);
     console.log(`  Then the CLI: node scripts/release.mjs cli --channel beta from this branch, and npm publish (publishConfig sends it to the beta tag).`);
   } else {
     console.log('  npm publish from this branch: publishConfig.tag sends it to the beta dist-tag.');
     console.log(`  Check: npm view impeccable@beta version should print ${version}, and npm view impeccable version should not.`);
-  }
-  console.log('  Do not merge this release branch: it merges to main only when Paul promotes it to stable.');
-} else if (component === 'skill' && !dryRun) {
-  try {
-    const res = await fetch('https://impeccable.style/api/version');
-    const served = (await res.json()).skills;
-    if (served === version) {
-      console.log(`✓ impeccable.style serves ${served}`);
-    } else {
-      console.log(`\n⚠ impeccable.style still serves ${served}, not ${version}.`);
-      console.log('  npx impeccable install/update serve the OLD version until the site\'s signed pointer moves.');
-      console.log(`  In impeccable-site, on a branch from main: bun run skill:publish-pointer ${version}`);
-      console.log('  Commit published-skill.json and merge it to main; the main deploy then serves the new version.');
-      console.log('  If the pointer already names this version, check the site\'s main deploy: wait if it is running, fix it if it failed.');
-    }
-  } catch {
-    console.log('⚠ could not reach impeccable.style/api/version to verify the served bundle');
   }
 }
 if (cfg.postReleaseHint && !beta) {
@@ -584,15 +533,6 @@ async function releaseEngine() {
     if (!lock.ok) fail(lock.detail.replace(/^could not/, 'Could not'));
     ok(lock.detail);
   }
-
-  // The engine compiles in scripts/cli-pro-release-keys.json (crates/account
-  // pro/verify.rs). With no key there, every Pro build fails its signature
-  // check and every user falls back to the open rules, and only another engine
-  // release fixes it, so refuse to tag one.
-  step('Checking a Pro release key is compiled in');
-  const keyring = proKeyringGate(repoRoot);
-  if (!keyring.ok) fail(keyring.detail);
-  ok(keyring.detail);
 
   const tag = `${cfg.tagPrefix}${version}`;
 

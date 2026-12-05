@@ -528,7 +528,6 @@ name = "impeccable"
 version = "0.1.35"
 dependencies = [
  "base64",
- "impeccable-account",
  "impeccable-agents",
  "impeccable-browser",
  "impeccable-common",
@@ -542,37 +541,15 @@ dependencies = [
  "impeccable-hook",
  "impeccable-html",
  "impeccable-live",
- "impeccable-mcp",
  "impeccable-shot",
  "impeccable-skills",
- "libc",
  "regex",
- "ring",
  "rustls",
- "semver",
  "serde_json",
  "sha2",
- "toml_edit",
  "ureq",
  "url",
  "webpki-roots 0.26.11",
-]
-
-[[package]]
-name = "impeccable-account"
-version = "0.1.35"
-dependencies = [
- "base64",
- "impeccable-common",
- "impeccable-context",
- "libc",
- "ring",
- "security-framework",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
- "url",
 ]
 
 [[package]]
@@ -792,21 +769,6 @@ dependencies = [
  "sha1",
  "sha2",
  "ureq",
-]
-
-[[package]]
-name = "impeccable-mcp"
-version = "0.1.35"
-dependencies = [
- "base64",
- "impeccable-account",
- "impeccable-common",
- "libc",
- "ring",
- "serde_json",
- "sha2",
- "ureq",
- "url",
 ]
 
 [[package]]

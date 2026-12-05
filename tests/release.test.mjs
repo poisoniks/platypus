@@ -109,7 +109,6 @@ describe('release.mjs guards', () => {
       optionalDependencies: { '@impeccable/cli-darwin-arm64': '0.1.0', '@impeccable/cli-linux-x64': '0.1.0' },
     }));
     write('ENGINE_VERSION', '0.1.0\n');
-    write('scripts/cli-pro-release-keys.json', JSON.stringify({ 'release-1': 'ab'.repeat(32) }));
     write('extension/manifest.json', JSON.stringify({ version: '2.0.0' }));
     write('site/pages/changelog.astro', CHANGELOG);
     write('dist/universal.zip', 'zip');
@@ -164,37 +163,6 @@ describe('release.mjs guards', () => {
     const { code, stderr } = runRelease(workDir, 'engine');
     assert.notEqual(code, 0);
     assert.match(stderr, /pins @impeccable\/cli-darwin-arm64@0\.1\.0.*expected 0\.2\.0/);
-  });
-
-  it('engine: refuses with no Pro release key compiled in', () => {
-    // Catches (launch review, 10 Nov): an engine tagged while scripts/cli-pro-release-keys.json
-    // was {}, which ships a CLI where every Pro build fails its signature check.
-    write('scripts/cli-pro-release-keys.json', '{}\n');
-    git(workDir, 'commit', '-am', 'empty keyring');
-    git(workDir, 'push', 'origin', 'main');
-    const { code, stderr } = runRelease(workDir, 'engine');
-    assert.notEqual(code, 0);
-    assert.match(stderr, /no Pro release key/);
-  });
-
-  it('engine: refuses a Pro release key that is not 64 hex characters', () => {
-    write('scripts/cli-pro-release-keys.json', JSON.stringify({ 'release-1': 'not-a-key' }));
-    git(workDir, 'commit', '-am', 'bad key');
-    git(workDir, 'push', 'origin', 'main');
-    const { code, stderr } = runRelease(workDir, 'engine');
-    assert.notEqual(code, 0);
-    assert.match(stderr, /no Pro release key/);
-  });
-
-  it('engine: refuses a keyring with one valid key and one malformed entry', () => {
-    // Catches (#1372 review): one valid key passed the check, but the engine rejects the
-    // whole file when any entry is malformed, so it would ship trusting no key at all.
-    write('scripts/cli-pro-release-keys.json', JSON.stringify({ 'release-1': 'ab'.repeat(32), 'release-2': 'AB'.repeat(32) }));
-    git(workDir, 'commit', '-am', 'one bad key');
-    git(workDir, 'push', 'origin', 'main');
-    const { code, stderr } = runRelease(workDir, 'engine');
-    assert.notEqual(code, 0);
-    assert.match(stderr, /no Pro release key.*invalid: "release-2"/);
   });
 
   // The lock guard runs real cargo against a one-crate workspace (no
@@ -430,56 +398,6 @@ describe('release.mjs guards', () => {
     assert.match(stdout, /- \*\*New detect flags\.\*\*/);
   });
 
-  // cli-v4.13.3's prerelease notes named Pro before launch. The entry is
-  // public the moment the tag is, so the words stop the release.
-  const preLaunchEntry = () => {
-    write('site/pages/changelog.astro', CHANGELOG.replace(
-      '<li><strong>New detect flags.</strong> Adds <code>--fast</code>.</li>',
-      '<li><strong>Designer.</strong> With Impeccable Pro, pick a variant once you sign in to your account.</li>',
-    ));
-    git(workDir, 'commit', '-qam', 'pre-launch words');
-    git(workDir, 'push', '-q', 'origin', 'main');
-  };
-
-  it('refuses release notes that name Pro or an account while sign-in is off', () => {
-    preLaunchEntry();
-    const { code, stderr, stdout } = runRelease(workDir, 'cli');
-    assert.equal(code, 1, stdout);
-    assert.match(stderr, /sign-in is not open yet/);
-    assert.match(stderr, /"Pro"/);
-    assert.match(stderr, /"sign in"/);
-    assert.match(stderr, /"account"/);
-    assert.match(stderr, /--allow-prelaunch-copy/);
-    assert.doesNotMatch(stdout, /Creating annotated tag/);
-  });
-
-  it('catches a sign-in split across source lines, by a tag or by &nbsp;', () => {
-    write('site/pages/changelog.astro', CHANGELOG.replace(
-      '<li><strong>New detect flags.</strong> Adds <code>--fast</code>.</li>',
-      '<li><strong>Designer.</strong> Once you sign\n      in, it connects.</li>\n    <li>Then sign <em>in</em> again, or log&nbsp;in.</li>',
-    ));
-    git(workDir, 'commit', '-qam', 'formatted pre-launch words');
-    git(workDir, 'push', '-q', 'origin', 'main');
-    const { code, stderr, stdout } = runRelease(workDir, 'cli');
-    assert.equal(code, 1, stdout);
-    assert.match(stderr, /item 2 "sign in"/);
-    assert.match(stderr, /item 3 "sign in"/);
-    assert.match(stderr, /item 3 "log in"/);
-  });
-
-  it('ships pre-launch words with --allow-prelaunch-copy, and says so', () => {
-    preLaunchEntry();
-    const { code, stdout } = runRelease(workDir, 'cli', '--allow-prelaunch-copy');
-    assert.equal(code, 0, stdout);
-    assert.match(stdout, /--allow-prelaunch-copy: shipping pre-launch words on purpose/);
-  });
-
-  it('passes an entry with no pre-launch words', () => {
-    const { code, stdout } = runRelease(workDir, 'cli');
-    assert.equal(code, 0, stdout);
-    assert.match(stdout, /names no Pro, account, sign-in or subscription/);
-  });
-
   // --channel beta (REN-2897): released from an unmerged release/… branch, so
   // main's copies stay on stable. `bump` stages the version on the branch.
   const onReleaseBranch = (name, bump, fn) => {
@@ -517,8 +435,8 @@ describe('release.mjs guards', () => {
       assert.equal(code, 0, stdout);
       assert.match(stdout, /release\/skill-1\.2\.4 is not on main/);
       assert.match(stdout, /\[dry-run\] gh release create skill-v1\.2\.4 --title "Skill 1\.2\.4 \(beta\)"[^\n]+--prerelease --latest=false/);
-      assert.match(stdout, /skill:publish-pointer 1\.2\.4 --channel beta/);
-      assert.match(stdout, /Do not merge this release branch/);
+      assert.match(stdout, /Then the CLI: node scripts\/release\.mjs cli --channel beta/);
+      assert.doesNotMatch(stdout, /skill:publish-pointer/);
       assert.doesNotMatch(stdout, /impeccable\.style still serves/);
     });
   });

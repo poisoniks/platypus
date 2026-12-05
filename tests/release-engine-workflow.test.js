@@ -8,81 +8,40 @@ import { fileURLToPath } from 'node:url';
 const workflow = Bun.YAML.parse(readFileSync(new URL('../.github/workflows/release-engine.yml', import.meta.url), 'utf8'));
 const action = (job, name) => job.steps.find(step => step.uses?.startsWith(`${name}@`));
 
-describe('engine release signing boundary', () => {
-  test('only the protected signing job receives an OIDC token', () => {
+describe('engine release workflow boundaries', () => {
+  test('only the tag-triggered publish job has contents: write', () => {
     expect(workflow.on).toEqual({ push: { tags: ['engine-v*'] }, workflow_dispatch: null });
     expect(workflow.permissions).toEqual({ contents: 'read' });
-    const sign = workflow.jobs['sign-windows'];
-    expect(sign.environment).toBe('windows-signing');
-    expect(sign.needs).toBe('build');
-    expect(sign.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
     expect(workflow.jobs.build.permissions?.['id-token']).toBeUndefined();
     expect(workflow.jobs.publish.permissions).toEqual({ contents: 'write' });
-    expect(sign.steps.some(step => step.uses?.startsWith('actions/checkout@'))).toBe(false);
   });
 
-  test('a manual run only builds: signing and publication need the tag push', () => {
-    // Catches: a workflow_dispatch rehearsal reaching the Azure signing identity or creating a release.
+  test('a manual run only builds: publication needs the tag push', () => {
     const tagPush = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/engine-v')";
-    expect(workflow.jobs['sign-windows'].if).toBe(tagPush);
     expect(workflow.jobs.publish.if).toBe(tagPush);
-    // The manual trigger takes no inputs, so nothing a dispatcher types reaches a step.
     expect(workflow.on.workflow_dispatch).toBeNull();
-    // The build job holds no environment, no write or OIDC permission and no secret.
     const build = workflow.jobs.build;
     expect(build.environment).toBeUndefined();
     expect(build.permissions).toBeUndefined();
     expect(JSON.stringify(build)).not.toContain('secrets.');
   });
 
-  test('publication waits for signing and cannot collect the unsigned artifact', () => {
-    const unsignedName = 'unsigned-windows-x64';
-    expect(action(workflow.jobs.build, 'actions/upload-artifact').with.name).toContain(unsignedName);
-    const sign = workflow.jobs['sign-windows'];
-    expect(action(sign, 'actions/download-artifact').with.name).toBe(unsignedName);
-    expect(action(sign, 'actions/upload-artifact').with.name).toBe('impeccable-windows-x64');
-    expect(workflow.jobs.publish.needs).toEqual(['build', 'sign-windows']);
+  test('publication collects all target artifacts and generates sha256 checksums', () => {
+    expect(action(workflow.jobs.build, 'actions/upload-artifact').with.name).toBe("${{ format('impeccable-{0}', matrix.short) }}");
+    expect(workflow.jobs.publish.needs).toEqual(['build']);
     expect(action(workflow.jobs.publish, 'actions/download-artifact').with.pattern).toBe('impeccable-*');
-    expect(unsignedName.startsWith('impeccable-')).toBe(false);
     expect(workflow.jobs.publish.steps.find(step => step.name === 'Lay out release assets with checksums').run).toContain('sha256sum');
   });
 
   test('artifact downloads stay on the same-run runtime-token path', () => {
-    for (const name of ['sign-windows', 'publish']) {
-      const download = action(workflow.jobs[name], 'actions/download-artifact');
-      // Supplying github-token opts into the public API path, which requires
-      // separate Actions permissions and can read other workflow runs.
-      for (const input of ['github-token', 'repository', 'run-id']) {
-        expect(download.with[input]).toBeUndefined();
-      }
+    const download = action(workflow.jobs.publish, 'actions/download-artifact');
+    for (const input of ['github-token', 'repository', 'run-id']) {
+      expect(download.with[input]).toBeUndefined();
     }
-  });
-
-  test('signs exactly the engine with timestamping, then verifies before upload', () => {
-    const sign = workflow.jobs['sign-windows'];
-    const signing = action(sign, 'azure/artifact-signing-action');
-    expect(signing.with.files).toBe('${{ github.workspace }}\\unsigned\\impeccable.exe');
-    expect(signing.with['certificate-profile-name']).toBe('impeccable-windows');
-    expect(signing.with['signing-account-name']).toBe('impeccable-signing');
-    expect(signing.with['timestamp-rfc3161']).toBe('http://timestamp.acs.microsoft.com');
-    expect(signing.with['file-digest']).toBe('SHA256');
-    expect(signing.with['timestamp-digest']).toBe('SHA256');
-    expect(signing.with['exclude-environment-credential']).toBe(true);
-    expect(signing.with['cache-dependencies']).toBe(false);
-    const verify = sign.steps.find(step => step.name === 'Verify signed engine');
-    expect(sign.steps.indexOf(verify)).toBeGreaterThan(sign.steps.indexOf(signing));
-    expect(sign.steps.indexOf(verify)).toBeLessThan(sign.steps.indexOf(action(sign, 'actions/upload-artifact')));
-    expect(verify.run).toContain("$signature.Status -ne 'Valid'");
-    expect(verify.run).toContain("$publisher -cne 'Renaissance Geek, Inc.'");
-    expect(verify.run).toContain('$null -eq $signature.TimeStamperCertificate');
-    expect(verify.run).toContain('throw');
-    expect(sign.steps.some(step => step['continue-on-error'])).toBe(false);
-    expect(action(sign, 'actions/upload-artifact').if).toBeUndefined();
   });
 
   test('the release is created in one gh call that publishes only after every asset is up', () => {
     const run = workflow.jobs.publish.steps.find(step => step.name === 'Publish the GitHub Release').run;
-    // gh only drafts, uploads, then publishes when the assets are passed to create.
     expect(run).toMatch(/gh release create[\s\S]*\bout\/\*/);
     for (const flag of ['gh release upload', '--draft']) expect(run).not.toContain(flag);
   });
@@ -103,8 +62,6 @@ describe.skipIf(process.platform === 'win32')('engine release version agreement'
   const bash = (script, cwd, env = {}) => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
     cwd,
     encoding: 'utf8',
-    // A tag push unless a case says otherwise: a CI run's own GITHUB_EVENT_NAME (workflow_dispatch on a
-    // manual run) must not leak into the fixtures.
     env: { ...process.env, GITHUB_EVENT_NAME: 'push', ...env },
   });
   const inTree = (files, script, env) => {
@@ -150,7 +107,6 @@ describe.skipIf(process.platform === 'win32')('engine release version agreement'
       }, script, { GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'workflow_dispatch' });
       expect(manual({ cargo: '1.2.3' }).status).toBe(0);
       expect(manual({ cargo: '1.2.4' }).status).toBe(1);
-      // A tag push still compares the tag.
       expect(inTree({ ENGINE_VERSION: '1.2.3\n', 'Cargo.toml': '[workspace.package]\nversion = "1.2.3"\n' }, script,
         { GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'push' }).status).toBe(1);
     });

@@ -55,7 +55,7 @@ fn check_with(
         .to_string_lossy()
         .into_owned();
     let path =
-        impeccable_account::config::impeccable_home(env).map(|h| h.join("foundations-site.json"));
+        impeccable_common::impeccable_home(env).map(|h| h.join("foundations-site.json"));
     let mut cache = path.as_deref().map(read_cache).unwrap_or_default();
     let held = cache
         .get(&key)

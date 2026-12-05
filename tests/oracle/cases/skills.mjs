@@ -36,9 +36,6 @@ export default [
     files: ['.oracle-home/.impeccable/**'],
   },
   { id: 'skills-check-help', verb: 'check', args: ['--help'] },
-  // loop parses its arguments before its macOS check, so usage and a bad verb read the same on every OS.
-  { id: 'loop-help', verb: 'loop', args: ['--help'] },
-  { id: 'loop-unknown-verb', verb: 'loop', args: ['bogus'] },
   { id: 'skills-namespace-install-help', verb: 'skills', args: ['install', '--help'] },
   { id: 'skills-namespace-check-help-short', verb: 'skills', args: ['check', '-h'] },
   // An Impeccable skill under `.codex/skills` is not an install target, so

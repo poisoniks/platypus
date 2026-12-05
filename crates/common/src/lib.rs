@@ -34,6 +34,26 @@ pub fn process_env() -> HashMap<String, String> {
     utf8_env(std::env::vars_os())
 }
 
+pub fn utf8_env_from(entries: impl IntoIterator<Item = (OsString, OsString)>) -> HashMap<String, String> {
+    utf8_env(entries)
+}
+
+/// Resolve the user home directory for Impeccable state (`$IMPECCABLE_HOME`, else `~/.impeccable`).
+pub fn impeccable_home(env: &HashMap<String, String>) -> Option<PathBuf> {
+    if let Some(h) = env.get("IMPECCABLE_HOME").filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(h));
+    }
+    let (first, second) = if cfg!(windows) {
+        ("USERPROFILE", "HOME")
+    } else {
+        ("HOME", "USERPROFILE")
+    };
+    env.get(first)
+        .or_else(|| env.get(second))
+        .filter(|s| !s.is_empty())
+        .map(|h| PathBuf::from(h).join(".impeccable"))
+}
+
 fn utf8_env(entries: impl IntoIterator<Item = (OsString, OsString)>) -> HashMap<String, String> {
     entries
         .into_iter()

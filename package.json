@@ -18,10 +18,10 @@
     "ci-cd"
   ],
   "license": "Apache-2.0",
-  "homepage": "https://impeccable.style",
+  "homepage": "https://github.com/poisoniks/platypus",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pbakaus/impeccable.git"
+    "url": "git+https://github.com/poisoniks/platypus.git"
   },
   "engines": {
     "node": ">=18.19.0"

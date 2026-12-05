@@ -9,11 +9,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import {
-  versionsGate, lockGate, proKeyringGate, changelogGate, tagsGate, branchGate,
-  signedOutGate, paragraphs, runGates, workspaceVersion,
-  prelaunchWords, prelaunchCopyGate, signInOffered,
+  versionsGate, lockGate, changelogGate, tagsGate, branchGate,
+  runGates, workspaceVersion,
 } from '../scripts/release-gates.mjs';
 
 const V = '4.14.0';
@@ -32,9 +30,7 @@ const agreeing = (v = V) => ({
   'package.json': { name: 'impeccable', version: v, optionalDependencies: { '@impeccable/cli-linux-x64': v } },
   ENGINE_VERSION: `${v}\n`,
   'Cargo.toml': `[workspace]\nmembers = []\n\n[workspace.package]\nversion = "${v}"\n`,
-  'scripts/cli-pro-release-keys.json': { 'release-1': 'ab'.repeat(32) },
   'site/pages/changelog.astro': `<span class="cf-version">v${v}</span>\n<span class="cf-version">CLI v${v}</span>\n`,
-  'skill/reference/init.md': 'Plain text.\n',
 });
 
 let tmp;
@@ -121,15 +117,6 @@ describe('release gates', () => {
     assert.equal(lockGate(fresh('no-workspace', {})).ok, true);
   });
 
-  it('pro-keyring: refuses no key, a malformed key, or one bad entry beside a good one', () => {
-    const root = fresh('keyring', agreeing());
-    assert.equal(proKeyringGate(root).ok, true);
-    for (const keys of [{}, { k: 'xyz' }, { good: 'ab'.repeat(32), bad: 'AB'.repeat(32) }]) {
-      writeAll(root, { 'scripts/cli-pro-release-keys.json': keys });
-      assert.equal(proKeyringGate(root).ok, false, JSON.stringify(keys));
-    }
-  });
-
   it('changelog: needs both the skill and the CLI entry', () => {
     const root = fresh('changelog', agreeing());
     assert.equal(changelogGate(root, V).ok, true);
@@ -193,104 +180,11 @@ describe('release gates', () => {
     assert.match(noTag.detail, /publishConfig/);
   });
 
-  it('signed-out: an ungated Impeccable offer refuses; engine-gated, quoted or allowlisted ones pass', () => {
-    const root = fresh('signed-out', agreeing());
-    assert.equal(signedOutGate(root).ok, true);
-    // Advice about the person's own app is not an offer.
-    writeAll(root, { 'skill/reference/harden.md': '- 401: Redirect to login\n- Social login when appropriate\n' });
-    assert.equal(signedOutGate(root).ok, true);
-    // Keyed on the engine's line: allowed.
-    writeAll(root, { 'skill/reference/init.md': 'Intro.\n\nIf `impeccable context` printed `ACCOUNT: not signed in`, offer to sign in to Impeccable.\n' });
-    assert.equal(signedOutGate(root).ok, true);
-    // A directive that does not depend on the launch flag excuses nothing.
-    writeAll(root, { 'skill/reference/shape.md': 'If `ANSWER: yes`, offer to sign in to Impeccable.\n' });
-    const unrelated = signedOutGate(root);
-    assert.equal(unrelated.ok, false);
-    assert.match(unrelated.detail, /skill\/reference\/shape\.md:1 "sign in"/);
-    fs.rmSync(path.join(root, 'skill/reference/shape.md'));
-    // Quoted engine output in a code span: allowed.
-    writeAll(root, { 'skill/reference/critique.md': 'Relay the line (`Keep this history: impeccable login`) word for word.\n' });
-    assert.equal(signedOutGate(root).ok, true);
-    // An ungated offer refuses, with its line.
-    writeAll(root, { 'skill/reference/polish.md': 'First.\n\nSecond.\nTell them to sign in to Impeccable for Pro rules.\n' });
-    const r = signedOutGate(root);
-    assert.equal(r.ok, false);
-    assert.match(r.detail, /skill\/reference\/polish\.md:4 "sign in"/);
-    // An allowlist entry with a reason lets it through.
-    writeAll(root, { 'scripts/release-signed-out-allowlist.json': { 'skill/reference/polish.md: sign in': 'reason' } });
-    assert.equal(signedOutGate(root).ok, true);
-  });
-
-  it('paragraphs keep their starting line numbers across several blank lines', () => {
-    assert.deepEqual(paragraphs('a\nb\n\n\n\nc\n\nd'), [
-      { start: 1, text: 'a\nb' }, { start: 6, text: 'c' }, { start: 8, text: 'd' },
-    ]);
-  });
-
   it('runGates runs every gate even after one fails, and adds branch only for beta', () => {
     const root = repo('run', { mainFiles: { ...agreeing(), ENGINE_VERSION: '0.1.35\n' } });
     const stable = runGates(root, { version: V, cargo: fakeCargo('cargo-run', 0) });
-    assert.deepEqual(stable.map((g) => g.id), ['versions', 'lock', 'pro-keyring', 'changelog', 'tags', 'signed-out']);
+    assert.deepEqual(stable.map((g) => g.id), ['versions', 'lock', 'changelog', 'tags']);
     assert.equal(stable.find((g) => g.id === 'versions').ok, false);
-    assert.equal(stable.find((g) => g.id === 'pro-keyring').ok, true);
     assert.ok(runGates(root, { version: V, channel: 'beta', cargo: fakeCargo('cargo-run2', 0) }).some((g) => g.id === 'branch'));
-  });
-});
-
-describe('prelaunchCopyGate (release notes before launch)', () => {
-  it('finds Pro, accounts, signing in, logging in and subscriptions, by line', () => {
-    const found = prelaunchWords('With Impeccable Pro, designer connects.\nSign in to your account.\nlog-in, signed up, subscriptions');
-    assert.deepEqual(found.map((f) => `${f.line}:${f.word}`), [
-      '1:Pro', '2:Sign in', '2:account', '3:log-in', '3:signed up', '3:subscriptions',
-    ]);
-  });
-
-  it('leaves lowercase pro and unrelated words alone', () => {
-    assert.deepEqual(prelaunchWords('A pro tip: the process improves signage and design.'), []);
-  });
-
-  it('refuses while sign-in is off, passes with the flag or once sign-in is open', () => {
-    const text = 'With Impeccable Pro, designer connects.';
-    const off = prelaunchCopyGate(text, { offered: false });
-    assert.equal(off.ok, false);
-    assert.match(off.detail, /item 1 "Pro"/);
-    assert.equal(prelaunchCopyGate(text, { offered: false, allow: true }).ok, true);
-    assert.equal(prelaunchCopyGate(text, { offered: true }).ok, true);
-    assert.equal(prelaunchCopyGate('Faster detect.', { offered: false }).ok, true);
-  });
-
-  describe('signInOffered', () => {
-    let server;
-    let base;
-    let meta;
-    before(async () => {
-      server = http.createServer((req, res) => {
-        if (req.url !== '/.well-known/oauth-authorization-server') { res.writeHead(404).end(); return; }
-        if (meta === 'error') { res.writeHead(500).end(); return; }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(typeof meta === 'string' ? meta : JSON.stringify(meta));
-      });
-      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      base = `http://127.0.0.1:${server.address().port}`;
-    });
-    after(() => server.close());
-
-    it('is true only for impeccable_sign_in_offered: true', async () => {
-      meta = { issuer: base, impeccable_sign_in_offered: true };
-      assert.equal(await signInOffered(base), true);
-      for (const value of [false, 'true', 1, null]) {
-        meta = { issuer: base, impeccable_sign_in_offered: value };
-        assert.equal(await signInOffered(base), false, JSON.stringify(value));
-      }
-    });
-
-    it('counts a missing field, a server error, bad JSON and no server as off', async () => {
-      meta = { issuer: base };
-      assert.equal(await signInOffered(base), false);
-      meta = 'error';
-      assert.equal(await signInOffered(base), false);
-      meta = '{not json';
-      assert.equal(await signInOffered(base), false);
-      assert.equal(await signInOffered('http://127.0.0.1:9'), false);
-    });
   });
 });

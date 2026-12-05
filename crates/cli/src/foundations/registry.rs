@@ -59,7 +59,7 @@ pub fn check(root: &Path, env: &HashMap<String, String>) -> Report {
         return Report::default();
     }
     let now = unix_now();
-    let path = impeccable_account::config::impeccable_home(env)
+    let path = impeccable_common::impeccable_home(env)
         .map(|h| h.join("foundations-registry.json"));
     let mut cache = path.as_deref().map(read_cache).unwrap_or_default();
     let stale: Vec<String> = deps

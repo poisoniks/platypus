@@ -5,7 +5,11 @@
 
 use crate::util::{self, jsp, Env};
 
-pub const API_BASE: &str = "https://impeccable.style";
+pub fn update_host(env: &Env) -> Option<String> {
+    env.get("IMPECCABLE_UPDATE_HOST")
+        .map(|h| h.trim_end_matches('/').to_string())
+        .filter(|h| !h.is_empty())
+}
 
 pub const PROVIDER_DIRS: &[&str] = &[
     ".claude", ".cursor", ".devin", ".dsh", ".gemini", ".agents", ".agent", ".github", ".grok", ".hermes", ".kiro",

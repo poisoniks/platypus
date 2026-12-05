@@ -667,9 +667,10 @@ fn kept_world_card(cwd: &str, id: &str, kind: &str) -> Option<String> {
 /// `.local` or `.internal` name). Card fetches follow no redirect either. A URL that
 /// fails this is still listed, by URL, for the agent to judge.
 fn card_fetch_allowed(env: &Env, url: &str) -> bool {
-    let base = crate::concept_seed::card_base(env);
-    if url.starts_with(&format!("{}/", base.trim_end_matches('/'))) {
-        return true;
+    if let Some(base) = crate::concept_seed::card_base(env) {
+        if url.starts_with(&format!("{}/", base.trim_end_matches('/'))) {
+            return true;
+        }
     }
     let Some(rest) = url.strip_prefix("https://") else { return false };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");

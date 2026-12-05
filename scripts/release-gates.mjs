@@ -16,22 +16,14 @@
  *                marketplace manifests, package.json and its platform pins,
  *                ENGINE_VERSION and the Cargo workspace (one version, REN-2842)
  *   lock         Cargo.lock matches the workspace manifests
- *   pro-keyring  scripts/cli-pro-release-keys.json holds only usable keys
  *   changelog    an entry for the version exists (skill and CLI labels)
  *   tags         engine-v, skill-v and cli-v<version> are free locally and on origin
  *   branch       beta only: on a release/… branch that has not reached main,
  *                with publishConfig.tag beta (REN-2897)
- *   signed-out   no shipped skill text offers sign-in, an account or Pro to a
- *                signed-out user unless an engine line gates it (CLAUDE.md
- *                "Launch flags")
- *
- * scripts/release.mjs also runs prelaunchCopyGate on the release notes it is
- * about to publish: no Pro, account, sign-in or subscription while the
- * account server's launch flag is off, unless --allow-prelaunch-copy.
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -102,25 +94,6 @@ export function lockGate(root, { cargo = 'cargo' } = {}) {
     }
     return refuse(`could not check Cargo.lock (cargo metadata --locked failed):\n${said || 'no output'}`);
   }
-}
-
-/**
- * The engine compiles in scripts/cli-pro-release-keys.json and rejects the
- * whole file when any entry is malformed, so every entry must be valid.
- */
-export function proKeyringGate(root) {
-  let keys;
-  try {
-    keys = readJson(root, 'scripts/cli-pro-release-keys.json');
-  } catch {
-    keys = null;
-  }
-  const entries = keys && typeof keys === 'object' && !Array.isArray(keys) ? Object.entries(keys) : [];
-  const bad = entries.filter(([id, hex]) => !id || typeof hex !== 'string' || !/^[0-9a-f]{64}$/.test(hex));
-  if (!entries.length || bad.length) {
-    return refuse(`scripts/cli-pro-release-keys.json holds no Pro release key the engine can use (each id must map to 64 lowercase hex${bad.length ? `; invalid: ${bad.map(([id]) => JSON.stringify(id)).join(', ')}` : ''}). The engine refuses the whole file when any entry is malformed, so this engine would ship with Pro dispatch off for everyone.`);
-  }
-  return pass(`${entries.length} Pro release key(s)`);
 }
 
 /** The changelog source: this repo's, else the sibling impeccable-site checkout. */
@@ -199,143 +172,14 @@ export function branchGate(root, version) {
   return problems.length ? refuse(problems.join('; ')) : pass(`${branch} is unmerged and publishes to npm beta`);
 }
 
-// Wording that offers an Impeccable sign-in, account or Pro (not advice about
-// sign-in screens in the person's own app). Outside code spans, a paragraph
-// holding it must also name a backticked engine directive
-// (`ACCOUNT: not signed in`), the only way skill text can key on the
-// server-side launch flag; or be listed, with its reason, in
-// scripts/release-signed-out-allowlist.json. Inside a code span it quotes
-// engine output, which the engine gates itself.
-const OFFER = /\bimpeccable (?:login|logout|whoami)\b|\bsign(?:s|ed|ing)?[ -]?(?:in|up)\b(?=[^.\n]{0,60}\bImpeccable\b)|\b(?:to|into|with) Impeccable\b(?=[^.\n]{0,20}\bsign)|\bImpeccable (?:Pro|account)\b|\byour Impeccable (?:account|plan|subscription)\b|\bPro (?:plan|account|tier|subscription)\b/i;
-// The engine lines printed only when the account server says sign-in is open
-// (CLAUDE.md "Launch flags"). Any other directive says nothing about the flag,
-// so it cannot excuse an offer. Add a line here only when the engine prints it
-// solely behind that flag.
-export const FLAG_GATED_DIRECTIVES = ['ACCOUNT: not signed in'];
-const ENGINE_LINE = new RegExp(FLAG_GATED_DIRECTIVES.map((d) => `\`${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``).join('|'));
-const CODE_SPAN = /`[^`\n]*`/g;
-
-function markdownFiles(dir) {
-  const out = [];
-  const walk = (d) => {
-    for (const name of readdirSync(d)) {
-      const p = path.join(d, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (name.endsWith('.md')) out.push(p);
-    }
-  };
-  if (existsSync(dir)) walk(dir);
-  return out.sort();
-}
-
-/** Blank-line-separated paragraphs with the 1-based line each starts on. */
-export function paragraphs(text) {
-  const out = [];
-  let current = null;
-  text.split('\n').forEach((line, i) => {
-    if (line.trim() === '') {
-      current = null;
-    } else if (current) {
-      current.text += `\n${line}`;
-    } else {
-      current = { start: i + 1, text: line };
-      out.push(current);
-    }
-  });
-  return out;
-}
-
-export function signedOutGate(root) {
-  let allow = {};
-  try {
-    allow = readJson(root, 'scripts/release-signed-out-allowlist.json');
-  } catch {}
-  const findings = [];
-  const files = [...markdownFiles(path.join(root, 'skill')), ...['README.md', 'README.npm.md'].map((f) => path.join(root, f)).filter(existsSync)];
-  for (const file of files) {
-    const rel = path.relative(root, file).split(path.sep).join('/');
-    for (const { start, text } of paragraphs(readFileSync(file, 'utf8'))) {
-      // Same length, so match positions still map to lines.
-      const prose = text.replace(CODE_SPAN, (m) => ' '.repeat(m.length));
-      const hit = prose.match(OFFER);
-      if (hit && !ENGINE_LINE.test(text)) {
-        const at = start + text.slice(0, hit.index).split('\n').length - 1;
-        const key = `${rel}: ${hit[0]}`;
-        if (!Object.hasOwn(allow, key)) findings.push(`${rel}:${at} "${hit[0]}"`);
-      }
-    }
-  }
-  return findings.length
-    ? refuse(`shipped text offers sign-in, an account or Pro with no engine line gating it: ${findings.join(', ')}. Key it on a directive the engine prints only when sign-in is open, or add "<file>: <phrase>" with a reason to scripts/release-signed-out-allowlist.json.`)
-    : pass(`${files.length} files scanned`);
-}
-
-// Release notes and the changelog entry go out the moment a release is tagged,
-// beta included: a GitHub prerelease is public. cli-v4.13.3's first bullet
-// named Pro before launch, and someone saw it. So while the account server
-// says sign-in is off, notes that name Pro, an account, signing in or a
-// subscription stop the release unless --allow-prelaunch-copy says the words
-// were meant. "Pro" is matched with its capital so "pro tip" does not trip it.
-const PRELAUNCH_WORDS = [
-  /\bPro\b/g,
-  /\baccounts?\b/gi,
-  /\bsign(?:s|ed|ing)?[\s\u00a0-]*(?:in|up)\b/gi,
-  /\blog(?:s|ged|ging)?[\s\u00a0-]*in\b/gi,
-  /\bsubscri(?:be[sd]?|bing|ptions?)\b/gi,
-];
-
-export const PRODUCTION_ACCOUNT_URL = 'https://api.impeccable.style';
-
-/**
- * The launch flag: true only when the account server's metadata says
- * `impeccable_sign_in_offered: true`. A missing field, no network or any
- * error counts as off (CLAUDE.md "Launch flags"), which here means the check
- * runs. IMPECCABLE_ACCOUNT_URL points it at another server, as the engine does.
- */
-export async function signInOffered(base = process.env.IMPECCABLE_ACCOUNT_URL || PRODUCTION_ACCOUNT_URL, { timeoutMs = 10000 } = {}) {
-  try {
-    const res = await fetch(`${base.replace(/\/+$/, '')}/.well-known/oauth-authorization-server`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return false;
-    return (await res.json())?.impeccable_sign_in_offered === true;
-  } catch {
-    return false;
-  }
-}
-
-/** Each pre-launch word in `text`, with the 1-based line (one rendered item per line) it is on. */
-export function prelaunchWords(text) {
-  const found = [];
-  text.split('\n').forEach((line, i) => {
-    const hits = PRELAUNCH_WORDS.flatMap((re) => [...line.matchAll(re)]).sort((a, b) => a.index - b.index);
-    for (const m of hits) found.push({ line: i + 1, word: m[0] });
-  });
-  return found;
-}
-
-/**
- * Release notes (and the changelog entry they come from) name no pre-launch
- * feature while sign-in is off. `offered` is signInOffered()'s answer;
- * `allow` is --allow-prelaunch-copy.
- */
-export function prelaunchCopyGate(text, { offered, allow = false } = {}) {
-  if (offered) return pass('sign-in is open, so the notes may name Pro and accounts');
-  const found = prelaunchWords(text);
-  if (!found.length) return pass('the changelog entry names no Pro, account, sign-in or subscription');
-  const list = found.map(({ line, word }) => `item ${line} "${word}"`).join(', ');
-  if (allow) return pass(`--allow-prelaunch-copy: shipping pre-launch words on purpose (${list})`);
-  return refuse(`sign-in is not open yet, and the changelog entry these release notes come from names ${list}. Release notes and the changelog entry are public the moment the release is tagged, prerelease or not. Reword the entry, or pass --allow-prelaunch-copy if the words are meant to ship before launch.`);
-}
-
 /** Runs every gate; returns [{ id, ok, detail }]. */
 export function runGates(root, { version, engineVersion, channel = 'stable', cargo, changelog } = {}) {
   const gates = [
     ['versions', () => versionsGate(root, version, { engineVersion })],
     ['lock', () => lockGate(root, { cargo })],
-    ['pro-keyring', () => proKeyringGate(root)],
     ['changelog', () => changelogGate(root, version, changelog ? { file: changelog } : {})],
     ['tags', () => tagsGate(root, version, { engineVersion })],
     ...(channel === 'beta' ? [['branch', () => branchGate(root, version)]] : []),
-    ['signed-out', () => signedOutGate(root)],
   ];
   return gates.map(([id, gate]) => {
     try {
