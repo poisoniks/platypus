@@ -80,7 +80,11 @@ jobs:
 
       - name: Install Puppeteer browser
         if: needs.changes.outputs.detector == 'true'
-        run: bunx puppeteer browsers install chrome
+        run: |
+          bunx puppeteer browsers install chrome
+          sudo env "PATH=$PATH" "HOME=$HOME" bunx puppeteer browsers install chrome --install-deps
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/puppeteer"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Run detector tests
         if: needs.changes.outputs.detector == 'true'

@@ -48,7 +48,10 @@ const requests = [];
 
 before(async () => {
   const { default: puppeteer } = await import('puppeteer');
-  browser = await puppeteer.launch({ headless: true });
+  browser = await puppeteer.launch({
+    headless: true,
+    ...(process.platform === 'linux' && process.env.CI ? { args: ['--no-sandbox'] } : {}),
+  });
   page = await browser.newPage();
   await page.setViewport({ width: 800, height: 600 });
   await page.setRequestInterception(true);

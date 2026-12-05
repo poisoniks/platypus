@@ -403,7 +403,10 @@ describe('Live via Loop: what leaves the extension', () => {
   let browser, page;
   before(async () => {
     const { default: puppeteer } = await import('puppeteer');
-    browser = await puppeteer.launch({ headless: true });
+    browser = await puppeteer.launch({
+      headless: true,
+      ...(process.platform === 'linux' && process.env.CI ? { args: ['--no-sandbox'] } : {}),
+    });
     page = await browser.newPage();
     await page.setContent('<!doctype html><body></body>');
     await page.addScriptTag({ content: readFileSync(new URL('../extension/account/live/outbound.js', import.meta.url), 'utf8') });
@@ -488,7 +491,10 @@ describe('Live via Loop: the worker and the pill together', () => {
   const replies = [];
   before(async () => {
     const { default: puppeteer } = await import('puppeteer');
-    browser = await puppeteer.launch({ headless: true });
+    browser = await puppeteer.launch({
+      headless: true,
+      ...(process.platform === 'linux' && process.env.CI ? { args: ['--no-sandbox'] } : {}),
+    });
     page = await browser.newPage();
     await page.setViewport({ width: 1024, height: 700 });
     await page.setContent(`<!doctype html><body style="margin:0;font:16px sans-serif">

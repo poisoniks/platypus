@@ -141,6 +141,7 @@ fn emoji_text_and_pixel_object_position_measure_cleanly() {
 <html><head><meta charset="utf-8"><style>
   body {{ margin: 40px; font: 16px/1.4 sans-serif; background: #fff; color: #111; }}
   h1, p {{ margin: 0 0 12px 0; }}
+  h1 {{ font-size: 20px; }}
   .box {{ width: 148px; height: 140px; display: block; object-fit: contain; margin-bottom: 12px; }}
   .zero {{ object-position: 0px 0px; }}
   .shifted {{ object-position: 6px 0px; }}
