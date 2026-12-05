@@ -9,10 +9,11 @@ import { signBundle, signaturePayload, publicKeyHex, signReleaseBundle, readTrus
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const trustedKeys = { 'test-only': publicKeyHex(publicKey) };
 
-test('production keyring is populated and excludes the public test key', () => {
+test('bundle keyring is valid JSON and excludes the public test key', () => {
   const keys = readTrustedKeys();
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/bundle-signature.json', import.meta.url)));
-  assert.ok(Object.keys(keys).length > 0);
+  assert.equal(typeof keys, 'object');
+  assert.ok(keys !== null && !Array.isArray(keys));
   for (const [id, key] of Object.entries(keys)) {
     assert.match(id, /^[a-z0-9-]{1,64}$/);
     assert.match(key, /^[0-9a-f]{64}$/);

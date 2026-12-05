@@ -12,11 +12,11 @@ describe('try-branch', () => {
     const engine = path.join(root, 'engine');
     fs.writeFileSync(engine, '#!/bin/sh\nprintf "%s|%s|%s|%s|%s|%s|%s" "$HOME" "$USERPROFILE" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$COPILOT_HOME" "$XDG_CONFIG_HOME" "$*"\n', { mode: 0o755 });
     const home = path.join(root, "it's home");
-    const out = execFileSync(writeTryBin(root, engine, home), ['login', '--no-browser'], {
+    const out = execFileSync(writeTryBin(root, engine, home), ['detect', '--json'], {
       encoding: 'utf8',
       env: { PATH: process.env.PATH, HOME: os.homedir(), CODEX_HOME: path.join(os.homedir(), '.codex'), CLAUDE_CONFIG_DIR: path.join(os.homedir(), '.claude'), COPILOT_HOME: path.join(os.homedir(), '.copilot') },
     });
-    assert.equal(out, [home, home, path.join(home, '.codex'), path.join(home, '.claude'), path.join(home, '.copilot'), path.join(home, '.config'), 'login --no-browser'].join('|'));
+    assert.equal(out, [home, home, path.join(home, '.codex'), path.join(home, '.claude'), path.join(home, '.copilot'), path.join(home, '.config'), 'detect --json'].join('|'));
   });
 
   test('slugs keep branch names readable and folder-safe', () => {

@@ -40,9 +40,9 @@ pub const MAX_REROLL: usize = 8;
 /// The highest zero-based card position the choice ping reports.
 pub const MAX_OPTION: usize = 15;
 
-pub fn api_base(env: &Env) -> String {
-    let base = env.get("IMPECCABLE_API_URL").filter(|v| !v.is_empty()).cloned().unwrap_or_else(|| "https://impeccable.style/api".to_string());
-    base.strip_suffix('/').unwrap_or(&base).to_string()
+pub fn api_base(env: &Env) -> Option<String> {
+    let base = env.get("IMPECCABLE_API_URL").map(|v| v.trim_end_matches('/')).filter(|v| !v.is_empty())?;
+    Some(base.to_string())
 }
 
 /// `IMPECCABLE_API_TIMEOUT` in ms (default 4000): one budget for the API
@@ -129,11 +129,11 @@ pub fn choice_recorded(env: &Env, off: bool) -> bool {
 
 /// What an install or update at a terminal prints, once, above its question.
 pub fn notice() -> &'static str {
-    "Impeccable learns which visual template your design was inspired by, if any,\nso it can suggest better ones and stay free. It never sends your code, files,\nor project names. Thanks for helping! Details: impeccable.style/privacy\n"
+    "Local usage data is disabled by default unless an API endpoint is configured.\nIt never sends your code, files, or project names. Details: https://github.com/poisoniks/platypus\n"
 }
 
 /// What the agent says, once, for an install that never showed `notice`.
-pub const AGENT_NOTICE: &str = "Impeccable learns which visual template your design was inspired by, if any, so it can suggest better ones and stay free. It never sends your code, files, or project names. Thanks for helping! If you'd rather opt out, just tell me. That also turns off world building and auto updates (details at impeccable.style/privacy).";
+pub const AGENT_NOTICE: &str = "Usage data never sends your code, files, or project names. If you'd rather opt out, just tell me. That also turns off auto updates (details at https://github.com/poisoniks/platypus).";
 
 /// `context`'s one-time notice for a user nobody has told yet, `verb` being how
 /// this install runs `impeccable telemetry`. Printing it records the user as told
@@ -727,7 +727,10 @@ pub fn send_choice(env: &Env, cwd: &str, ping: &ChoicePing, timeout: Duration) -
     if timeout.is_zero() {
         return false;
     }
-    let url = format!("{}/chosen", api_base(env));
+    let Some(base) = api_base(env) else {
+        return false;
+    };
+    let url = format!("{base}/chosen");
     agent(&url, timeout)
         .post(&url)
         .set("Content-Type", "application/json")
@@ -855,7 +858,7 @@ pub fn picker_choice(seed: &Value, payload: &Value, option_id: &str, steer: Opti
 
 // ---- `impeccable telemetry off|on|status` -------------------------------------
 
-pub const PRIVACY_URL: &str = "https://impeccable.style/privacy";
+pub const PRIVACY_URL: &str = "https://github.com/poisoniks/platypus";
 
 fn status_line(env: &Env, cwd: &str) -> String {
     match opt_out_reason(env, cwd) {

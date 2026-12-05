@@ -1,8 +1,9 @@
-# Global ownership — auto-request review from Paul on every PR
-* @pbakaus
+# Global ownership — auto-request review on every PR
+* @poisoniks
 
 # Build system
-scripts/ @pbakaus
+scripts/ @poisoniks
 
-# Source content (skills & commands)
-source/ @pbakaus
+# Source content (skills, commands & Rust engine)
+skill/ @poisoniks
+crates/ @poisoniks

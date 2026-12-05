@@ -118,13 +118,17 @@ fn hook_paths_line(sys: &Sys, dests: &[String]) -> String {
 
 /// JS: showHelp()
 fn show_help(io: &mut Io) -> R<()> {
-    let commands: Vec<Value> = match download(&format!("{API_BASE}/api/commands"))
+    let Some(host) = crate::providers::update_host(&io.env) else {
+        err(io, "Remote command list is unavailable offline; set IMPECCABLE_UPDATE_HOST or use /impeccable in your AI harness.");
+        return Err(Flow::Exit(1));
+    };
+    let commands: Vec<Value> = match download(&format!("{host}/api/commands"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
     {
         Some(Value::Array(a)) => a,
         _ => {
-            err(io, "Could not fetch command list from impeccable.style. Check your network connection.");
+            err(io, "Could not fetch command list. Check your network connection.");
             return Err(Flow::Exit(1));
         }
     };
@@ -136,7 +140,7 @@ fn show_help(io: &mut Io) -> R<()> {
     out(io, "  Install:  npx impeccable install");
     out(io, "  Link:     npx impeccable link --source=.impeccable");
     out(io, "  Update:   npx impeccable update");
-    out(io, "  Docs:     https://impeccable.style/cheatsheet\n");
+    out(io, "  Docs:     https://github.com/poisoniks/platypus\n");
     out(io, &format!("  {} Description", pad("Command", 22)));
     out(io, &format!("  {} {}", "-".repeat(22), "-".repeat(52)));
 
@@ -1313,7 +1317,7 @@ mod offline_install_tests {
         let Some(skill_md) = install_existing(&fx) else { return };
         let before = std::fs::read(&skill_md).unwrap();
 
-        test_seam::force(Err(BundleError::Download("Network Error: Dns Failed: resolve dns name 'impeccable.style:443'".into())));
+        test_seam::force(Err(BundleError::Download("Network Error: Dns Failed: resolve dns name 'github.com:443'".into())));
         let (code, stdout, stderr) = run(&fx, &[]);
         assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
         assert!(stdout.contains("Could not check for skill updates: Could not download skill bundle: Network Error"), "{stdout}");

@@ -832,10 +832,8 @@ struct LatestSkill {
 fn fetch_latest_skill_version(env: &Env, channel: crate::channel::Channel) -> Option<LatestSkill> {
     let host = env
         .get("IMPECCABLE_UPDATE_HOST")
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .unwrap_or_else(|| "https://impeccable.style".to_string());
-    let host = host.strip_suffix('/').unwrap_or(&host).to_string();
+        .map(|v| v.trim_end_matches('/'))
+        .filter(|v| !v.is_empty())?;
     let url = format!("{}/api/version", host);
     let agent = crate::http::agent_builder(&url)
         .timeout(std::time::Duration::from_millis(FETCH_TIMEOUT_MS))

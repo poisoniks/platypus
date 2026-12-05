@@ -14,8 +14,8 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 
 use crate::providers::{
-    is_user_only_provider, opencode_global_config_dir, provider_display_name, skills_dir_name, Scope,
-    Sys, API_BASE, PROVIDER_DIRS,
+    is_user_only_provider, opencode_global_config_dir, provider_display_name, skills_dir_name,
+    update_host, Scope, Sys, PROVIDER_DIRS,
 };
 use crate::util::{self, jsp};
 use crate::bundle_signature::{self, TrustedKeys, MAX_SIGNATURE_BYTES};
@@ -420,8 +420,6 @@ fn host_owner(host: &str) -> (&str, Option<&'static str>) {
         || host.ends_with(".githubusercontent.com");
     if github {
         ("GitHub", Some("https://www.githubstatus.com"))
-    } else if host == "impeccable.style" || host.ends_with(".impeccable.style") {
-        ("impeccable.style", None)
     } else {
         (host, None)
     }
@@ -469,7 +467,7 @@ impl BundleError {
 
 impl std::fmt::Display for BundleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const RETRY: &str = ". Nothing was installed; retry or update the CLI. If this persists, report it at https://github.com/pbakaus/impeccable/issues/new";
+        const RETRY: &str = ". Nothing was installed; retry or update the CLI. If this persists, report it at https://github.com/poisoniks/platypus/issues/new";
         match self {
             BundleError::Download(e) => write!(f, "Could not download skill bundle: {e}{RETRY}"),
             BundleError::Verify(e) => write!(f, "{}{e}{RETRY}", bundle_signature::ERROR_PREFIX),
@@ -482,10 +480,6 @@ impl std::fmt::Display for BundleError {
             },
             BundleError::Local(e) => f.write_str(e),
             BundleError::Outage { host, status } => match host_owner(host) {
-                ("impeccable.style", _) => write!(
-                    f,
-                    "Could not download skill bundle: impeccable.style's download service is failing right now (HTTP {status}). Nothing was installed. This is on our side, not your setup. Try again in a few minutes; if it keeps failing, report it at https://github.com/pbakaus/impeccable/issues/new"
-                ),
                 (owner, Some(page)) => write!(
                     f,
                     "Could not download skill bundle: {owner}'s downloads are failing right now (HTTP {status} from {host}). Nothing was installed. This is an outage on {owner}'s side, not a problem with your setup or the CLI, so updating won't help. Check {page} and run the same command again once {owner} has recovered."
@@ -510,10 +504,10 @@ impl From<BundleError> for String {
 /// `?channel=beta`. `IMPECCABLE_UPDATE_HOST` (the boot update check's host) moves
 /// it too, so a staging or preview deploy can serve both; the bundle is still
 /// verified against the compiled keyring wherever it came from.
-fn bundle_resolver_url(env: &util::Env) -> String {
-    let host = env.get("IMPECCABLE_UPDATE_HOST").map(|h| h.trim_end_matches('/')).filter(|h| !h.is_empty()).unwrap_or(API_BASE);
+fn bundle_resolver_url(env: &util::Env) -> Option<String> {
+    let host = update_host(env)?;
     let channel = impeccable_context::channel::resolve(env);
-    format!("{host}/api/download/bundle/universal{}", impeccable_context::channel::bundle_query(channel))
+    Some(format!("{host}/api/download/bundle/universal{}", impeccable_context::channel::bundle_query(channel)))
 }
 
 fn download_remote_bundle(
@@ -530,6 +524,9 @@ fn download_and_extract_signed_bundle(
     keys: &TrustedKeys,
 ) -> Result<String, BundleError> {
     use BundleError::{Download, Unpack, Verify};
+    let resolver = bundle_resolver_url(&sys.env).ok_or_else(|| {
+        Download("Remote bundle host is not configured; pass --from <path> or set IMPECCABLE_UPDATE_HOST".into())
+    })?;
     let tmp = util::tmpdir(&sys.env);
     let staging = util::mkdtemp(&jsp::join(&[&tmp, "impeccable-update-"])).map_err(Unpack)?;
     let tmp_zip = jsp::join(&[&staging, "bundle.zip"]);
@@ -537,7 +534,6 @@ fn download_and_extract_signed_bundle(
     let result = (|| -> Result<(), BundleError> {
         // Resolve once, then request both assets from that exact release. Never
         // pair a latest-version lookup with a independently changing ZIP URL.
-        let resolver = bundle_resolver_url(&sys.env);
         let response = fetch(&resolver).map_err(Download)?;
         if (500..600).contains(&response.status) {
             if let Ok(url) = url::Url::parse(&resolver) {
@@ -1147,17 +1143,23 @@ mod tests {
             e.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
             e
         };
-        // Stable is byte-identical to what engines before channels requested.
-        assert_eq!(bundle_resolver_url(&env(&[])), format!("{API_BASE}/api/download/bundle/universal"));
-        assert_eq!(bundle_resolver_url(&env(&[("IMPECCABLE_CHANNEL", "beta")])), format!("{API_BASE}/api/download/bundle/universal?channel=beta"));
-        assert_eq!(bundle_resolver_url(&env(&[("IMPECCABLE_CHANNEL", "nightly")])), format!("{API_BASE}/api/download/bundle/universal"));
+        // Without IMPECCABLE_UPDATE_HOST, remote bundle resolution stays off.
+        assert_eq!(bundle_resolver_url(&env(&[])), None);
+        assert_eq!(
+            bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev/")])),
+            Some("https://preview.example.dev/api/download/bundle/universal".to_string())
+        );
         assert_eq!(
             bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev/"), ("IMPECCABLE_CHANNEL", "beta")])),
-            "https://preview.example.dev/api/download/bundle/universal?channel=beta"
+            Some("https://preview.example.dev/api/download/bundle/universal?channel=beta".to_string())
+        );
+        assert_eq!(
+            bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev"), ("IMPECCABLE_CHANNEL", "nightly")])),
+            Some("https://preview.example.dev/api/download/bundle/universal".to_string())
         );
         // A saved channel counts like the variable.
         impeccable_context::channel::save(&env(&[]), impeccable_context::channel::Channel::Beta).ok().unwrap();
-        assert!(bundle_resolver_url(&env(&[])).ends_with("?channel=beta"));
+        assert!(bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev")])).unwrap().ends_with("?channel=beta"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -1317,7 +1319,7 @@ mod tests {
 
     #[test]
     fn transport_and_staging_failures_name_their_step() {
-        let release = "https://github.com/pbakaus/impeccable/releases/download/skill-v4.2.0/universal.zip";
+        let release = "https://github.com/poisoniks/platypus/releases/download/skill-v4.2.0/universal.zip";
         struct Stalled;
         impl Read for Stalled {
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
@@ -1326,7 +1328,7 @@ mod tests {
         }
         for case in ["connect", "zip-stall"] {
             let root = tmp_dir(case);
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut fetch = |url: &str| -> Result<FetchResponse, String> {
                 match (case, url) {
                     ("connect", _) => Err("connection refused".into()),
@@ -1340,7 +1342,7 @@ mod tests {
             assert!(error.to_string().starts_with("Could not download skill bundle: "), "{case}: {error}");
             util::rm_rf(&root);
         }
-        let unwritable = Sys::new([("TMPDIR".into(), "/nonexistent/impeccable".into()), ("TEMP".into(), "/nonexistent/impeccable".into())].into(), "/".into());
+        let unwritable = Sys::new([("TMPDIR".into(), "/nonexistent/impeccable".into()), ("TEMP".into(), "/nonexistent/impeccable".into()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), "/".into());
         let mut fetch = |_: &str| -> Result<FetchResponse, String> { panic!("staging fails before any request") };
         let error = download_remote_bundle(&unwritable, &mut fetch, Ok(Default::default())).unwrap_err();
         assert!(matches!(error, BundleError::Unpack(_)), "{error}");
@@ -1395,15 +1397,15 @@ mod tests {
     #[test]
     fn a_server_error_says_whose_outage_it_is() {
         // Catches (#1340, #1341): GitHub answering 504 for hours, told to users as "retry or update the CLI", as if their setup or the CLI were at fault.
-        let release = "https://github.com/pbakaus/impeccable/releases/download/skill-v4.2.0/universal.zip";
+        let release = "https://github.com/poisoniks/platypus/releases/download/skill-v4.2.0/universal.zip";
         let storage = "https://release-assets.githubusercontent.com/github-production-release-asset/1";
         for (failing, who, page) in [
             ("release-assets.githubusercontent.com", "GitHub", Some("https://www.githubstatus.com")),
             ("github.com", "GitHub", Some("https://www.githubstatus.com")),
-            ("impeccable.style", "impeccable.style", None),
+            ("updates.example.test", "updates.example.test", None),
         ] {
             let root = tmp_dir(&format!("outage-{failing}"));
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut fetch = |url: &str| -> Result<FetchResponse, String> {
                 let host = url::Url::parse(url).unwrap().host_str().unwrap().to_string();
                 let (status, location) = if host == failing {
@@ -1421,12 +1423,11 @@ mod tests {
             let text = error.to_string();
             assert!(text.starts_with("Could not download skill bundle: "), "{text}");
             assert!(text.contains("HTTP 504"), "{text}");
-            assert!(text.contains(&format!("on {who}'s side")) || (who == "impeccable.style" && text.contains("on our side")), "{text}");
+            assert!(text.contains(&format!("on {who}'s side")), "{text}");
             assert!(!text.contains("update the CLI"), "updating can't fix someone else's outage: {text}");
             assert!(text.contains("Nothing was installed"), "{text}");
-            match page {
-                Some(page) => assert!(text.contains(page), "{text}"),
-                None => assert!(text.contains("https://github.com/pbakaus/impeccable/issues/new"), "{text}"),
+            if let Some(page) = page {
+                assert!(text.contains(page), "{text}");
             }
             assert!(!error.is_fatal_over_existing_install());
             assert!(error.summary().contains("HTTP 504") && error.summary().contains(who), "{}", error.summary());
@@ -1439,14 +1440,14 @@ mod tests {
     fn release_resolution_accepts_standard_redirects_only() {
         for status in [200, 300, 301, 302, 303, 304, 305, 306, 307, 308, 404] {
             let root = tmp_dir(&format!("redirect-{status}"));
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut requests = 0;
             let mut fetch = |_: &str| -> Result<FetchResponse, String> {
                 requests += 1;
                 if requests > 1 { return Err("reached signature download".into()); }
                 Ok(FetchResponse {
                     status,
-                    location: Some("https://github.com/pbakaus/impeccable/releases/download/skill-v4.2.0/universal.zip".into()),
+                    location: Some("https://github.com/poisoniks/platypus/releases/download/skill-v4.2.0/universal.zip".into()),
                     body: Box::new(std::io::empty()),
                 })
             };
@@ -1481,23 +1482,24 @@ mod tests {
             "schema": 1, "keyId": "test-only", "version": "4.2.0", "artifact": "universal.zip",
             "size": zip.len(), "sha256": digest, "signature": hex(key.sign(payload.as_bytes()).as_ref()),
         })).unwrap();
-        let release = "https://github.com/pbakaus/impeccable/releases/download/skill-v4.2.0/universal.zip";
+        let release = "https://github.com/poisoniks/platypus/releases/download/skill-v4.2.0/universal.zip";
         for case in ["valid", "valid-beta", "tampered", "missing", "oversized", "downgrade", "malformed-zip", "invalid-signature"] {
             let root = tmp_dir(case);
             let temp = format!("{root}/temp");
             std::fs::create_dir(&temp).unwrap();
             let installed = format!("{root}/existing-skill.md");
             std::fs::write(&installed, "user's existing skill").unwrap();
-            let mut env: util::Env = [("TMPDIR".into(), temp.clone()), ("TEMP".into(), temp.clone()), ("HOME".into(), temp.clone()), ("USERPROFILE".into(), temp.clone())].into();
+            let host = "https://updates.example.test";
+            let mut env: util::Env = [("TMPDIR".into(), temp.clone()), ("TEMP".into(), temp.clone()), ("HOME".into(), temp.clone()), ("USERPROFILE".into(), temp.clone()), ("IMPECCABLE_UPDATE_HOST".into(), host.into())].into();
             // The beta channel asks the resolver for the beta release, then verifies it exactly as stable.
             if case == "valid-beta" {
                 env.insert("IMPECCABLE_CHANNEL".into(), "beta".into());
             }
             let sys = Sys::new(env, root.clone());
             let resolver = if case == "valid-beta" {
-                format!("{API_BASE}/api/download/bundle/universal?channel=beta")
+                format!("{host}/api/download/bundle/universal?channel=beta")
             } else {
-                format!("{API_BASE}/api/download/bundle/universal")
+                format!("{host}/api/download/bundle/universal")
             };
             let mut requested = Vec::new();
             let mut fetch = |url: &str| -> Result<FetchResponse, String> {

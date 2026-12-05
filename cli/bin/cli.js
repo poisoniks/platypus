@@ -26,7 +26,7 @@ const PLATFORM_PKG = `@impeccable/cli-${TARGET}`;
 const VERSION = String(pkg.optionalDependencies?.[PLATFORM_PKG] || Object.values(pkg.optionalDependencies || {})[0] || '').replace(/^[^\d]*/, '');
 const CACHE_ROOT = process.env.IMPECCABLE_HOME || path.join(os.homedir(), '.impeccable');
 const CACHED = path.join(CACHE_ROOT, 'bin', VERSION, EXE);
-const BASE = (process.env.IMPECCABLE_DOWNLOAD_BASE || 'https://github.com/pbakaus/impeccable/releases/download').replace(/\/$/, '');
+const BASE = (process.env.IMPECCABLE_DOWNLOAD_BASE || 'https://github.com/poisoniks/platypus/releases/download').replace(/\/$/, '');
 const ASSET = `impeccable-${TARGET}${OS === 'windows' ? '.exe' : ''}`;
 const URL = `${BASE}/engine-v${VERSION}/${ASSET}`;
 const MANIFEST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'skill', 'scripts', 'engine-checksums.txt');

@@ -80,7 +80,7 @@ pub fn disabled(env: &HashMap<String, String>) -> bool {
 /// Keep in step with account::config::Account::from_env without credentials.
 pub fn expected_issuer(env: &HashMap<String, String>) -> Option<String> {
     let raw = env.get("IMPECCABLE_ACCOUNT_URL").map(|s| s.trim())
-        .filter(|s| !s.is_empty()).unwrap_or("https://api.impeccable.style");
+        .filter(|s| !s.is_empty())?;
     let u = url::Url::parse(raw).ok()?;
     let loopback = matches!(u.host_str(), Some(h) if h == "127.0.0.1" || h == "[::1]" || h == "localhost" || h.ends_with(".localhost"));
     if !(u.scheme() == "https" || (u.scheme() == "http" && loopback))
@@ -209,6 +209,7 @@ mod tests {
         let mut env = HashMap::from([
             ("IMPECCABLE_HOME".into(), home.to_string_lossy().into_owned()),
             ("HOME".into(), home.to_string_lossy().into_owned()),
+            ("IMPECCABLE_ACCOUNT_URL".into(), "https://account.example.test".into()),
             ("IMPECCABLE_NO_UPDATE_CHECK".into(), "1".into()),
             ("IMPECCABLE_NO_STALENESS_CHECK".into(), "1".into()),
         ]);
@@ -236,7 +237,7 @@ mod tests {
 
         env.insert("IMPECCABLE_ACCOUNT_URL".into(), "http://127.0.0.1:8787".into());
         assert!(block(&env).is_none());
-        env.remove("IMPECCABLE_ACCOUNT_URL");
+        env.insert("IMPECCABLE_ACCOUNT_URL".into(), "https://account.example.test".into());
         // Exercise both CLI branches, including a native project.
         for product in [None, Some("# Product\n\n## Platform\n\nios\n")] {
             if let Some(product) = product { std::fs::write(home.join("PRODUCT.md"), product).unwrap(); }

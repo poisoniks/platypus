@@ -32,7 +32,7 @@ pub const SARIF_LIST_RULES_CONFLICT: &str =
 const SARIF_SCHEMA: &str =
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 
-const INFORMATION_URI: &str = "https://impeccable.style";
+const INFORMATION_URI: &str = "https://github.com/poisoniks/platypus";
 
 /// GitHub code scanning resolves this base to the repository root.
 const SRCROOT: &str = "%SRCROOT%";
@@ -324,7 +324,7 @@ mod tests {
         let driver = &log["runs"][0]["tool"]["driver"];
         assert_eq!(driver["name"], "impeccable");
         assert_eq!(driver["version"], "9.9.9");
-        assert_eq!(driver["informationUri"], "https://impeccable.style");
+        assert_eq!(driver["informationUri"], "https://github.com/poisoniks/platypus");
         let rules = driver["rules"].as_array().unwrap();
         let ids: Vec<&str> = rules.iter().map(|r| r["id"].as_str().unwrap()).collect();
         // Catalog order, not finding order. side-tab is the first registered rule.

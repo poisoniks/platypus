@@ -88,7 +88,7 @@ fn sarif_writes_a_log_to_stdout() {
     );
     assert_eq!(
         log["runs"][0]["tool"]["driver"]["informationUri"],
-        "https://impeccable.style"
+        "https://github.com/poisoniks/platypus"
     );
     let rules = log["runs"][0]["tool"]["driver"]["rules"]
         .as_array()

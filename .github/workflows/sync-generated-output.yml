@@ -55,7 +55,7 @@ env:
 
 jobs:
   sync:
-    runs-on: namespace-profile-impeccable
+    runs-on: ubuntu-latest
     steps:
       # A sync on main would publish unreleased skill text to everyone who installs from the repo.
       - name: Refuse main
