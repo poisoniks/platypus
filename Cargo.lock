@@ -543,6 +543,7 @@ dependencies = [
  "impeccable-live",
  "impeccable-shot",
  "impeccable-skills",
+ "libc",
  "regex",
  "rustls",
  "serde_json",

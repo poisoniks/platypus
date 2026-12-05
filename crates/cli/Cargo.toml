@@ -36,3 +36,6 @@ base64 = "0.22"
 serde_json = { workspace = true }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 url = "2"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

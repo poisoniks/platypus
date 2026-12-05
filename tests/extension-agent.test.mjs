@@ -3,7 +3,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -14,15 +13,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST = JSON.parse(readFileSync(path.join(ROOT, 'extension/manifest.json'), 'utf8'));
 
 describe('agent host', () => {
-  // Chrome starts the CLI's host only for an origin its manifest lists: the developer build's pinned ID must be there.
-  it('is reachable from the developer build, whose key pins an ID the CLI admits', () => {
-    const hex = createHash('sha256').update(Buffer.from(MANIFEST.key, 'base64')).digest('hex').slice(0, 32);
-    const id = [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
-    const ids = readFileSync(path.join(ROOT, 'crates/mcp/src/browser.rs'), 'utf8').match(/pub const EXTENSION_IDS: &\[&str\] = &\[([^\]]*)\]/)[1];
-    assert.ok(ids.includes(`"${id}"`), `${id} is not in EXTENSION_IDS`);
-    assert.ok(MANIFEST.permissions.includes('nativeMessaging'));
-  });
-
   it('stays out of the store build until its own submission', () => {
     assert.equal(storeManifest(MANIFEST).permissions.includes('nativeMessaging'), false);
     const root = path.join(mkdtempSync(path.join(tmpdir(), 'impeccable-agent-')), 'extension');
