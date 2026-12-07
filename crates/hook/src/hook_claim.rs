@@ -1,4 +1,4 @@
-//! One scan per edit event, however many Impeccable hooks fire for it.
+//! One scan per edit event, however many Platypus hooks fire for it.
 //!
 //! A harness runs every hook entry it loads, so the same edit can reach the
 //! `hook` verb more than once: a home manifest and a project manifest
@@ -16,7 +16,7 @@
 //! its calls keeps today's behavior rather than risk dropping a real second
 //! edit.
 //!
-//! Claims live in a per-user directory, `~/.impeccable/hook-claims`, never in
+//! Claims live in a per-user directory, `~/.platypus/hook-claims`, never in
 //! the shared temp dir. Before anything is created there or removed from it,
 //! the root and each bucket must be a real directory (not a symlink) that,
 //! on Unix, the current user owns with no group or other write bit. The sweep
@@ -105,14 +105,14 @@ pub fn event_key(event: &Map<String, Value>, project_cwd: &str, files: &[String]
     Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// `IMPECCABLE_HOOK_CLAIM_DIR`, else `<home>/.impeccable/hook-claims`, with
+/// `PLATYPUS_HOOK_CLAIM_DIR`, else `<home>/.platypus/hook-claims`, with
 /// home read from the hook's own environment (`HOME`, then `USERPROFILE`;
 /// the other way round on Windows). `None` without a home: no claim.
 fn claim_root(rt: &Runtime) -> Option<PathBuf> {
-    user_dir(rt, "IMPECCABLE_HOOK_CLAIM_DIR", "hook-claims")
+    user_dir(rt, "PLATYPUS_HOOK_CLAIM_DIR", "hook-claims")
 }
 
-/// `$<override_env>` when set, else `<home>/.impeccable/<name>`, with home
+/// `$<override_env>` when set, else `<home>/.platypus/<name>`, with home
 /// read from the hook's own environment (`HOME`, then `USERPROFILE`; the
 /// other way round on Windows). `None` without a home.
 pub(crate) fn user_dir(rt: &Runtime, override_env: &str, name: &str) -> Option<PathBuf> {
@@ -121,7 +121,7 @@ pub(crate) fn user_dir(rt: &Runtime, override_env: &str, name: &str) -> Option<P
     }
     let order: [&str; 2] = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
     let home = order.iter().find_map(|k| rt.env(k).filter(|s| !s.is_empty()))?;
-    Some(Path::new(home).join(".impeccable").join(name))
+    Some(Path::new(home).join(".platypus").join(name))
 }
 
 /// Lowercase hex SHA-256 of `s`: a 64-character name that is safe on every
@@ -193,13 +193,13 @@ pub(crate) fn ensure_safe_dir(path: &Path) -> Option<bool> {
     is_safe_dir(&meta).then_some(created)
 }
 
-/// The claim root, created when missing (with its `.impeccable` parent, a
+/// The claim root, created when missing (with its `.platypus` parent, a
 /// plain user dir) and checked; `None` when it is unusable or unsafe.
 fn safe_root(rt: &Runtime) -> Option<PathBuf> {
     safe_user_dir(claim_root(rt)?)
 }
 
-/// `root`, created when missing (with its `.impeccable` parent, a plain user
+/// `root`, created when missing (with its `.platypus` parent, a plain user
 /// dir) and checked; `None` when it is unusable or unsafe.
 pub(crate) fn safe_user_dir(root: PathBuf) -> Option<PathBuf> {
     if std::fs::symlink_metadata(&root).is_err() {
@@ -365,8 +365,8 @@ fn linked_stylesheets(root: &str, files: &[&str]) -> Vec<String> {
 const SCAN_INPUTS: &[&str] = &[
     "DESIGN.md", "Design.md", "design.md",
     ".agents/context/DESIGN.md", "docs/DESIGN.md",
-    ".impeccable/design.json",
-    ".impeccable/config.json", ".impeccable/config.local.json",
+    ".platypus/design.json",
+    ".platypus/config.json", ".platypus/config.local.json",
 ];
 
 /// Claims the turn-end pass over `root`. No session id: no claim, scan.
@@ -391,7 +391,7 @@ mod linked_stylesheet_tests {
 
     #[test]
     fn a_changed_linked_stylesheet_makes_a_new_stop_key() {
-        let root = std::env::temp_dir().join(format!("impeccable-claim-css-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("platypus-claim-css-{}", std::process::id()));
         std::fs::create_dir_all(root.join("css")).unwrap();
         let page = root.join("index.html");
         std::fs::write(&page, "<link rel=\"stylesheet\" href=\"css/site.css\"><link href=\"https://cdn.example/x.css\"><style>@import '/base.css';</style>").unwrap();

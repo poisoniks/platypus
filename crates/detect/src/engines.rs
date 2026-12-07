@@ -1,8 +1,8 @@
-//! Scan options and error type for `impeccable detect`.
+//! Scan options and error type for `platypus detect`.
 
 use std::rc::Rc;
 
-use impeccable_core::rule_pack::RulePack;
+use platypus_core::rule_pack::RulePack;
 
 use crate::design_system::DesignSystem;
 use crate::profiler::DetectorProfile;
@@ -16,8 +16,8 @@ pub struct ScanOptions {
     pub design_system: Option<Rc<DesignSystem>>,
     /// JS `options.profile` (library callers only; no CLI flag).
     pub profile: Option<Rc<DetectorProfile>>,
-    /// The installed rule pack (`impeccable_core::rule_pack`), passed through
-    /// to the text engine. `None` in the `impeccable` binary, which ships the
+    /// The installed rule pack (`platypus_core::rule_pack`), passed through
+    /// to the text engine. `None` in the `platypus` binary, which ships the
     /// built-in rules only.
     pub rule_pack: Option<&'static dyn RulePack>,
 }

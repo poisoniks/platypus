@@ -5,7 +5,7 @@
 
 export const SKILL_CATEGORIES = {
   // CREATE - build something new
-  impeccable: 'create',
+  platypus: 'create',
   shape: 'create',
   // EVALUATE - review and assess
   critique: 'evaluate',

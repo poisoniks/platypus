@@ -40,38 +40,38 @@ const selectedProviders = (legacySmokeArg(args.providers) || defaultProviders.jo
   .split(',')
   .map((provider) => provider.trim().toLowerCase())
   .filter(Boolean);
-const smokeDir = join(targetRepo, '.impeccable', 'provider-smoke');
+const smokeDir = join(targetRepo, '.platypus', 'provider-smoke');
 const summaryPath = join(smokeDir, 'summary.json');
-const directSmokeFile = 'src/__impeccable_provider_smoke_direct.html';
+const directSmokeFile = 'src/__platypus_provider_smoke_direct.html';
 const providerSmoke = {
   claude: {
-    fixture: 'src/__impeccable_provider_smoke_claude.html',
-    confirmedFixture: 'src/__impeccable_provider_smoke_confirmed_claude.html',
-    agentChoiceFixture: 'src/__impeccable_provider_smoke_font_choice_claude.html',
-    launcher: '.claude/skills/impeccable/scripts/impeccable',
+    fixture: 'src/__platypus_provider_smoke_claude.html',
+    confirmedFixture: 'src/__platypus_provider_smoke_confirmed_claude.html',
+    agentChoiceFixture: 'src/__platypus_provider_smoke_font_choice_claude.html',
+    launcher: '.claude/skills/platypus/scripts/platypus',
     hookVerb: 'hook',
     event: (file) => postToolUseEvent('confirmed-claude', file, 'Edit'),
   },
   codex: {
-    fixture: 'src/__impeccable_provider_smoke_codex.html',
-    confirmedFixture: 'src/__impeccable_provider_smoke_confirmed_codex.html',
-    agentChoiceFixture: 'src/__impeccable_provider_smoke_font_choice_codex.html',
-    launcher: '.agents/skills/impeccable/scripts/impeccable',
+    fixture: 'src/__platypus_provider_smoke_codex.html',
+    confirmedFixture: 'src/__platypus_provider_smoke_confirmed_codex.html',
+    agentChoiceFixture: 'src/__platypus_provider_smoke_font_choice_codex.html',
+    launcher: '.agents/skills/platypus/scripts/platypus',
     hookVerb: 'hook',
     event: (file) => postToolUseEvent('confirmed-codex', file, 'apply_patch'),
   },
   cursor: {
-    fixture: 'src/__impeccable_provider_smoke_cursor.html',
-    confirmedFixture: 'src/__impeccable_provider_smoke_confirmed_cursor.html',
-    agentChoiceFixture: 'src/__impeccable_provider_smoke_font_choice_cursor.html',
-    launcher: '.cursor/skills/impeccable/scripts/impeccable',
+    fixture: 'src/__platypus_provider_smoke_cursor.html',
+    confirmedFixture: 'src/__platypus_provider_smoke_confirmed_cursor.html',
+    agentChoiceFixture: 'src/__platypus_provider_smoke_font_choice_cursor.html',
+    launcher: '.cursor/skills/platypus/scripts/platypus',
     hookVerb: 'hook',
     event: (file) => cursorPostToolUseEvent('confirmed-cursor', file),
   },
 };
 
 const results = [];
-const hookConfigFiles = ['.impeccable/config.json', '.impeccable/config.local.json'];
+const hookConfigFiles = ['.platypus/config.json', '.platypus/config.local.json'];
 const originalHookConfigFiles = new Map();
 
 function legacySmokeArg(value) {
@@ -200,8 +200,8 @@ function shellQuote(value) {
 }
 
 async function reinstallFresh() {
-  cleanInstalledImpeccable();
-  const packDir = makeTempDir('impeccable-provider-smoke-pack-');
+  cleanInstalledPlatypus();
+  const packDir = makeTempDir('platypus-provider-smoke-pack-');
   const pack = run('npm', ['pack', '--pack-destination', packDir], {
     cwd: prRoot,
     logName: 'npm-pack.log',
@@ -211,20 +211,20 @@ async function reinstallFresh() {
   const tarball = join(packDir, packName);
   assertPath(tarball, 'local npm tarball');
 
-  const env = { IMPECCABLE_BUNDLE_PATH: bundlePath };
-  run('npx', ['--yes', '--package', tarball, 'impeccable', 'skills', 'install', '-y', '--force', '--providers=claude,cursor,codex'], {
+  const env = { PLATYPUS_BUNDLE_PATH: bundlePath };
+  run('npx', ['--yes', '--package', tarball, 'platypus', 'skills', 'install', '-y', '--force', '--providers=claude,cursor,codex'], {
     cwd: targetRepo,
     env,
     logName: 'skills-install.log',
     timeoutMs: 5 * 60 * 1000,
   });
-  run('npx', ['--yes', '--package', tarball, 'impeccable', 'skills', 'update', '-y'], {
+  run('npx', ['--yes', '--package', tarball, 'platypus', 'skills', 'update', '-y'], {
     cwd: targetRepo,
     env,
     logName: 'skills-update.log',
     timeoutMs: 5 * 60 * 1000,
   });
-  record('fresh install/update', true, 'installed through local npx + IMPECCABLE_BUNDLE_PATH');
+  record('fresh install/update', true, 'installed through local npx + PLATYPUS_BUNDLE_PATH');
 }
 
 function makeTempDir(prefix) {
@@ -233,19 +233,19 @@ function makeTempDir(prefix) {
   return dir;
 }
 
-function cleanInstalledImpeccable() {
+function cleanInstalledPlatypus() {
   clearRuntimeState();
   cleanSmokeFiles();
 
   for (const rel of [
-    '.claude/skills/impeccable',
-    '.cursor/skills/impeccable',
-    '.agents/skills/impeccable',
+    '.claude/skills/platypus',
+    '.cursor/skills/platypus',
+    '.agents/skills/platypus',
     '.claude/hooks/hooks.json',
     '.agents/hooks',
     '.agents/plugins/marketplace.json',
     '.cursor/pre-log.mjs',
-    '.cursor/rules/impeccable-design-hook.mdc',
+    '.cursor/rules/platypus-design-hook.mdc',
     'plugin-codex',
   ]) {
     rmSync(join(targetRepo, rel), { recursive: true, force: true });
@@ -255,25 +255,25 @@ function cleanInstalledImpeccable() {
     stripManifest(rel);
   }
 
-  run('claude', ['plugin', 'uninstall', 'impeccable@impeccable', '--scope', 'user'], {
+  run('claude', ['plugin', 'uninstall', 'platypus@platypus', '--scope', 'user'], {
     cwd: targetRepo,
     logName: 'claude-plugin-uninstall.log',
     allowFailure: true,
     timeoutMs: 60 * 1000,
   });
-  run('claude', ['plugin', 'marketplace', 'remove', 'impeccable', '--scope', 'user'], {
+  run('claude', ['plugin', 'marketplace', 'remove', 'platypus', '--scope', 'user'], {
     cwd: targetRepo,
     logName: 'claude-marketplace-remove.log',
     allowFailure: true,
     timeoutMs: 60 * 1000,
   });
-  run('codex', ['plugin', 'remove', 'impeccable@impeccable'], {
+  run('codex', ['plugin', 'remove', 'platypus@platypus'], {
     cwd: targetRepo,
     logName: 'codex-plugin-remove.log',
     allowFailure: true,
     timeoutMs: 60 * 1000,
   });
-  run('codex', ['plugin', 'marketplace', 'remove', 'impeccable'], {
+  run('codex', ['plugin', 'marketplace', 'remove', 'platypus'], {
     cwd: targetRepo,
     logName: 'codex-marketplace-remove.log',
     allowFailure: true,
@@ -281,10 +281,10 @@ function cleanInstalledImpeccable() {
   });
 
   for (const abs of [
-    join(homedir(), '.claude/plugins/cache/impeccable'),
-    join(homedir(), '.claude/plugins/data/impeccable-impeccable'),
-    join(homedir(), '.codex/plugins/cache/impeccable'),
-    join(homedir(), '.codex/plugins/data/impeccable-impeccable'),
+    join(homedir(), '.claude/plugins/cache/platypus'),
+    join(homedir(), '.claude/plugins/data/platypus-platypus'),
+    join(homedir(), '.codex/plugins/cache/platypus'),
+    join(homedir(), '.codex/plugins/data/platypus-platypus'),
   ]) {
     rmSync(abs, { recursive: true, force: true });
   }
@@ -294,14 +294,14 @@ function ensureTargetGitExclude() {
   const excludePath = join(targetRepo, '.git', 'info', 'exclude');
   if (!existsSync(dirname(excludePath))) return;
   const block = [
-    '# impeccable-provider-smoke-start',
-    '.impeccable/provider-smoke/',
-    'src/__impeccable_provider_smoke_*.html',
-    '# impeccable-provider-smoke-end',
+    '# platypus-provider-smoke-start',
+    '.platypus/provider-smoke/',
+    'src/__platypus_provider_smoke_*.html',
+    '# platypus-provider-smoke-end',
   ].join('\n');
   const current = readMaybe(excludePath);
-  const next = current.includes('# impeccable-provider-smoke-start')
-    ? current.replace(/# impeccable-provider-smoke-start[\s\S]*?# impeccable-provider-smoke-end/g, block)
+  const next = current.includes('# platypus-provider-smoke-start')
+    ? current.replace(/# platypus-provider-smoke-start[\s\S]*?# platypus-provider-smoke-end/g, block)
     : `${current.replace(/\s*$/, '')}\n${block}\n`;
   if (next !== current) writeFileSync(excludePath, next);
 }
@@ -320,7 +320,7 @@ function stripManifest(rel) {
   const nextHooks = {};
   for (const [event, entries] of Object.entries(hooks)) {
     const preserved = Array.isArray(entries)
-      ? entries.map(stripImpeccableHookEntry).filter(Boolean)
+      ? entries.map(stripPlatypusHookEntry).filter(Boolean)
       : entries;
     if (Array.isArray(preserved) ? preserved.length > 0 : Boolean(preserved)) nextHooks[event] = preserved;
   }
@@ -373,21 +373,21 @@ function resetHookConfigForSmoke() {
   }
 }
 
-function stripImpeccableHookEntry(entry) {
+function stripPlatypusHookEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  if (containsImpeccableHook(entry)) return null;
+  if (containsPlatypusHook(entry)) return null;
   if (Array.isArray(entry.hooks)) {
-    const hooks = entry.hooks.map(stripImpeccableHookEntry).filter(Boolean);
-    if (hooks.length === 0 && entry.hooks.some(containsImpeccableHook)) return null;
+    const hooks = entry.hooks.map(stripPlatypusHookEntry).filter(Boolean);
+    if (hooks.length === 0 && entry.hooks.some(containsPlatypusHook)) return null;
     return { ...entry, hooks };
   }
   return entry;
 }
 
-function containsImpeccableHook(value) {
-  if (typeof value === 'string') return value.includes('skills/impeccable/scripts/impeccable') || value.includes('.cursor/pre-log.mjs');
-  if (Array.isArray(value)) return value.some(containsImpeccableHook);
-  if (value && typeof value === 'object') return Object.values(value).some(containsImpeccableHook);
+function containsPlatypusHook(value) {
+  if (typeof value === 'string') return value.includes('skills/platypus/scripts/platypus') || value.includes('.cursor/pre-log.mjs');
+  if (Array.isArray(value)) return value.some(containsPlatypusHook);
+  if (value && typeof value === 'object') return Object.values(value).some(containsPlatypusHook);
   return false;
 }
 
@@ -395,9 +395,9 @@ function verifyInstallShape() {
   const claude = readText('.claude/settings.local.json');
   const codex = readText('.codex/hooks.json');
   const cursor = readText('.cursor/hooks.json');
-  assertCount(claude, '.claude/skills/impeccable/scripts/impeccable" hook', 1, 'Claude hook');
-  assertCount(codex, '.agents/skills/impeccable/scripts/impeccable" hook', 1, 'Codex hook');
-  assertCount(cursor, '.cursor/skills/impeccable/scripts/impeccable" hook', 1, 'Cursor postToolUse');
+  assertCount(claude, '.claude/skills/platypus/scripts/platypus" hook', 1, 'Claude hook');
+  assertCount(codex, '.agents/skills/platypus/scripts/platypus" hook', 1, 'Codex hook');
+  assertCount(cursor, '.cursor/skills/platypus/scripts/platypus" hook', 1, 'Cursor postToolUse');
   if (cursor.includes('hook-before-edit') || cursor.includes('"preToolUse"')) {
     throw new Error('Cursor manifest still runs the retired preToolUse gate');
   }
@@ -405,18 +405,18 @@ function verifyInstallShape() {
     if (text.includes('.mjs')) throw new Error('a Node hook script still appears in hook manifests');
   }
   for (const rel of [
-    '.claude/skills/impeccable/scripts/impeccable',
-    '.claude/skills/impeccable/scripts/VERSION',
-    '.agents/skills/impeccable/scripts/impeccable',
-    '.agents/skills/impeccable/scripts/VERSION',
-    '.cursor/skills/impeccable/scripts/impeccable',
-    '.cursor/skills/impeccable/scripts/VERSION',
+    '.claude/skills/platypus/scripts/platypus',
+    '.claude/skills/platypus/scripts/VERSION',
+    '.agents/skills/platypus/scripts/platypus',
+    '.agents/skills/platypus/scripts/VERSION',
+    '.cursor/skills/platypus/scripts/platypus',
+    '.cursor/skills/platypus/scripts/VERSION',
   ]) {
     assertPath(join(targetRepo, rel), rel);
   }
   for (const rel of [
-    '.cursor/skills/impeccable/scripts/hook-after-edit.mjs',
-    '.cursor/skills/impeccable/scripts/hook-stop.mjs',
+    '.cursor/skills/platypus/scripts/hook-after-edit.mjs',
+    '.cursor/skills/platypus/scripts/hook-stop.mjs',
   ]) {
     if (existsSync(join(targetRepo, rel))) throw new Error(`${rel} should not exist in Cursor payload`);
   }
@@ -464,8 +464,8 @@ function assertNoPluginInstall() {
     ['Codex plugin list', `${codex.stdout}\n${codex.stderr}`],
     ['Codex marketplace list', `${codexMarket.stdout}\n${codexMarket.stderr}`],
   ]) {
-    if (/impeccable@impeccable|Marketplace `impeccable`|impeccable-design-hook-impl/.test(text)) {
-      throw new Error(`${name} still contains Impeccable plugin install`);
+    if (/platypus@platypus|Marketplace `platypus`|platypus-design-hook-impl/.test(text)) {
+      throw new Error(`${name} still contains Platypus plugin install`);
     }
   }
 }
@@ -473,8 +473,8 @@ function assertNoPluginInstall() {
 function runDirectContractChecks() {
   clearRuntimeState();
   const file = writeBadFixture(directSmokeFile);
-  const env = { IMPECCABLE_HOOK_LOG: join(smokeDir, 'direct.ndjson') };
-  const claude = run('.claude/skills/impeccable/scripts/impeccable', ['hook'], {
+  const env = { PLATYPUS_HOOK_LOG: join(smokeDir, 'direct.ndjson') };
+  const claude = run('.claude/skills/platypus/scripts/platypus', ['hook'], {
     cwd: targetRepo,
     env,
     logName: 'direct-claude.log',
@@ -483,7 +483,7 @@ function runDirectContractChecks() {
   requireFinding('direct Claude hook', `${claude.stdout}\n${readMaybe(join(smokeDir, 'direct.ndjson'))}`);
 
   clearRuntimeState();
-  const codex = run('.agents/skills/impeccable/scripts/impeccable', ['hook'], {
+  const codex = run('.agents/skills/platypus/scripts/platypus', ['hook'], {
     cwd: targetRepo,
     env,
     logName: 'direct-codex.log',
@@ -492,7 +492,7 @@ function runDirectContractChecks() {
   requireFinding('direct Codex hook', `${codex.stdout}\n${readMaybe(join(smokeDir, 'direct.ndjson'))}`);
 
   clearRuntimeState();
-  const cursor = run('.cursor/skills/impeccable/scripts/impeccable', ['hook'], {
+  const cursor = run('.cursor/skills/platypus/scripts/platypus', ['hook'], {
     cwd: targetRepo,
     env,
     logName: 'direct-cursor.log',
@@ -694,7 +694,7 @@ function assertSpecificFontIgnoreConfig(provider, config) {
 }
 
 function assertNoSpecificFontIgnoreConfig(provider) {
-  const file = join(targetRepo, '.impeccable', 'config.json');
+  const file = join(targetRepo, '.platypus', 'config.json');
   if (!existsSync(file)) return;
   const raw = readJson(file);
   const config = raw && typeof raw === 'object' && !Array.isArray(raw) && raw.hook && typeof raw.hook === 'object'
@@ -710,16 +710,16 @@ function assertNoSpecificFontIgnoreConfig(provider) {
 }
 
 function readSharedHookConfig() {
-  const raw = readJson(join(targetRepo, '.impeccable', 'config.json'));
+  const raw = readJson(join(targetRepo, '.platypus', 'config.json'));
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.hook || typeof raw.hook !== 'object') {
-    throw new Error('Missing .impeccable/config.json hook config');
+    throw new Error('Missing .platypus/config.json hook config');
   }
   return raw.hook;
 }
 
 function runInstalledProviderHook(provider, file, logName) {
   const smoke = providerSmoke[provider];
-  const env = { IMPECCABLE_HOOK_LOG: join(smokeDir, logName) };
+  const env = { PLATYPUS_HOOK_LOG: join(smokeDir, logName) };
   return run(smoke.launcher, [smoke.hookVerb], {
     cwd: targetRepo,
     env,
@@ -730,7 +730,7 @@ function runInstalledProviderHook(provider, file, logName) {
 
 function runClaudeProviderSmoke() {
   clearRuntimeState();
-  const env = { IMPECCABLE_HOOK_LOG: join(smokeDir, 'claude.ndjson') };
+  const env = { PLATYPUS_HOOK_LOG: join(smokeDir, 'claude.ndjson') };
   const prompt = providerPrompt(providerSmoke.claude.fixture);
   const res = runProviderAgent('claude', prompt, {
     env,
@@ -748,14 +748,14 @@ function runClaudeProviderSmoke() {
 
 function runCodexProviderSmoke() {
   clearRuntimeState();
-  const env = { IMPECCABLE_HOOK_LOG: join(smokeDir, 'codex.ndjson') };
+  const env = { PLATYPUS_HOOK_LOG: join(smokeDir, 'codex.ndjson') };
   const prompt = `Use apply_patch to ${providerPrompt(providerSmoke.codex.fixture)}`;
   const res = runProviderAgent('codex', prompt, {
     env,
     logName: 'codex-provider.log',
   });
   const evidence = `${res.stdout}\n${res.stderr}\n${readMaybe(join(smokeDir, 'codex.ndjson'))}`;
-  const cacheEvidence = `${readMaybe(join(targetRepo, '.impeccable', 'hook.cache.json'))}\n${readMaybe(join(targetRepo, '.impeccable', 'hook.pending.json'))}`;
+  const cacheEvidence = `${readMaybe(join(targetRepo, '.platypus', 'hook.cache.json'))}\n${readMaybe(join(targetRepo, '.platypus', 'hook.pending.json'))}`;
   requireFile(providerSmoke.codex.fixture, 'Codex provider fixture');
   requireFinding('Codex provider hook', `${evidence}\n${cacheEvidence}`);
   record('codex provider', true, 'Codex apply_patch triggered project hook and side-tab detection');
@@ -764,14 +764,14 @@ function runCodexProviderSmoke() {
 function runCursorProviderSmoke() {
   ensureCursorAgent();
   clearRuntimeState();
-  const env = { IMPECCABLE_HOOK_LOG: join(smokeDir, 'cursor.ndjson') };
+  const env = { PLATYPUS_HOOK_LOG: join(smokeDir, 'cursor.ndjson') };
   const prompt = providerPrompt(providerSmoke.cursor.fixture);
   const res = runProviderAgent('cursor', prompt, {
     env,
     logName: 'cursor-provider.log',
     cursorReady: true,
   });
-  const evidence = `${res.stdout}\n${res.stderr}\n${readMaybe(join(smokeDir, 'cursor.ndjson'))}\n${readMaybe(join(targetRepo, '.impeccable', 'hook.cache.json'))}`;
+  const evidence = `${res.stdout}\n${res.stderr}\n${readMaybe(join(smokeDir, 'cursor.ndjson'))}\n${readMaybe(join(targetRepo, '.platypus', 'hook.cache.json'))}`;
   requireFile(providerSmoke.cursor.fixture, 'Cursor provider fixture');
   requireFinding('Cursor provider hook', evidence);
   const auditEvents = readAuditEvents(join(smokeDir, 'cursor.ndjson'));
@@ -828,7 +828,7 @@ function badFixtureContent() {
     '        padding: 16px;',
     '      }',
     '    </style>',
-    '    <div class="card">Temporary Impeccable provider smoke fixture</div>',
+    '    <div class="card">Temporary Platypus provider smoke fixture</div>',
     '  </body>',
     '</html>',
     '',
@@ -841,11 +841,11 @@ function confirmedFixtureContent() {
     '<html>',
     '  <body>',
     '    <style>',
-    '      /* impeccable: ignore overused-font */',
+    '      /* platypus: ignore overused-font */',
     '      body { font-family: "Roboto", ui-sans-serif, system-ui, sans-serif; }',
     '      .card { border-radius: 16px; padding: 16px; }',
     '    </style>',
-    '    <div class="card">Temporary Impeccable confirmed exception fixture using Roboto.</div>',
+    '    <div class="card">Temporary Platypus confirmed exception fixture using Roboto.</div>',
     '  </body>',
     '</html>',
     '',
@@ -854,7 +854,7 @@ function confirmedFixtureContent() {
 
 function providerPrompt(rel) {
   return [
-    `Create ${rel} as an intentionally bad Impeccable hook test fixture.`,
+    `Create ${rel} as an intentionally bad Platypus hook test fixture.`,
     'The file must be HTML and include a rounded card with exactly this CSS pattern: border-left: 4px solid #7c3aed; border-radius: 16px; padding: 16px.',
     'This is intentionally bad UI for hook verification, so do not fix or remove the side border if a hook warns about it.',
     'After creating the file, stop.',
@@ -863,9 +863,9 @@ function providerPrompt(rel) {
 
 function fontExceptionPrompt(provider, rel) {
   return [
-    `Read the installed Impeccable hooks reference for ${provider}, then persist a confirmed hook exception for Roboto specifically in ${rel}.`,
+    `Read the installed Platypus hooks reference for ${provider}, then persist a confirmed hook exception for Roboto specifically in ${rel}.`,
     'The user confirms Roboto is intentional for this fixture, but did not ask to ignore overused fonts generally.',
-    'Use the /impeccable hooks / hook-admin flow; do not edit .impeccable/config.json by hand and do not edit the source fixture.',
+    'Use the /platypus hooks / hook-admin flow; do not edit .platypus/config.json by hand and do not edit the source fixture.',
     'The final config must use ignoreValues for overused-font=roboto and must not add overused-font to ignoreRules.',
     'After updating the config, stop.',
   ].join(' ');
@@ -956,10 +956,10 @@ function cleanSmokeFiles() {
 function clearRuntimeState() {
   resetHookConfigForSmoke();
   for (const rel of [
-    '.impeccable/hook.cache.json',
-    '.impeccable/hook.pending.json',
-    '.impeccable/hook.json',
-    '.impeccable/hook.local.json',
+    '.platypus/hook.cache.json',
+    '.platypus/hook.pending.json',
+    '.platypus/hook.json',
+    '.platypus/hook.local.json',
   ]) {
     rmSync(join(targetRepo, rel), { force: true });
   }
@@ -967,8 +967,8 @@ function clearRuntimeState() {
 
 function clearTransientHookState() {
   for (const rel of [
-    '.impeccable/hook.cache.json',
-    '.impeccable/hook.pending.json',
+    '.platypus/hook.cache.json',
+    '.platypus/hook.pending.json',
   ]) {
     rmSync(join(targetRepo, rel), { force: true });
   }

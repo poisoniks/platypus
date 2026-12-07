@@ -1,11 +1,11 @@
-//! `impeccable detect` CLI orchestration, text formatter, and stdin dispatch.
+//! `platypus detect` CLI orchestration, text formatter, and stdin dispatch.
 
 use std::collections::BTreeSet;
 use std::io::Write;
 
-use impeccable_common::Io;
-use impeccable_core::findings::Finding;
-use impeccable_core::registry::{filter_by_scopes, rule_scopes};
+use platypus_common::Io;
+use platypus_core::findings::Finding;
+use platypus_core::registry::{filter_by_scopes, rule_scopes};
 use serde_json::Value;
 
 use crate::config::{
@@ -33,7 +33,7 @@ use crate::unused_ignores::{
 };
 use crate::util::exists;
 
-pub const USAGE: &str = "Usage: impeccable detect [options] [file-or-dir...]
+pub const USAGE: &str = "Usage: platypus detect [options] [file-or-dir...]
 
 Scan files for anti-patterns and quality issues.
 
@@ -54,12 +54,12 @@ Options:
                       Comma-separated.
   --no-config         Do not apply project config, detector ignores, inline
                       ignore comments, or DESIGN.md
-  --no-inline-ignores Do not honor in-file impeccable-disable* ignore comments
+  --no-inline-ignores Do not honor in-file platypus-disable* ignore comments
   --report-unused-ignores
                       Report inline ignore comments that waived no
                       finding. Not with --no-inline-ignores or
                       --no-config
-  --no-design-system  Do not load local DESIGN.md / .impeccable/design.json context
+  --no-design-system  Do not load local DESIGN.md / .platypus/design.json context
   --no-advisory       Suppress advisory findings entirely
   --fix               Apply or preview deterministic fixes (not yet registered)
   --help              Show this help message
@@ -85,14 +85,14 @@ Exit status:
   --changed outside a git work tree exits 1 with an error and scans nothing.
 
 Project config:
-  Respects .impeccable/config.json and .impeccable/config.local.json detector
+  Respects .platypus/config.json and .platypus/config.local.json detector
   settings: detector.ignoreRules, detector.ignoreFiles, detector.ignoreValues,
   and detector.designSystem.enabled.
 
 Inline ignores:
   In-file comments waive a finding where it lives and travel with the file:
-    // impeccable-disable-next-line <rule-id>: reason
-  impeccable-disable applies to the whole file; -line / -next-line are scoped.
+    // platypus-disable-next-line <rule-id>: reason
+  platypus-disable applies to the whole file; -line / -next-line are scoped.
   List one or more rule ids (comma-separated), or omit them / use * for all.
   --report-unused-ignores lists each rule in those comments that waived
   nothing, as a warning (unused-ignore) on the same findings stream. A *
@@ -100,14 +100,14 @@ Inline ignores:
   count as a use.
 
 Examples:
-  impeccable detect src/
-  impeccable detect --json .
-  impeccable detect --json --changed
-  impeccable detect --github src/
-  impeccable detect --sarif src/
-  impeccable detect --list-rules
-  impeccable detect --report-unused-ignores src/
-  impeccable detect --no-config src/
+  platypus detect src/
+  platypus detect --json .
+  platypus detect --json --changed
+  platypus detect --github src/
+  platypus detect --sarif src/
+  platypus detect --list-rules
+  platypus detect --report-unused-ignores src/
+  platypus detect --no-config src/
 ";
 
 /// The summary line. `--report-unused-ignores` findings are counted on
@@ -196,7 +196,7 @@ fn format_findings_body(findings: &[&Finding]) -> Vec<String> {
             let line = if item.line != 0.0 && !item.line.is_nan() {
                 format!(
                     "line {}: ",
-                    impeccable_core::js::number_to_string(item.line)
+                    platypus_core::js::number_to_string(item.line)
                 )
             } else {
                 String::new()
@@ -444,7 +444,7 @@ fn is_ui_file(file: &str) -> bool {
 pub fn run_detect_reporting(
     args: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
     report: &mut Option<FullScan>,
 ) -> i32 {
     match detect_cli(args, io, rule_pack, Some(report)) {
@@ -457,7 +457,7 @@ pub fn run_detect_reporting(
 pub fn run_detect_with_pack(
     args: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
 ) -> i32 {
     match detect_cli(args, io, rule_pack, None) {
         Ok(code) => code,
@@ -468,7 +468,7 @@ pub fn run_detect_with_pack(
 fn detect_cli(
     args_in: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
     report: Option<&mut Option<FullScan>>,
 ) -> Result<i32, Exit> {
     let mut args: Vec<String> = args_in
@@ -520,7 +520,7 @@ fn detect_cli(
         let parsed: Vec<String> = match value {
             Some(v) if !v.starts_with("--") => v
                 .split(',')
-                .map(|s| impeccable_core::js::trim(s).to_string())
+                .map(|s| platypus_core::js::trim(s).to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
             _ => vec![],
@@ -705,7 +705,7 @@ fn detect_cli(
             Some(t) => Some(jsp::resolve(&cwd, &[t.as_str()])),
         };
         if let Some(root) = root.filter(|r| whole && std::path::Path::new(r).is_dir()) {
-            let mut ruleset: Vec<String> = impeccable_core::registry::all_antipatterns()
+            let mut ruleset: Vec<String> = platypus_core::registry::all_antipatterns()
                 .map(|ap| ap.id.to_string())
                 .filter(|id| !ctx.config.ignore_rules.iter().any(|r| normalize_ignore_rule(r) == *id))
                 .collect();
@@ -988,7 +988,7 @@ fn confirm(io: &mut Io, question: &str) -> bool {
     let _ = io.stderr.flush();
     let mut answer = String::new();
     let _ = std::io::stdin().read_line(&mut answer);
-    let a = impeccable_core::js::trim(&answer);
+    let a = platypus_core::js::trim(&answer);
     a.is_empty() || a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes")
 }
 
@@ -1023,7 +1023,7 @@ mod design_note_tests {
 
     #[test]
     fn the_purple_note_follows_only_a_scan_that_ran() {
-        let dir = std::env::temp_dir().join(format!("impeccable-design-note-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-arch-note-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("DESIGN.md"), "---\ncolors:\n  primary: \"#5c2d91\"\n---\n# Design\n").unwrap();

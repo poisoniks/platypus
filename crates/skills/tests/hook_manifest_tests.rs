@@ -2,9 +2,9 @@
 //! hook command path resolution (#399)", "hook manifest merge helpers"), in
 //! the launcher generation.
 
-use impeccable_common::jsp;
-use impeccable_skills::hook_manifest::*;
-use impeccable_skills::providers::Sys;
+use platypus_common::jsp;
+use platypus_skills::hook_manifest::*;
+use platypus_skills::providers::Sys;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -12,8 +12,8 @@ fn claude_bundle_manifest() -> Value {
     json!({
         "description": "fresh claude hook",
         "hooks": {
-            "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "node \".claude/skills/impeccable/scripts/hook.mjs\"" }] }],
-            "Stop": [{ "hooks": [{ "type": "command", "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook", "timeout": 30 }] }]
+            "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }],
+            "Stop": [{ "hooks": [{ "type": "command", "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook", "timeout": 30 }] }]
         }
     })
 }
@@ -21,7 +21,7 @@ fn claude_bundle_manifest() -> Value {
 /// The launcher path a hook command points at, joined with the host's path
 /// semantics the way `rewrite_hook_commands_for_platform` joins it.
 fn skill_launcher(root: &str, provider: &str) -> String {
-    jsp::join(&[root, provider, "skills", "impeccable", "scripts", "impeccable"])
+    jsp::join(&[root, provider, "skills", "platypus", "scripts", "platypus"])
 }
 
 fn commands(v: &Value) -> Vec<String> {
@@ -53,16 +53,16 @@ fn project_scope_keeps_claude_project_dir_token_and_guard() {
     for c in &cmds {
         assert_eq!(
             c,
-            "command=[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"
+            "command=[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"
         );
         assert!(!c.contains("/proj"));
         assert!(!c.contains("|| true"));
         assert!(!c.contains("node "));
     }
     // What we write is what every reader recognizes as ours.
-    assert!(value_has_impeccable_hook_marker(&out));
+    assert!(value_has_platypus_hook_marker(&out));
     // Old-generation input is recognized too (that is how it got rewritten).
-    assert!(value_has_impeccable_hook_marker(&claude_bundle_manifest()));
+    assert!(value_has_platypus_hook_marker(&claude_bundle_manifest()));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn windows_claude_command_uses_forward_slashes() {
     for c in commands(&out) {
         assert_eq!(
             c,
-            r#"command=[ ! -f "C:/Users/a b/.claude/skills/impeccable/scripts/impeccable" ] || "C:/Users/a b/.claude/skills/impeccable/scripts/impeccable" hook"#
+            r#"command=[ ! -f "C:/Users/a b/.claude/skills/platypus/scripts/platypus" ] || "C:/Users/a b/.claude/skills/platypus/scripts/platypus" hook"#
         );
         assert!(!c.contains('\\'), "{c}");
     }
@@ -125,17 +125,17 @@ fn windows_claude_command_uses_forward_slashes() {
 #[test]
 fn codex_gets_command_windows_sibling_pointing_at_cmd_shim() {
     let bundle = json!({
-        "hooks": { "PostToolUse": [{ "matcher": "apply_patch", "hooks": [{ "type": "command", "command": "node \".codex/skills/impeccable/scripts/hook.mjs\"", "timeout": 5 }] }] }
+        "hooks": { "PostToolUse": [{ "matcher": "apply_patch", "hooks": [{ "type": "command", "command": "\".codex/skills/platypus/scripts/platypus\" hook", "timeout": 5 }] }] }
     });
     let out = rewrite_hook_commands_for_platform(&bundle, ".agents", "/proj", false, false);
     let entry = &out["hooks"]["PostToolUse"][0]["hooks"][0];
     assert_eq!(
         entry["command"],
-        "[ ! -f \".agents/skills/impeccable/scripts/impeccable\" ] || \".agents/skills/impeccable/scripts/impeccable\" hook"
+        "[ ! -f \".agents/skills/platypus/scripts/platypus\" ] || \".agents/skills/platypus/scripts/platypus\" hook"
     );
     assert_eq!(
         entry["commandWindows"],
-        r#"cmd /c if exist ".agents\skills\impeccable\scripts\impeccable.cmd" ".agents\skills\impeccable\scripts\impeccable.cmd" hook"#
+        r#"cmd /c if exist ".agents\skills\platypus\scripts\platypus.cmd" ".agents\skills\platypus\scripts\platypus.cmd" hook"#
     );
     // JS key order: existing keys, then the appended commandWindows.
     let keys: Vec<&String> = entry.as_object().unwrap().keys().collect();
@@ -143,24 +143,24 @@ fn codex_gets_command_windows_sibling_pointing_at_cmd_shim() {
     // Windows host: Codex keeps the POSIX command; the sibling handles cmd.exe.
     let win = rewrite_hook_commands_for_platform(&bundle, ".agents", "/proj", false, true);
     assert_eq!(win["hooks"]["PostToolUse"][0]["hooks"][0]["command"], entry["command"]);
-    assert!(value_has_impeccable_hook_marker(&out));
+    assert!(value_has_platypus_hook_marker(&out));
 }
 
 #[test]
 fn cursor_runs_the_post_edit_hook() {
-    let bundle = json!({ "version": 1, "hooks": { "postToolUse": [{ "command": "[ ! -f \".cursor/skills/impeccable/scripts/impeccable\" ] || \".cursor/skills/impeccable/scripts/impeccable\" hook", "matcher": "^Write$", "timeout": 5 }] } });
+    let bundle = json!({ "version": 1, "hooks": { "postToolUse": [{ "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook", "matcher": "^Write$", "timeout": 5 }] } });
     let out = rewrite_hook_commands_for_platform(&bundle, ".cursor", "/proj", false, false);
     assert_eq!(out, bundle);
     assert!(out["hooks"]["postToolUse"][0].get("commandWindows").is_none());
 }
 
-const CURSOR_POST_EDIT: &str = "[ ! -f \".cursor/skills/impeccable/scripts/impeccable\" ] || \".cursor/skills/impeccable/scripts/impeccable\" hook";
+const CURSOR_POST_EDIT: &str = "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook";
 
 #[test]
 fn repair_moves_the_retired_cursor_gate_in_both_spellings() {
     for gate in [
-        "[ ! -f \".cursor/skills/impeccable/scripts/impeccable\" ] || \".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit",
-        "node \".cursor/skills/impeccable/scripts/hook-before-edit.mjs\"",
+        "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook-before-edit",
+        "\".cursor/skills/platypus/scripts/platypus\" hook-before-edit",
     ] {
         let home = tmp_dir("cursor-gate-home").to_string_lossy().to_string();
         let proj = tmp_dir("cursor-gate-proj").to_string_lossy().to_string();
@@ -191,7 +191,7 @@ fn install_from_an_older_bundle_never_runs_the_post_edit_verb_before_the_edit() 
     let bundle = jsp::join(&[&root, "bundle"]);
     let project = jsp::join(&[&root, "project"]);
     write(&jsp::join(&[&bundle, ".cursor", "hooks.json"]), &json!({ "version": 1, "hooks": { "preToolUse": [{
-        "command": "[ ! -f \".cursor/skills/impeccable/scripts/impeccable\" ] || \".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit",
+        "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook-before-edit",
         "timeout": 5,
     }] } }).to_string());
     let sys = sys_with_home("/nonexistent-home");
@@ -205,7 +205,7 @@ fn install_from_an_older_bundle_never_runs_the_post_edit_verb_before_the_edit() 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-const GITHUB_PORTABLE: &str = "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" hook";
+const GITHUB_PORTABLE: &str = "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" hook";
 
 fn github_bundle_manifest() -> Value {
     json!({ "version": 1, "hooks": { "postToolUse": [{ "type": "command", "matcher": "edit|create|apply_patch", "bash": GITHUB_PORTABLE, "timeoutSec": 5 }] } })
@@ -214,22 +214,22 @@ fn github_bundle_manifest() -> Value {
 #[test]
 fn github_project_manifest_stays_portable_and_global_install_uses_home() {
     // Project installs keep the committed `$(git rev-parse ...)` form.
-    let bundle = json!({ "version": 1, "hooks": { "postToolUse": [{ "type": "command", "bash": "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" hook" }] } });
+    let bundle = json!({ "version": 1, "hooks": { "postToolUse": [{ "type": "command", "bash": "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" hook" }] } });
     assert_eq!(rewrite_hook_commands_for_platform(&bundle, ".github", "/proj", false, false), bundle);
     // A global install still writes the manifest into the project, so its
     // launcher must resolve from the user profile instead of the repository.
     let global = rewrite_hook_commands_for_platform(&bundle, ".github", "/home/u", true, false);
     assert_eq!(
         global["hooks"]["postToolUse"][0]["bash"],
-        "[ ! -f \"$HOME/.github/skills/impeccable/scripts/impeccable\" ] || \"$HOME/.github/skills/impeccable/scripts/impeccable\" hook"
+        "[ ! -f \"$HOME/.github/skills/platypus/scripts/platypus\" ] || \"$HOME/.github/skills/platypus/scripts/platypus\" hook"
     );
     let windows = rewrite_hook_commands_for_platform(&bundle, ".github", r"C:\Users\u", true, true);
     assert_eq!(
         windows["hooks"]["postToolUse"][0]["bash"],
-        "[ ! -f 'C:/Users/u/.github/skills/impeccable/scripts/impeccable' ] || 'C:/Users/u/.github/skills/impeccable/scripts/impeccable' hook"
+        "[ ! -f 'C:/Users/u/.github/skills/platypus/scripts/platypus' ] || 'C:/Users/u/.github/skills/platypus/scripts/platypus' hook"
     );
     assert!(!windows["hooks"]["postToolUse"][0]["bash"].as_str().unwrap().contains("$HOME"));
-    assert!(value_has_impeccable_hook_marker(&bundle));
+    assert!(value_has_platypus_hook_marker(&bundle));
 }
 
 #[test]
@@ -237,11 +237,11 @@ fn grok_manifest_is_rewritten() {
     // .grok is rewritten like the other command-hook providers (upstream
     // 49571365, #642): a global install must not leave the bundled
     // project-relative path behind.
-    let grok = json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "node \".grok/skills/impeccable/scripts/hook.mjs\"" }] }] } });
+    let grok = json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "\".grok/skills/platypus/scripts/platypus\" hook" }] }] } });
     let rel = rewrite_hook_commands_for_platform(&grok, ".grok", "/proj", false, false);
     assert_eq!(
         rel["hooks"]["PostToolUse"][0]["hooks"][0]["command"],
-        "[ ! -f \".grok/skills/impeccable/scripts/impeccable\" ] || \".grok/skills/impeccable/scripts/impeccable\" hook"
+        "[ ! -f \".grok/skills/platypus/scripts/platypus\" ] || \".grok/skills/platypus/scripts/platypus\" hook"
     );
     let abs = rewrite_hook_commands_for_platform(&grok, ".grok", "/home/u", true, false);
     let p = skill_launcher("/home/u", ".grok");
@@ -257,10 +257,10 @@ fn grok_manifest_is_rewritten() {
     let win_rel = rewrite_hook_commands_for_platform(&grok, ".grok", "/proj", false, true);
     assert_eq!(
         win_rel["hooks"]["PostToolUse"][0]["hooks"][0]["command"],
-        r#"cmd /c if exist ".grok\skills\impeccable\scripts\impeccable.cmd" ".grok\skills\impeccable\scripts\impeccable.cmd" hook"#
+        r#"cmd /c if exist ".grok\skills\platypus\scripts\platypus.cmd" ".grok\skills\platypus\scripts\platypus.cmd" hook"#
     );
     assert!(win_rel["hooks"]["PostToolUse"][0]["hooks"][0].get("commandWindows").is_none());
-    assert!(value_has_impeccable_hook_marker(&win_rel));
+    assert!(value_has_platypus_hook_marker(&win_rel));
     let win_abs = rewrite_hook_commands_for_platform(&grok, ".grok", "/home/u", true, true);
     let w = format!("{}.cmd", p.replace('/', "\\"));
     assert_eq!(
@@ -275,12 +275,12 @@ fn antigravity_named_hook_manifest_merges_and_preserves_other_hooks() {
         "other-hook": {
             "PostToolUse": [{ "matcher": "run_command", "hooks": [{ "type": "command", "command": "./lint.sh" }] }]
         },
-        "impeccable": {
-            "PostToolUse": [{ "matcher": "edit_file", "hooks": [{ "type": "command", "command": "\"../.agent/skills/impeccable/scripts/impeccable\" hook" }] }]
+        "platypus": {
+            "PostToolUse": [{ "matcher": "edit_file", "hooks": [{ "type": "command", "command": "\"../.agent/skills/platypus/scripts/platypus\" hook" }] }]
         }
     });
     let fresh = json!({
-        "impeccable": {
+        "platypus": {
             "PostToolUse": [{ "matcher": "write_file|edit_file", "hooks": [{ "type": "command", "command": "new" }] }],
             "Stop": [{ "type": "command", "command": "new" }]
         }
@@ -288,8 +288,8 @@ fn antigravity_named_hook_manifest_merges_and_preserves_other_hooks() {
     let merged = merge_hook_manifests(&existing, &fresh);
     assert!(merged.get("hooks").is_none());
     assert!(merged.get("other-hook").is_some());
-    assert_eq!(merged["impeccable"]["PostToolUse"][0]["hooks"][0]["command"], "new");
-    assert_eq!(merged["impeccable"]["Stop"][0]["command"], "new");
+    assert_eq!(merged["platypus"]["PostToolUse"][0]["hooks"][0]["command"], "new");
+    assert_eq!(merged["platypus"]["Stop"][0]["command"], "new");
 }
 
 /// Pipes the probe event to a hook shell and returns its exit code. A shell
@@ -379,14 +379,14 @@ fn windows_form_runs_the_shim_in_each_harness_shell() {
 
     // A space in the install root, which the absolute form has to survive.
     let root = std::env::temp_dir().join(format!("imp hook {}", std::process::id()));
-    let scripts = root.join(".grok").join("skills").join("impeccable").join("scripts");
+    let scripts = root.join(".grok").join("skills").join("platypus").join("scripts");
     let seen = scripts.join("seen-hook.txt");
     std::fs::create_dir_all(&root).unwrap();
-    let bundle = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "\".grok/skills/impeccable/scripts/impeccable\" hook" }] }] } });
+    let bundle = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "\".grok/skills/platypus/scripts/platypus\" hook" }] }] } });
     for present in [false, true] {
         if present {
             std::fs::create_dir_all(&scripts).unwrap();
-            std::fs::write(scripts.join("impeccable.cmd"), "@echo off\r\nfindstr \"^\" > \"%~dp0seen-%1.txt\"\r\nexit /b 3\r\n").unwrap();
+            std::fs::write(scripts.join("platypus.cmd"), "@echo off\r\nfindstr \"^\" > \"%~dp0seen-%1.txt\"\r\nexit /b 3\r\n").unwrap();
         }
         for absolute in [false, true] {
             let out = rewrite_hook_commands_for_platform(&bundle, ".grok", root.to_str().unwrap(), absolute, true);
@@ -463,13 +463,14 @@ fn plugin_windows_form_runs_under_vscode_hook_runners() {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        let scripts = root.join("skills").join("impeccable").join("scripts");
+        let skill = if template.contains("skills\\impeccable\\") { "impeccable" } else { "platypus" };
+        let scripts = root.join("skills").join(skill).join("scripts");
         let seen = scripts.join("seen-hook.txt");
         std::fs::create_dir_all(&root).unwrap();
         for present in [false, true] {
             if present {
                 std::fs::create_dir_all(&scripts).unwrap();
-                std::fs::write(scripts.join("impeccable.cmd"), "@echo off\r\nfindstr \"^\" > \"%~dp0seen-%1.txt\"\r\nexit /b 0\r\n").unwrap();
+                std::fs::write(scripts.join(format!("{skill}.cmd")), "@echo off\r\nfindstr \"^\" > \"%~dp0seen-%1.txt\"\r\nexit /b 0\r\n").unwrap();
             }
             for (runner, spawn) in &runners {
                 let _ = std::fs::remove_file(&seen);
@@ -507,20 +508,20 @@ fn merge_refreshes_ours_and_preserves_third_party_hooks() {
         "hooks": {
             "PostToolUse": [
                 { "matcher": "Bash", "hooks": [{ "type": "command", "command": "echo hi" }] },
-                { "matcher": "Edit", "hooks": [{ "type": "command", "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\" ] || node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"" }] }
+                { "matcher": "Edit", "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }
             ],
-            "Stop": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/impeccable/scripts/impeccable\" hook" }] }]
+            "Stop": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }]
         }
     });
     let fresh = rewrite_hook_commands_for_platform(&claude_bundle_manifest(), ".claude", "/proj", false, false);
     let merged = merge_hook_manifests(&existing, &fresh);
     let keys: Vec<&String> = merged.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["permissions", "description", "hooks"]);
-    assert_eq!(merged["description"], "fresh claude hook");
+    assert_eq!(merged["description"], "old");
     let post = merged["hooks"]["PostToolUse"].as_array().unwrap();
     assert_eq!(post.len(), 2);
     assert_eq!(post[0]["matcher"], "Bash");
-    assert!(post[1]["hooks"][0]["command"].as_str().unwrap().contains("scripts/impeccable\" hook"));
+    assert!(post[1]["hooks"][0]["command"].as_str().unwrap().contains("scripts/platypus\" hook"));
     let stop = merged["hooks"]["Stop"].as_array().unwrap();
     assert_eq!(stop.len(), 1);
     assert!(stop[0]["hooks"][0]["command"].as_str().unwrap().starts_with("[ ! -f "));
@@ -534,16 +535,16 @@ fn prune_removes_only_ours_and_drops_empty_scaffolding() {
     let p = path.to_string_lossy().to_string();
     std::fs::write(&path, serde_json::to_string_pretty(&json!({
         "other": 1,
-        "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/impeccable/scripts/impeccable\" hook" }] }] }
+        "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }] }
     })).unwrap()).unwrap();
-    assert!(file_has_impeccable_hook_marker(&p));
-    assert!(prune_impeccable_hook_from_manifest(&p).unwrap());
+    assert!(file_has_platypus_hook_marker(&p));
+    assert!(prune_platypus_hook_from_manifest(&p).unwrap());
     let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(after, json!({ "other": 1 }));
-    assert!(!prune_impeccable_hook_from_manifest(&p).unwrap());
+    assert!(!prune_platypus_hook_from_manifest(&p).unwrap());
     // A permissions entry naming the hook path is not a hook.
-    std::fs::write(&path, r#"{"permissions":{"allow":["Bash(.claude/skills/impeccable/scripts/impeccable hook)"]}}"#).unwrap();
-    assert!(!file_has_impeccable_hook_marker(&p));
+    std::fs::write(&path, r#"{"permissions":{"allow":["Bash(.claude/skills/platypus/scripts/platypus hook)"]}}"#).unwrap();
+    assert!(!file_has_platypus_hook_marker(&p));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -573,81 +574,59 @@ fn sys_with_home(home: &str) -> Sys {
 }
 
 #[test]
-fn manifest_has_stale_hook_distinguishes_generations() {
+fn manifest_has_stale_hook_ignores_legacy_mjs_and_impeccable() {
     let dir = tmp_dir("stale-detect");
-    let stale = dir.join("stale.json");
-    std::fs::write(&stale, serde_json::to_string_pretty(&json!({
-        "hooks": { "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"" }] }] }
+    let stale_mjs = dir.join("stale.json");
+    std::fs::write(&stale_mjs, serde_json::to_string_pretty(&json!({
+        "hooks": { "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs\"" }] }] }
     })).unwrap()).unwrap();
-    assert!(manifest_has_stale_hook(&stale.to_string_lossy()));
+    assert!(!manifest_has_stale_hook(&stale_mjs.to_string_lossy()));
+
+    let impeccable = dir.join("impeccable.json");
+    std::fs::write(&impeccable, serde_json::to_string_pretty(&json!({
+        "hooks": { "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook" }] }] }
+    })).unwrap()).unwrap();
+    assert!(!manifest_has_stale_hook(&impeccable.to_string_lossy()));
 
     let launcher = dir.join("launcher.json");
     std::fs::write(&launcher, serde_json::to_string_pretty(&json!({
-        "hooks": { "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "\".claude/skills/impeccable/scripts/impeccable\" hook" }] }] }
+        "hooks": { "PostToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }] }
     })).unwrap()).unwrap();
     assert!(!manifest_has_stale_hook(&launcher.to_string_lossy()));
-
-    // A manifest that already names the launcher alongside a legacy sibling is
-    // repaired, not stale.
-    let mixed = dir.join("mixed.json");
-    std::fs::write(&mixed, serde_json::to_string_pretty(&json!({
-        "hooks": {
-            "PostToolUse": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/impeccable/scripts/impeccable\" hook" }] }],
-            "Stop": [{ "hooks": [{ "type": "command", "command": "node .claude/skills/impeccable/scripts/hook.mjs" }] }]
-        }
-    })).unwrap()).unwrap();
-    assert!(!manifest_has_stale_hook(&mixed.to_string_lossy()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn repair_rewrites_stale_mjs_manifest_to_launcher_form() {
+fn repair_leaves_legacy_mjs_and_impeccable_manifests_untouched() {
     let home = tmp_dir("repair-home");
     let home = home.to_string_lossy().to_string();
     let proj = tmp_dir("repair-proj");
     let proj = proj.to_string_lossy().to_string();
     let sys = sys_with_home(&home);
 
-    // A v3-era Claude manifest naming the retired `.mjs` script, plus a
-    // non-Impeccable hook that must be preserved untouched.
     let manifest = format!("{proj}/.claude/settings.local.json");
-    write(&manifest, &serde_json::to_string_pretty(&json!({
+    let raw = serde_json::to_string_pretty(&json!({
         "other": true,
         "hooks": {
             "PostToolUse": [
                 { "matcher": "Bash", "hooks": [{ "type": "command", "command": "echo keep-me" }] },
-                { "matcher": "Edit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"" }] }
+                { "matcher": "Edit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs\"" }] },
+                { "matcher": "Edit", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook" }] }
             ]
         }
-    })).unwrap());
+    })).unwrap();
+    write(&manifest, &raw);
 
     let repaired = repair_stale_hook_manifests(&sys, &proj, &[".claude"], None).unwrap();
-    assert_eq!(repaired, [".claude"]);
-
-    let after: Value = serde_json::from_str(&read(&manifest)).unwrap();
-    assert_eq!(after["other"], json!(true));
-    let post = after["hooks"]["PostToolUse"].as_array().unwrap();
-    assert_eq!(post[0]["hooks"][0]["command"], "echo keep-me");
-    let repaired_cmd = post[1]["hooks"][0]["command"].as_str().unwrap();
-    assert_eq!(
-        repaired_cmd,
-        "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"
-    );
-    assert!(!repaired_cmd.contains("hook.mjs"));
-    assert!(!repaired_cmd.contains("node "));
-
-    // Idempotent: a second pass sees a launcher-form manifest and changes nothing.
-    let before = read(&manifest);
-    let repaired2 = repair_stale_hook_manifests(&sys, &proj, &[".claude"], None).unwrap();
-    assert!(repaired2.is_empty());
-    assert_eq!(read(&manifest), before);
+    assert!(repaired.is_empty());
+    assert_eq!(read(&manifest), raw);
 
     let _ = std::fs::remove_dir_all(&proj);
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
-fn repair_leaves_dirs_without_an_impeccable_marker_alone() {
+fn repair_leaves_dirs_without_an_platypus_marker_alone() {
     let home = tmp_dir("repair2-home");
     let home = home.to_string_lossy().to_string();
     let proj = tmp_dir("repair2-proj");
@@ -676,8 +655,8 @@ fn hook_artifacts_map_providers_to_manifest_files() {
         jsp::join(&["/p", ".claude", "settings.local.json"]),
         jsp::join(&["/p", ".codex", "hooks.json"]),
         jsp::join(&["/p", ".cursor", "hooks.json"]),
-        jsp::join(&["/p", ".github", "hooks", "impeccable.json"]),
-        jsp::join(&["/p", ".grok", "hooks", "impeccable.json"]),
+        jsp::join(&["/p", ".github", "hooks", "platypus.json"]),
+        jsp::join(&["/p", ".grok", "hooks", "platypus.json"]),
         jsp::join(&["/p", ".gemini", "settings.json"]),
     ]);
     let a = hook_artifacts_for_provider("/b", "/p", ".claude");
@@ -691,7 +670,7 @@ fn hook_artifacts_map_providers_to_manifest_files() {
 }
 
 fn windows_user_scope_hook_command() -> String {
-    let launcher = r"C:\Users\alice\.claude\skills\impeccable\scripts\impeccable";
+    let launcher = r"C:\Users\alice\.claude\skills\platypus\scripts\platypus";
     let q = json_string(launcher);
     format!("[ ! -f {q} ] || {q} hook")
 }
@@ -751,15 +730,15 @@ fn gemini_manifest_installs_and_rewrites_both_events() {
     assert_eq!(artifacts[0].src, jsp::join(&["/bundle", ".gemini", "settings.json"]));
     assert_eq!(artifacts[0].dest, jsp::join(&["/project", ".gemini", "settings.json"]));
     let manifest = json!({"hooks": {
-        "BeforeTool": [{"matcher": "^run_shell_command$", "hooks": [{"type": "command", "command": "[ ! -f \"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" ] || \"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" hook", "timeout": 5000}]}],
-        "AfterAgent": [{"hooks": [{"type": "command", "command": "\"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" hook", "timeout": 30000}]}]
+        "BeforeTool": [{"matcher": "^run_shell_command$", "hooks": [{"type": "command", "command": "[ ! -f \"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" ] || \"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" hook", "timeout": 5000}]}],
+        "AfterAgent": [{"hooks": [{"type": "command", "command": "\"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" hook", "timeout": 30000}]}]
     }});
     for absolute in [false, true] {
         let rewritten = rewrite_hook_commands_for_platform(&manifest, ".gemini", "/installed", absolute, false);
         // Gemini substitutes `$GEMINI_PROJECT_DIR` textually with a
         // shell-escaped path before the shell runs, so the token stays bare.
-        let expected = if absolute { format!("'{}'", jsp::join(&["/installed", ".gemini", "skills", "impeccable", "scripts", "impeccable"])) }
-            else { "$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable".to_string() };
+        let expected = if absolute { format!("'{}'", jsp::join(&["/installed", ".gemini", "skills", "platypus", "scripts", "platypus"])) }
+            else { "$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus".to_string() };
         for command in commands(&rewritten) { assert_eq!(command, format!("command=[ ! -f {expected} ] || {expected} hook")); }
         assert_eq!(rewritten["hooks"]["AfterAgent"][0]["hooks"][0]["timeout"], 30000);
         assert!(rewritten["hooks"].get("AfterTool").is_none());
@@ -772,14 +751,14 @@ fn gemini_windows_command_is_powershell() {
     // command field, so a Windows install writes a PowerShell guard around
     // the `.cmd` shim, still recognized as ours.
     let manifest = json!({"hooks": {"AfterAgent": [{"hooks": [{"type": "command",
-        "command": "\"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" hook"}]}]}});
+        "command": "\"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" hook"}]}]}});
     let rel = rewrite_hook_commands_for_platform(&manifest, ".gemini", "C:/p", false, true);
     let cmd = rel["hooks"]["AfterAgent"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
-    assert_eq!(cmd, "if (Test-Path -LiteralPath \"$env:GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable.cmd\") { & \"$env:GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable.cmd\" hook }");
+    assert_eq!(cmd, "if (Test-Path -LiteralPath \"$env:GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus.cmd\") { & \"$env:GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus.cmd\" hook }");
     assert!(value_has_launcher_hook_marker(&Value::String(cmd)));
     let abs = rewrite_hook_commands_for_platform(&manifest, ".gemini", "C:/Users/o'k", true, true);
     let cmd = abs["hooks"]["AfterAgent"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
-    let shim = jsp::join(&["C:/Users/o''k", ".gemini", "skills", "impeccable", "scripts", "impeccable.cmd"]);
+    let shim = jsp::join(&["C:/Users/o''k", ".gemini", "skills", "platypus", "scripts", "platypus.cmd"]);
     assert_eq!(cmd, format!("if (Test-Path -LiteralPath '{shim}') {{ & '{shim}' hook }}"));
     assert!(value_has_launcher_hook_marker(&Value::String(cmd)));
 }
@@ -788,7 +767,7 @@ fn gemini_windows_command_is_powershell() {
 /// on both platforms (#1307).
 #[test]
 fn hooks_on_grok_and_gemini_match_the_project_install() {
-    use impeccable_context::hook_wiring::{gemini_manifest_for, grok_manifest_for};
+    use platypus_context::hook_wiring::{gemini_manifest_for, grok_manifest_for};
     for (provider, file, hooks_on) in [(".grok", "grok-hooks.json", grok_manifest_for as fn(bool) -> Value), (".gemini", "gemini-settings.json", gemini_manifest_for)] {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/hook-manifests").join(file);
         let bundle: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
@@ -806,7 +785,7 @@ fn gemini_install_merges_into_commented_settings_and_force_never_wipes() {
     let bundle = jsp::join(&[&root, "bundle"]);
     let project = jsp::join(&[&root, "project"]);
     write(&jsp::join(&[&bundle, ".gemini", "settings.json"]), &json!({"hooks": {"AfterAgent": [{"hooks": [{"type": "command",
-        "command": "[ ! -f \"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" ] || \"$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable\" hook"}]}]}}).to_string());
+        "command": "[ ! -f \"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" ] || \"$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus\" hook"}]}]}}).to_string());
     let settings = jsp::join(&[&project, ".gemini", "settings.json"]);
     let original = "{\n  // pick a model\n  \"model\": {\"name\": \"gemini-3-pro\"},\n  /* MCP */ \"mcpServers\": {\"x\": {\"url\": \"http://a//b\"}}\n}\n";
     write(&settings, original);
@@ -836,7 +815,7 @@ fn user_scope_keeps_project_hook_when_bundle_has_no_replacement() {
     let project_manifest = jsp::join(&[&project, ".claude", "settings.local.json"]);
     write(
         &project_manifest,
-        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
     let sys = sys_with_home(&home);
 
@@ -868,7 +847,7 @@ fn user_scope_install_reports_each_manifest_path_it_wrote() {
     let project = jsp::join(&[&root, "project"]);
     write(&jsp::join(&[&bundle, ".claude", "settings.json"]), &claude_bundle_manifest().to_string());
     write(&jsp::join(&[&bundle, ".codex", "hooks.json"]), &claude_bundle_manifest().to_string());
-    write(&jsp::join(&[&bundle, ".grok", "hooks", "impeccable.json"]), &claude_bundle_manifest().to_string());
+    write(&jsp::join(&[&bundle, ".grok", "hooks", "platypus.json"]), &claude_bundle_manifest().to_string());
     std::fs::create_dir_all(&project).unwrap();
     let sys = home_sys(&home, &home, &[]);
 
@@ -879,7 +858,7 @@ fn user_scope_install_reports_each_manifest_path_it_wrote() {
         [
             jsp::join(&[&home, ".claude", "settings.json"]),
             jsp::join(&[&home, ".codex", "hooks.json"]),
-            jsp::join(&[&home, ".grok", "hooks", "impeccable.json"]),
+            jsp::join(&[&home, ".grok", "hooks", "platypus.json"]),
         ]
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -900,7 +879,7 @@ fn home_sys(home: &str, cwd: &str, extra: &[(&str, &str)]) -> Sys {
 
 /// The shipped bundle manifests (the current wiring for each provider).
 fn write_current_bundle(bundle: &str, providers: &[&str]) {
-    for target in impeccable_context::hook_wiring::HOOK_MANIFEST_TARGETS {
+    for target in platypus_context::hook_wiring::HOOK_MANIFEST_TARGETS {
         if !providers.contains(&target.provider) {
             continue;
         }
@@ -957,32 +936,32 @@ fn skill_dir_match_reads_every_command_spelling_the_installer_writes() {
     // The exact Windows strings PR #1378's CI wrote: the POSIX guard with
     // single backslashes, and Cursor's double-quoted guard whose backslashes
     // JSON-doubling left in the command text.
-    let home = r"D:\a\_temp\tmp\impeccable-home-hooks-e2e-10836-1794278891894509500\home";
-    let dir = format!(r"{home}\.cursor\skills\impeccable");
-    let posix = format!(r"[ ! -f '{dir}\scripts\impeccable' ] || '{dir}\scripts\impeccable' hook");
+    let home = r"D:\a\_temp\tmp\platypus-home-hooks-e2e-10836-1794278891894509500\home";
+    let dir = format!(r"{home}\.cursor\skills\platypus");
+    let posix = format!(r"[ ! -f '{dir}\scripts\platypus' ] || '{dir}\scripts\platypus' hook");
     assert!(command_names_skill_dir_for(&posix, &dir, true));
-    let doubled = format!("[ ! -f {q} ] || {q} hook", q = serde_json::to_string(&format!(r"{dir}\scripts\impeccable")).unwrap());
+    let doubled = format!("[ ! -f {q} ] || {q} hook", q = serde_json::to_string(&format!(r"{dir}\scripts\platypus")).unwrap());
     assert!(doubled.contains(r"\\"), "{doubled}");
     assert!(command_names_skill_dir_for(&doubled, &dir, true));
     // The `cmd /c` shim form (Grok on Windows, Codex `commandWindows`).
-    let shim = format!(r#"cmd /c if exist "{dir}\scripts\impeccable.cmd" "{dir}\scripts\impeccable.cmd" hook"#);
+    let shim = format!(r#"cmd /c if exist "{dir}\scripts\platypus.cmd" "{dir}\scripts\platypus.cmd" hook"#);
     assert!(command_names_skill_dir_for(&shim, &dir, true));
     // A verbatim-prefixed or differently cased skill dir still matches.
     assert!(command_names_skill_dir_for(&posix, &format!(r"\\?\{dir}"), true));
     assert!(command_names_skill_dir_for(&posix, &dir.replace("D:", "d:").replace("home", "HOME"), true));
     // POSIX paths keep their case and stay distinct from a sibling skill.
-    let unix = "[ ! -f '/home/u/.cursor/skills/impeccable/scripts/impeccable' ] || '/home/u/.cursor/skills/impeccable/scripts/impeccable' hook";
-    assert!(command_names_skill_dir_for(unix, "/home/u/.cursor/skills/impeccable", false));
-    assert!(!command_names_skill_dir_for(unix, "/home/U/.cursor/skills/impeccable", false));
-    assert!(!command_names_skill_dir_for(unix, "/home/u/.cursor/skills/impeccable-old", false));
-    assert!(!command_names_skill_dir_for("\".cursor/skills/impeccable/scripts/impeccable\" hook", "/home/u/.cursor/skills/impeccable", false));
+    let unix = "[ ! -f '/home/u/.cursor/skills/platypus/scripts/platypus' ] || '/home/u/.cursor/skills/platypus/scripts/platypus' hook";
+    assert!(command_names_skill_dir_for(unix, "/home/u/.cursor/skills/platypus", false));
+    assert!(!command_names_skill_dir_for(unix, "/home/U/.cursor/skills/platypus", false));
+    assert!(!command_names_skill_dir_for(unix, "/home/u/.cursor/skills/platypus-old", false));
+    assert!(!command_names_skill_dir_for("\".cursor/skills/platypus/scripts/platypus\" hook", "/home/u/.cursor/skills/platypus", false));
 }
 
 #[test]
 fn skill_dir_match_decodes_a_shell_quoted_apostrophe() {
     // `sh_single_quote` writes `/home/Ann's` as `'/home/Ann'\''s'`.
-    let dir = "/home/Ann's/.cursor/skills/impeccable";
-    let q = sh_single_quote(&format!("{dir}/scripts/impeccable"));
+    let dir = "/home/Ann's/.cursor/skills/platypus";
+    let q = sh_single_quote(&format!("{dir}/scripts/platypus"));
     assert!(q.contains("'\\''"), "{q}");
     let command = format!("[ ! -f {q} ] || {q} hook");
     assert!(command_names_skill_dir_for(&command, dir, false));
@@ -1013,16 +992,17 @@ fn global_install_prunes_the_project_copy_under_a_home_with_an_apostrophe() {
 
 #[test]
 fn a_dead_home_hook_does_not_count_as_installed() {
-    let fx = home_fixture("home-hooks-legacy");
+    let fx = home_fixture("home-hooks-dead");
     let sys = home_sys(&fx.home, &fx.project, &[]);
-    for (provider, rel, legacy) in [
-        (".agents", ".codex/hooks.json", json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": format!("node '{}/.agents/skills/impeccable/scripts/hook.mjs'", fx.home) }] }] } })),
+    // Third-party .mjs / Impeccable hooks are not Platypus hooks at all.
+    for (provider, rel, foreign) in [
+        (".agents", ".codex/hooks.json", json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": format!("node '{}/.agents/skills/platypus/scripts/hook.mjs'", fx.home) }] }] } })),
         (".cursor", ".cursor/hooks.json", json!({ "version": 1, "hooks": { "preToolUse": [{ "command": format!("node '{}/.cursor/skills/impeccable/scripts/hook-before-edit.mjs'", fx.home) }] } })),
-        (".grok", ".grok/hooks/impeccable.json", json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": format!("node '{}/.grok/skills/impeccable/scripts/hook.mjs'", fx.home) }] }] } })),
+        (".grok", ".grok/hooks/platypus.json", json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": format!("\"{}/.grok/skills/impeccable/scripts/impeccable\" hook", fx.home) }] }] } })),
     ] {
         let path = jsp::join(&[&fx.home, rel]);
-        write(&path, &legacy.to_string());
-        assert!(file_has_impeccable_hook_marker(&path));
+        write(&path, &foreign.to_string());
+        assert!(!file_has_platypus_hook_marker(&path));
         assert!(!hook_installed_for_provider_at_scope(&sys, &fx.project, provider, true), "{provider}");
     }
     // Current entries, but the home launcher is gone: dead too.
@@ -1041,12 +1021,12 @@ fn global_install_writes_codex_cursor_and_grok_hooks_under_home() {
 
     let codex = jsp::join(&[&fx.home, ".codex", "hooks.json"]);
     let cursor = jsp::join(&[&fx.home, ".cursor", "hooks.json"]);
-    let grok = jsp::join(&[&fx.home, ".grok", "hooks", "impeccable.json"]);
-    let github = jsp::join(&[&fx.project, ".github", "hooks", "impeccable.json"]);
+    let grok = jsp::join(&[&fx.home, ".grok", "hooks", "platypus.json"]);
+    let github = jsp::join(&[&fx.project, ".github", "hooks", "platypus.json"]);
     assert_eq!(written, [codex.clone(), cursor.clone(), grok.clone(), github.clone()]);
-    assert!(all_commands_name(&codex, &jsp::join(&[&fx.home, ".agents", "skills", "impeccable"])), "{}", read(&codex));
-    assert!(all_commands_name(&cursor, &jsp::join(&[&fx.home, ".cursor", "skills", "impeccable"])), "{}", read(&cursor));
-    assert!(all_commands_name(&grok, &jsp::join(&[&fx.home, ".grok", "skills", "impeccable"])), "{}", read(&grok));
+    assert!(all_commands_name(&codex, &jsp::join(&[&fx.home, ".agents", "skills", "platypus"])), "{}", read(&codex));
+    assert!(all_commands_name(&cursor, &jsp::join(&[&fx.home, ".cursor", "skills", "platypus"])), "{}", read(&cursor));
+    assert!(all_commands_name(&grok, &jsp::join(&[&fx.home, ".grok", "skills", "platypus"])), "{}", read(&grok));
     // Copilot stays in the project; nothing else lands there.
     assert!(exists(&github));
     for rel in [".codex", ".cursor", ".grok"] {
@@ -1069,11 +1049,11 @@ fn global_codex_hook_honors_codex_home() {
 
     let dest = std::path::Path::new(&fx.project).join(&codex_home).join("hooks.json").to_string_lossy().into_owned();
     assert_eq!(written, [dest.clone()]);
-    assert!(all_commands_name(&dest, &jsp::join(&[&fx.home, ".agents", "skills", "impeccable"])), "{}", read(&dest));
+    assert!(all_commands_name(&dest, &jsp::join(&[&fx.home, ".agents", "skills", "platypus"])), "{}", read(&dest));
     assert!(!exists(&jsp::join(&[&fx.home, ".codex", "hooks.json"])));
     assert!(!exists(&jsp::join(&[&fx.project, ".codex"])));
     // The path `context` reads for a user-scope Codex hook is this one.
-    assert_eq!(impeccable_context::context_cli::user_hook_manifest("codex", &sys.cwd, &sys.env).as_deref(), Some(dest.as_str()));
+    assert_eq!(platypus_context::context_cli::user_hook_manifest("codex", &sys.cwd, &sys.env).as_deref(), Some(dest.as_str()));
 }
 
 #[test]
@@ -1090,12 +1070,12 @@ fn global_install_keeps_the_users_own_home_hooks() {
     let codex_after: Value = serde_json::from_str(&read(&codex)).unwrap();
     let post = codex_after["hooks"]["PostToolUse"].as_array().unwrap();
     assert_eq!(post[0], json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": "./lint.sh" }] }));
-    assert!(post.len() >= 2 && value_has_impeccable_hook_marker(&post[1]));
+    assert!(post.len() >= 2 && value_has_platypus_hook_marker(&post[1]));
     assert_eq!(codex_after["hooks"]["SessionStart"], json!([{ "hooks": [{ "type": "command", "command": "./hello.sh" }] }]));
     let cursor_after: Value = serde_json::from_str(&read(&cursor)).unwrap();
     assert_eq!(cursor_after["theme"], "mine");
     assert_eq!(cursor_after["hooks"]["stop"], json!([{ "command": "./notify.sh" }]));
-    assert!(value_has_impeccable_hook_marker(&cursor_after["hooks"]["postToolUse"]));
+    assert!(value_has_platypus_hook_marker(&cursor_after["hooks"]["postToolUse"]));
 
     // A home manifest that is not JSON is never replaced without --force.
     write(&cursor, "{ broken");
@@ -1118,7 +1098,7 @@ fn project_install_still_writes_project_manifests() {
         [
             jsp::join(&[&fx.project, ".codex", "hooks.json"]),
             jsp::join(&[&fx.project, ".cursor", "hooks.json"]),
-            jsp::join(&[&fx.project, ".grok", "hooks", "impeccable.json"]),
+            jsp::join(&[&fx.project, ".grok", "hooks", "platypus.json"]),
         ]
     );
     for rel in [".codex/hooks.json", ".cursor/hooks.json", ".grok/hooks"] {
@@ -1133,18 +1113,18 @@ fn global_install_prunes_only_the_stale_project_copy_of_the_home_hook() {
     // What an older global install left in the project: the Cursor hook
     // naming the home skill beside the user's own hook, and a Codex manifest
     // holding nothing but ours.
-    let cursor_skill = jsp::join(&[&fx.home, ".cursor", "skills", "impeccable", "scripts", "impeccable"]);
+    let cursor_skill = jsp::join(&[&fx.home, ".cursor", "skills", "platypus", "scripts", "platypus"]);
     let old_cursor = format!("[ ! -f '{cursor_skill}' ] || '{cursor_skill}' hook");
     let project_cursor = jsp::join(&[&fx.project, ".cursor", "hooks.json"]);
     write(&project_cursor, &json!({ "version": 1, "hooks": {
         "postToolUse": [{ "command": old_cursor, "matcher": "^Write$", "timeout": 5 }, { "command": "./format.sh" }],
     } }).to_string());
-    let codex_skill = jsp::join(&[&fx.home, ".agents", "skills", "impeccable", "scripts", "impeccable"]);
+    let codex_skill = jsp::join(&[&fx.home, ".agents", "skills", "platypus", "scripts", "platypus"]);
     let project_codex = jsp::join(&[&fx.project, ".codex", "hooks.json"]);
     write(&project_codex, &json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": format!("[ ! -f '{codex_skill}' ] || '{codex_skill}' hook") }] }] } }).to_string());
     // A Grok hook from a project install of the skill is not ours to move.
-    let project_grok = jsp::join(&[&fx.project, ".grok", "hooks", "impeccable.json"]);
-    let project_grok_text = json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "[ ! -f \".grok/skills/impeccable/scripts/impeccable\" ] || \".grok/skills/impeccable/scripts/impeccable\" hook" }] }] } }).to_string();
+    let project_grok = jsp::join(&[&fx.project, ".grok", "hooks", "platypus.json"]);
+    let project_grok_text = json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "[ ! -f \".grok/skills/platypus/scripts/platypus\" ] || \".grok/skills/platypus/scripts/platypus\" hook" }] }] } }).to_string();
     write(&project_grok, &project_grok_text);
 
     copy_provider_hooks(&sys, &fx.bundle, &fx.project, &[".agents", ".cursor", ".grok"], false, Some(&fx.home), Some(&fx.project)).unwrap();
@@ -1153,8 +1133,8 @@ fn global_install_prunes_only_the_stale_project_copy_of_the_home_hook() {
     assert_eq!(cursor_after, json!({ "version": 1, "hooks": { "postToolUse": [{ "command": "./format.sh" }] } }));
     assert!(!exists(&project_codex), "{}", read(&project_codex));
     assert_eq!(read(&project_grok), project_grok_text);
-    for home_manifest in [jsp::join(&[&fx.home, ".cursor", "hooks.json"]), jsp::join(&[&fx.home, ".codex", "hooks.json"]), jsp::join(&[&fx.home, ".grok", "hooks", "impeccable.json"])] {
-        assert!(file_has_impeccable_hook_marker(&home_manifest), "{home_manifest}");
+    for home_manifest in [jsp::join(&[&fx.home, ".cursor", "hooks.json"]), jsp::join(&[&fx.home, ".codex", "hooks.json"]), jsp::join(&[&fx.home, ".grok", "hooks", "platypus.json"])] {
+        assert!(file_has_platypus_hook_marker(&home_manifest), "{home_manifest}");
     }
 }
 
@@ -1166,41 +1146,38 @@ fn global_install_keeps_a_project_owned_hook_on_the_project_skill() {
     let fx = home_fixture("home-hooks-project-owned");
     let sys = home_sys(&fx.home, &fx.project, &[]);
     copy_provider_hooks(&sys, &fx.bundle, &fx.project, &[".cursor"], false, Some(&fx.home), Some(&fx.project)).unwrap();
-    assert!(file_has_impeccable_hook_marker(&jsp::join(&[&fx.home, ".cursor", "hooks.json"])));
-    write(&jsp::join(&[&fx.project, ".cursor", "skills", "impeccable", "scripts", "impeccable"]), "#!/bin/sh\n");
+    assert!(file_has_platypus_hook_marker(&jsp::join(&[&fx.home, ".cursor", "hooks.json"])));
+    write(&jsp::join(&[&fx.project, ".cursor", "skills", "platypus", "scripts", "platypus"]), "#!/bin/sh\n");
     let project_cursor = jsp::join(&[&fx.project, ".cursor", "hooks.json"]);
     write(&project_cursor, &json!({ "version": 1, "hooks": {
-        "postToolUse": [{ "command": "node .cursor/skills/impeccable/scripts/hook.mjs", "matcher": "^Write$", "timeout": 5 }],
+        "preToolUse": [{ "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook-before-edit", "timeout": 5 }],
     } }).to_string());
 
     repair_stale_hook_manifests(&sys, &fx.project, &[".cursor"], Some(&fx.home)).unwrap();
     assert!(prune_duplicate_home_hooks(&sys, &fx.home, &fx.project, &[".cursor"]).unwrap().is_empty());
 
     let after = read(&project_cursor);
-    assert!(file_has_impeccable_hook_marker(&project_cursor), "{after}");
-    assert!(!after.contains("hook.mjs"), "{after}");
+    assert!(file_has_platypus_hook_marker(&project_cursor), "{after}");
+    assert!(!after.contains("hook-before-edit"), "{after}");
     assert!(!after.contains(&fx.home), "{after}");
-    assert!(after.contains(".cursor/skills/impeccable/scripts/impeccable"), "{after}");
+    assert!(after.contains(".cursor/skills/platypus/scripts/platypus"), "{after}");
 }
 
 #[test]
-fn first_global_install_repairs_and_prunes_a_v3_project_hook() {
-    // A v3 install left a `node .../hook.mjs` Cursor hook in the project,
-    // naming a project skill that is gone. The first global install retargets
-    // it at the home skill and then prunes it as a duplicate of the home hook.
-    let fx = home_fixture("home-hooks-first-install-v3");
+fn first_global_install_repairs_and_prunes_a_retired_project_cursor_gate() {
+    let fx = home_fixture("home-hooks-first-install-retired");
     let sys = home_sys(&fx.home, &fx.project, &[]);
     let project_cursor = jsp::join(&[&fx.project, ".cursor", "hooks.json"]);
     write(&project_cursor, &json!({ "version": 1, "hooks": {
-        "postToolUse": [{ "command": "node .cursor/skills/impeccable/scripts/hook.mjs", "matcher": "^Write$", "timeout": 5 }],
+        "preToolUse": [{ "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook-before-edit", "timeout": 5 }],
     } }).to_string());
 
     copy_provider_hooks(&sys, &fx.bundle, &fx.project, &[".cursor"], false, Some(&fx.home), Some(&fx.project)).unwrap();
 
-    assert!(file_has_impeccable_hook_marker(&jsp::join(&[&fx.home, ".cursor", "hooks.json"])));
+    assert!(file_has_platypus_hook_marker(&jsp::join(&[&fx.home, ".cursor", "hooks.json"])));
     let after = std::fs::read_to_string(&project_cursor).unwrap_or_default();
-    assert!(!after.contains("hook.mjs"), "{after}");
-    assert!(!file_has_impeccable_hook_marker(&project_cursor), "{after}");
+    assert!(!after.contains("hook-before-edit"), "{after}");
+    assert!(!file_has_platypus_hook_marker(&project_cursor), "{after}");
 }
 
 #[test]
@@ -1213,7 +1190,7 @@ fn first_global_install_leaves_a_v3_project_hook_when_no_home_hook_is_written() 
     let sys = home_sys(&fx.home, &fx.project, &[]);
     let project_cursor = jsp::join(&[&fx.project, ".cursor", "hooks.json"]);
     let text = json!({ "version": 1, "hooks": {
-        "postToolUse": [{ "command": "node .cursor/skills/impeccable/scripts/hook.mjs", "matcher": "^Write$", "timeout": 5 }],
+        "postToolUse": [{ "command": "node .cursor/skills/platypus/scripts/hook.mjs", "matcher": "^Write$", "timeout": 5 }],
     } }).to_string();
     write(&project_cursor, &text);
 
@@ -1228,7 +1205,7 @@ fn first_global_install_never_rewrites_committed_claude_settings() {
     let fx = home_fixture("home-hooks-first-install-claude");
     let sys = home_sys(&fx.home, &fx.project, &[]);
     let settings = jsp::join(&[&fx.project, ".claude", "settings.json"]);
-    let text = json!({ "hooks": { "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node .claude/skills/impeccable/scripts/hook.mjs" }] }] } }).to_string();
+    let text = json!({ "hooks": { "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node .claude/skills/platypus/scripts/hook.mjs" }] }] } }).to_string();
     write(&settings, &text);
 
     copy_provider_hooks(&sys, &fx.bundle, &fx.project, &[".claude", ".cursor"], false, Some(&fx.home), Some(&fx.project)).unwrap();
@@ -1240,7 +1217,7 @@ fn first_global_install_never_rewrites_committed_claude_settings() {
 fn stale_project_copy_stays_while_the_home_hook_is_not_wired() {
     let fx = home_fixture("home-hooks-unwired");
     let sys = home_sys(&fx.home, &fx.project, &[]);
-    let cursor_skill = jsp::join(&[&fx.home, ".cursor", "skills", "impeccable", "scripts", "impeccable"]);
+    let cursor_skill = jsp::join(&[&fx.home, ".cursor", "skills", "platypus", "scripts", "platypus"]);
     let project_cursor = jsp::join(&[&fx.project, ".cursor", "hooks.json"]);
     let text = json!({ "version": 1, "hooks": { "postToolUse": [{ "command": format!("[ ! -f '{cursor_skill}' ] || '{cursor_skill}' hook"), "matcher": "^Write$", "timeout": 5 }] } }).to_string();
     write(&project_cursor, &text);
@@ -1251,7 +1228,7 @@ fn stale_project_copy_stays_while_the_home_hook_is_not_wired() {
     copy_provider_hooks(&sys, &fx.bundle, &fx.project, &[".cursor"], false, Some(&fx.home), Some(&fx.project)).unwrap();
     let home_cursor = jsp::join(&[&fx.home, ".cursor", "hooks.json"]);
     assert!(prune_duplicate_home_hooks(&sys, &fx.home, &fx.home, &[".cursor"]).unwrap().is_empty());
-    assert!(file_has_impeccable_hook_marker(&home_cursor));
+    assert!(file_has_platypus_hook_marker(&home_cursor));
 }
 
 #[test]
@@ -1264,11 +1241,11 @@ fn github_user_scope_install_points_the_project_hook_at_the_home_skill() {
     let bundle = jsp::join(&[&root, "bundle"]);
     let home = jsp::join(&[&root, "home"]);
     let project = jsp::join(&[&root, "project"]);
-    write(&jsp::join(&[&bundle, ".github", "hooks", "impeccable.json"]), &github_bundle_manifest().to_string());
+    write(&jsp::join(&[&bundle, ".github", "hooks", "platypus.json"]), &github_bundle_manifest().to_string());
     write(&skill_launcher(&home, ".github"), "#!/bin/sh\n");
     std::fs::create_dir_all(&project).unwrap();
     let sys = sys_with_home(&home);
-    let manifest = jsp::join(&[&project, ".github", "hooks", "impeccable.json"]);
+    let manifest = jsp::join(&[&project, ".github", "hooks", "platypus.json"]);
 
     // An older global install left the portable form behind: not installed.
     write(&manifest, &github_bundle_manifest().to_string());
@@ -1284,7 +1261,7 @@ fn github_user_scope_install_points_the_project_hook_at_the_home_skill() {
         let w = gp.replace('\\', "/");
         format!("[ ! -f '{w}' ] || '{w}' hook")
     } else {
-        "[ ! -f \"$HOME/.github/skills/impeccable/scripts/impeccable\" ] || \"$HOME/.github/skills/impeccable/scripts/impeccable\" hook".to_string()
+        "[ ! -f \"$HOME/.github/skills/platypus/scripts/platypus\" ] || \"$HOME/.github/skills/platypus/scripts/platypus\" hook".to_string()
     };
     assert_eq!(after["hooks"]["postToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(after["hooks"]["postToolUse"][0]["bash"], Value::String(expected));
@@ -1309,7 +1286,7 @@ fn partial_shared_settings_never_prune_the_project_hook() {
     let bundle = dir.join("bundle").to_string_lossy().into_owned();
     let home = dir.join("home").to_string_lossy().into_owned();
     let sys = sys_with_home(&home);
-    let target = impeccable_context::hook_wiring::HOOK_MANIFEST_TARGETS.iter().find(|t| t.provider == ".claude").unwrap();
+    let target = platypus_context::hook_wiring::HOOK_MANIFEST_TARGETS.iter().find(|t| t.provider == ".claude").unwrap();
     let fresh = (target.manifest)();
     write(&format!("{bundle}/.claude/settings.json"), &fresh.to_string());
     write(&format!("{root}/.claude/settings.local.json"), &fresh.to_string());
@@ -1327,7 +1304,7 @@ fn partial_user_settings_never_prune_the_project_hook() {
     let root = dir.join("project").to_string_lossy().into_owned();
     let home = dir.join("home").to_string_lossy().into_owned();
     let sys = sys_with_home(&home);
-    write(&format!("{home}/.claude/skills/impeccable/scripts/impeccable"), "");
+    write(&format!("{home}/.claude/skills/platypus/scripts/platypus"), "");
     let command = user_claude_hook_command(&home, cfg!(windows)).unwrap();
     write(&format!("{home}/.claude/settings.json"), &json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":command}]}]}}).to_string());
     let local = format!("{root}/.claude/settings.local.json");
@@ -1340,7 +1317,7 @@ fn partial_user_settings_never_prune_the_project_hook() {
 // ─── Antigravity named hooks (.agents/hooks.json, ~/.gemini/config/hooks.json) ─
 
 fn agy_bundle_manifest() -> Value {
-    use impeccable_context::hook_wiring::{antigravity_hook_command, antigravity_manifest_for_command};
+    use platypus_context::hook_wiring::{antigravity_hook_command, antigravity_manifest_for_command};
     antigravity_manifest_for_command(&antigravity_hook_command(false))
 }
 
@@ -1348,7 +1325,7 @@ fn agy_bundle_manifest() -> Value {
 fn antigravity_install_and_hooks_on_write_the_same_command_per_platform() {
     // ZpR: `hooks on` and install/update must agree on both platforms, or each
     // rewrites the other's entry and the wiring check flips.
-    use impeccable_context::hook_wiring::{antigravity_hook_command, antigravity_manifest_for_command};
+    use platypus_context::hook_wiring::{antigravity_hook_command, antigravity_manifest_for_command};
     for win32 in [false, true] {
         let installed = rewrite_hook_commands_for_platform(&agy_bundle_manifest(), ".agent", "/proj", false, win32);
         assert_eq!(installed, antigravity_manifest_for_command(&antigravity_hook_command(win32)), "win32={win32}");
@@ -1359,27 +1336,27 @@ fn antigravity_install_and_hooks_on_write_the_same_command_per_platform() {
 }
 
 #[test]
-fn antigravity_prune_strips_only_impeccable_entries_from_named_hooks() {
+fn antigravity_prune_strips_only_platypus_entries_from_named_hooks() {
     let dir = tmp_dir("agy-prune");
     let path = dir.join("hooks.json").to_string_lossy().into_owned();
     let mut manifest = agy_bundle_manifest();
-    manifest["impeccable"]["PostToolUse"].as_array_mut().unwrap()
+    manifest["platypus"]["PostToolUse"].as_array_mut().unwrap()
         .push(json!({ "matcher": "run_command", "hooks": [{ "type": "command", "command": "./mine.sh" }] }));
     manifest["lint"] = json!({ "PostToolUse": [{ "matcher": "write_to_file", "hooks": [{ "type": "command", "command": "./lint.sh" }] }] });
     manifest["$schema"] = json!("https://example.invalid/hooks.json");
     write(&path, &manifest.to_string());
-    assert!(file_has_impeccable_hook_marker(&path));
-    assert!(prune_impeccable_hook_from_manifest(&path).unwrap());
+    assert!(file_has_platypus_hook_marker(&path));
+    assert!(prune_platypus_hook_from_manifest(&path).unwrap());
     let after: Value = serde_json::from_str(&read(&path)).unwrap();
-    assert!(!value_has_impeccable_hook_marker(&after), "{after}");
+    assert!(!value_has_platypus_hook_marker(&after), "{after}");
     assert_eq!(after["lint"]["PostToolUse"][0]["hooks"][0]["command"], "./lint.sh");
-    assert_eq!(after["impeccable"]["PostToolUse"].as_array().unwrap().len(), 1);
-    assert!(after["impeccable"].get("Stop").is_none());
+    assert_eq!(after["platypus"]["PostToolUse"].as_array().unwrap().len(), 1);
+    assert!(after["platypus"].get("Stop").is_none());
     assert_eq!(after["$schema"], "https://example.invalid/hooks.json");
 
     // A manifest that held only our hook is removed outright.
     write(&path, &agy_bundle_manifest().to_string());
-    assert!(prune_impeccable_hook_from_manifest(&path).unwrap());
+    assert!(prune_platypus_hook_from_manifest(&path).unwrap());
     assert!(!std::path::Path::new(&path).exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1390,10 +1367,10 @@ fn prune_leaves_a_hookless_claude_settings_file_alone() {
     // `hooks` key as Antigravity's shape and drop its other keys.
     let dir = tmp_dir("claude-perms");
     let path = dir.join("settings.json").to_string_lossy().into_owned();
-    let settings = json!({ "permissions": { "allow": ["Bash(.claude/skills/impeccable/scripts/impeccable hook)"] }, "model": "x" });
+    let settings = json!({ "permissions": { "allow": ["Bash(.claude/skills/platypus/scripts/platypus hook)"] }, "model": "x" });
     write(&path, &settings.to_string());
-    assert!(!file_has_impeccable_hook_marker(&path));
-    assert!(!prune_impeccable_hook_from_manifest(&path).unwrap());
+    assert!(!file_has_platypus_hook_marker(&path));
+    assert!(!prune_platypus_hook_from_manifest(&path).unwrap());
     let after: Value = serde_json::from_str(&read(&path)).unwrap();
     assert_eq!(after, settings);
     let _ = std::fs::remove_dir_all(&dir);
@@ -1410,7 +1387,7 @@ fn antigravity_user_install_writes_the_global_manifest_and_prunes_a_dead_project
     let home = jsp::join(&[&root, "home"]);
     let project = jsp::join(&[&root, "project"]);
     write(&jsp::join(&[&bundle, ".agents", "hooks.json"]), &agy_bundle_manifest().to_string());
-    write(&jsp::join(&[&home, ".gemini", "config", "skills", "impeccable", "scripts", "impeccable"]), "#!/bin/sh\n");
+    write(&jsp::join(&[&home, ".gemini", "config", "skills", "platypus", "scripts", "platypus"]), "#!/bin/sh\n");
     let project_manifest = jsp::join(&[&project, ".agents", "hooks.json"]);
     let mut project_hooks = agy_bundle_manifest();
     project_hooks["lint"] = json!({ "Stop": [{ "type": "command", "command": "./lint.sh" }] });
@@ -1425,18 +1402,18 @@ fn antigravity_user_install_writes_the_global_manifest_and_prunes_a_dead_project
     let global = jsp::join(&[&home, ".gemini", "config", "hooks.json"]);
     assert_eq!(written, [global.clone()]);
     let after: Value = serde_json::from_str(&read(&global)).unwrap();
-    let cmd = after["impeccable"]["Stop"][0]["command"].as_str().unwrap();
-    assert!(cmd.contains(&jsp::join(&[&home, ".gemini", "config", "skills", "impeccable", "scripts", "impeccable"])) || cfg!(windows), "{cmd}");
+    let cmd = after["platypus"]["Stop"][0]["command"].as_str().unwrap();
+    assert!(cmd.contains(&jsp::join(&[&home, ".gemini", "config", "skills", "platypus", "scripts", "platypus"])) || cfg!(windows), "{cmd}");
     assert!(hook_installed_for_provider_at_scope(&sys, &home, ".agent", true));
 
     let project_after: Value = serde_json::from_str(&read(&project_manifest)).unwrap();
-    assert!(!value_has_impeccable_hook_marker(&project_after), "{project_after}");
+    assert!(!value_has_platypus_hook_marker(&project_after), "{project_after}");
     assert_eq!(project_after["lint"]["Stop"][0]["command"], "./lint.sh");
 
     // An entry naming a launcher elsewhere may still run: kept.
-    let elsewhere = jsp::join(&[&root, "vendor", "skills", "impeccable", "scripts", "impeccable"]);
-    let custom = impeccable_context::hook_wiring::antigravity_manifest_for_command(&format!("[ ! -f '{elsewhere}' ] || '{elsewhere}' hook"));
-    assert!(value_has_impeccable_hook_marker(&custom), "the custom entry must read as ours, or the prune would skip it anyway");
+    let elsewhere = jsp::join(&[&root, "vendor", "skills", "platypus", "scripts", "platypus"]);
+    let custom = platypus_context::hook_wiring::antigravity_manifest_for_command(&format!("[ ! -f '{elsewhere}' ] || '{elsewhere}' hook"));
+    assert!(value_has_platypus_hook_marker(&custom), "the custom entry must read as ours, or the prune would skip it anyway");
     write(&project_manifest, &custom.to_string());
     copy_provider_hooks(&sys, &bundle, &project, &[".agent"], false, Some(&home), Some(&project)).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&read(&project_manifest)).unwrap(), custom);
@@ -1445,19 +1422,89 @@ fn antigravity_user_install_writes_the_global_manifest_and_prunes_a_dead_project
     write(&project_manifest, &agy_bundle_manifest().to_string());
     write(&skill_launcher(&project, ".agent"), "#!/bin/sh\n");
     copy_provider_hooks(&sys, &bundle, &project, &[".agent"], false, Some(&home), Some(&project)).unwrap();
-    assert!(value_has_impeccable_hook_marker(&serde_json::from_str::<Value>(&read(&project_manifest)).unwrap()));
+    assert!(value_has_platypus_hook_marker(&serde_json::from_str::<Value>(&read(&project_manifest)).unwrap()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn antigravity_merge_keeps_a_users_disabled_switch() {
     let mut existing = agy_bundle_manifest();
-    existing["impeccable"]["enabled"] = json!(false);
+    existing["platypus"]["enabled"] = json!(false);
     let merged = merge_hook_manifests(&existing, &agy_bundle_manifest());
-    assert_eq!(merged["impeccable"]["enabled"], json!(false), "{merged}");
-    assert!(value_has_impeccable_hook_marker(&merged));
+    assert_eq!(merged["platypus"]["enabled"], json!(false), "{merged}");
+    assert!(value_has_platypus_hook_marker(&merged));
     // Without the switch, nothing is added.
     let merged = merge_hook_manifests(&agy_bundle_manifest(), &agy_bundle_manifest());
-    assert!(merged["impeccable"].get("enabled").is_none());
+    assert!(merged["platypus"].get("enabled").is_none());
     assert_eq!(merged, agy_bundle_manifest());
+}
+
+#[test]
+fn merge_and_prune_preserve_impeccable_hooks_and_description_verbatim() {
+    let dir = tmp_dir("coexist-hooks");
+    let root = dir.to_string_lossy().into_owned();
+    let imp_cmd = "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook";
+    let imp_codex = "[ ! -f \".agents/skills/impeccable/scripts/impeccable\" ] || \".agents/skills/impeccable/scripts/impeccable\" hook";
+    let imp_cursor = "[ ! -f \".cursor/skills/impeccable/scripts/impeccable\" ] || \".cursor/skills/impeccable/scripts/impeccable\" hook";
+    let imp_gemini = "[ ! -f \"${GEMINI_PROJECT_DIR}/.gemini/skills/impeccable/scripts/impeccable\" ] || \"${GEMINI_PROJECT_DIR}/.gemini/skills/impeccable/scripts/impeccable\" hook";
+
+    // Claude / Gemini / Codex / Cursor / Antigravity shared manifests with existing Impeccable hooks
+    let claude_existing = json!({
+        "description": "Impeccable real-time slop detector hook",
+        "hooks": {
+            "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": imp_cmd }] }]
+        }
+    });
+    let claude_fresh = json!({
+        "description": "Platypus backend detector hook",
+        "hooks": {
+            "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook" }] }]
+        }
+    });
+    let claude_merged = merge_hook_manifests(&claude_existing, &claude_fresh);
+    assert_eq!(claude_merged["description"], "Impeccable real-time slop detector hook");
+    assert_eq!(claude_merged["hooks"]["PostToolUse"].as_array().unwrap().len(), 2);
+
+    let claude_file = format!("{root}/claude-settings.json");
+    write(&claude_file, &claude_merged.to_string());
+    assert!(prune_platypus_hook_from_manifest(&claude_file).unwrap());
+    let claude_after: Value = serde_json::from_str(&read(&claude_file)).unwrap();
+    assert_eq!(claude_after["description"], "Impeccable real-time slop detector hook");
+    assert_eq!(claude_after["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+    assert_eq!(claude_after["hooks"]["PostToolUse"][0]["hooks"][0]["command"], imp_cmd);
+
+    // Codex, Cursor, Gemini, Antigravity: merge adds Platypus without dropping Impeccable; prune removes only Platypus.
+    for (name, existing, fresh) in [
+        ("codex",
+         json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": imp_codex }] }] } }),
+         json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": "\"${CODEX_ROOT}/.agents/skills/platypus/scripts/platypus\" hook" }] }] } })),
+        ("cursor",
+         json!({ "version": 1, "hooks": { "postToolUse": [{ "command": imp_cursor, "matcher": "^Write$" }] } }),
+         json!({ "version": 1, "hooks": { "postToolUse": [{ "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook", "matcher": "^Write$" }] } })),
+        ("gemini",
+         json!({ "hooks": { "AfterTool": [{ "matcher": "write_file", "hooks": [{ "type": "command", "command": imp_gemini }] }] } }),
+         json!({ "hooks": { "AfterTool": [{ "matcher": "write_file", "hooks": [{ "type": "command", "command": "\"${GEMINI_PROJECT_DIR}/.gemini/skills/platypus/scripts/platypus\" hook" }] }] } })),
+    ] {
+        let merged = merge_hook_manifests(&existing, &fresh);
+        let p = format!("{root}/{name}.json");
+        write(&p, &merged.to_string());
+        assert!(file_has_platypus_hook_marker(&p), "{name}");
+        assert!(prune_platypus_hook_from_manifest(&p).unwrap(), "{name}");
+        assert!(!file_has_platypus_hook_marker(&p), "{name}");
+        let pruned: Value = serde_json::from_str(&read(&p)).unwrap();
+        assert_eq!(pruned["hooks"], existing["hooks"], "{name}");
+    }
+
+    // Antigravity uses top-level named hook groups rather than `"hooks": {...}`.
+    let agy_existing = json!({ "impeccable": { "post_write_code": [{ "command": ".agent/skills/impeccable/scripts/impeccable hook" }] } });
+    let agy_merged = merge_hook_manifests(&agy_existing, &agy_bundle_manifest());
+    let agy_path = format!("{root}/agy.json");
+    write(&agy_path, &agy_merged.to_string());
+    assert!(file_has_platypus_hook_marker(&agy_path));
+    assert!(prune_platypus_hook_from_manifest(&agy_path).unwrap());
+    assert!(!file_has_platypus_hook_marker(&agy_path));
+    let agy_pruned: Value = serde_json::from_str(&read(&agy_path)).unwrap();
+    assert!(agy_pruned.get("platypus").is_none());
+    assert_eq!(agy_pruned["impeccable"], agy_existing["impeccable"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

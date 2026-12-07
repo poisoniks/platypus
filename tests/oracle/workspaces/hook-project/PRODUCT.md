@@ -1,4 +1,4 @@
-<!-- impeccable:product-schema 2 -->
+<!-- platypus:product-schema 2 -->
 # Product
 
 ## What it is

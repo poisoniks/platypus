@@ -27,7 +27,7 @@ function writeAll(root, files) {
 const agreeing = (v = V) => ({
   '.claude-plugin/plugin.json': { version: v },
   '.claude-plugin/marketplace.json': { plugins: [{ version: v }] },
-  'package.json': { name: 'impeccable', version: v, optionalDependencies: { '@impeccable/cli-linux-x64': v } },
+  'package.json': { name: 'platypus', version: v, optionalDependencies: { '@poisoniks/platypus-cli-linux-x64': v } },
   ENGINE_VERSION: `${v}\n`,
   'Cargo.toml': `[workspace]\nmembers = []\n\n[workspace.package]\nversion = "${v}"\n`,
   'site/pages/changelog.astro': `<span class="cf-version">v${v}</span>\n<span class="cf-version">CLI v${v}</span>\n`,
@@ -79,11 +79,11 @@ describe('release gates', () => {
     const root = fresh('versions-ok', agreeing());
     assert.equal(versionsGate(root, V).ok, true);
     assert.equal(workspaceVersion(root), V);
-    writeAll(root, { ENGINE_VERSION: '0.1.35\n', 'package.json': { version: V, optionalDependencies: { '@impeccable/cli-linux-x64': '^0.1.35' } } });
+    writeAll(root, { ENGINE_VERSION: '0.1.35\n', 'package.json': { version: V, optionalDependencies: { '@poisoniks/platypus-cli-linux-x64': '^0.1.35' } } });
     const r = versionsGate(root, V);
     assert.equal(r.ok, false);
     assert.match(r.detail, /ENGINE_VERSION says 0\.1\.35/);
-    assert.match(r.detail, /@impeccable\/cli-linux-x64 says 0\.1\.35/);
+    assert.match(r.detail, /@poisoniks\/platypus-cli-linux-x64 says 0\.1\.35/);
   });
 
   it('versions: two-version mode checks each half against its own number, and says so', () => {
@@ -91,7 +91,7 @@ describe('release gates', () => {
     writeAll(root, {
       ENGINE_VERSION: '0.1.36\n',
       'Cargo.toml': '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.36"\n',
-      'package.json': { version: '4.13.2', optionalDependencies: { '@impeccable/cli-linux-x64': '0.1.36' } },
+      'package.json': { version: '4.13.2', optionalDependencies: { '@poisoniks/platypus-cli-linux-x64': '0.1.36' } },
       '.claude-plugin/plugin.json': { version: '4.13.2' },
       '.claude-plugin/marketplace.json': { plugins: [{ version: '4.13.2' }] },
     });

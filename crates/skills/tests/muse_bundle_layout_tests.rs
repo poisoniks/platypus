@@ -8,16 +8,16 @@
 
 use std::collections::HashMap;
 
-use impeccable_common::{jsp, Io};
-use impeccable_skills::bundle::{copy_provider_skills, is_up_to_date, link_provider_skills, refresh_provider_skills};
-use impeccable_skills::providers::{is_user_only_provider, skills_dir_name, Scope, Sys};
+use platypus_common::{jsp, Io};
+use platypus_skills::bundle::{copy_provider_skills, is_up_to_date, link_provider_skills, refresh_provider_skills};
+use platypus_skills::providers::{is_user_only_provider, skills_dir_name, Scope, Sys};
 
 fn temp_root(name: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("impeccable-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp root");
     let real = dir.canonicalize().unwrap().to_string_lossy().into_owned();
     real.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(real)
@@ -41,11 +41,11 @@ fn sys_with(home: &str) -> Sys {
 }
 
 fn bundle_with_muse_skill(bundle: &str, body: &str) {
-    write(&format!("{bundle}/workspace/custom-skills/impeccable/SKILL.md"), body);
-    write(&format!("{bundle}/workspace/custom-skills/impeccable/reference/polish.md"), "polish\n");
+    write(&format!("{bundle}/workspace/custom-skills/platypus/SKILL.md"), body);
+    write(&format!("{bundle}/workspace/custom-skills/platypus/reference/polish.md"), "polish\n");
 }
 
-const SKILL: &str = "---\nname: impeccable\ndescription: design\n---\nbody\n";
+const SKILL: &str = "---\nname: platypus\ndescription: design\n---\nbody\n";
 
 #[test]
 fn muse_layout_helpers() {
@@ -67,8 +67,8 @@ fn copy_installs_muse_from_the_custom_skills_bundle_dir() {
     let copied = copy_provider_skills(&sys, &bundle, &home, &["workspace"], Some(Scope::User)).unwrap();
     assert_eq!(copied.written.len(), 1);
     assert!(copied.preserved_links.is_empty());
-    assert!(exists(&format!("{home}/workspace/custom-skills/impeccable/SKILL.md")));
-    assert!(exists(&format!("{home}/workspace/custom-skills/impeccable/reference/polish.md")));
+    assert!(exists(&format!("{home}/workspace/custom-skills/platypus/SKILL.md")));
+    assert!(exists(&format!("{home}/workspace/custom-skills/platypus/reference/polish.md")));
     assert!(!exists(&format!("{home}/workspace/skills")));
 }
 
@@ -90,7 +90,7 @@ fn is_up_to_date_actually_compares_muse_files() {
     assert!(is_up_to_date(&sys, &home, &["workspace"], &bundle, Some(Scope::User), Some(Scope::User)).unwrap());
 
     // Drifted content is not current.
-    write(&format!("{home}/workspace/custom-skills/impeccable/SKILL.md"), "drifted\n");
+    write(&format!("{home}/workspace/custom-skills/platypus/SKILL.md"), "drifted\n");
     assert!(!is_up_to_date(&sys, &home, &["workspace"], &bundle, Some(Scope::User), Some(Scope::User)).unwrap());
 }
 
@@ -104,10 +104,10 @@ fn refresh_updates_the_muse_skill() {
     let sys = sys_with(&home);
     copy_provider_skills(&sys, &bundle, &home, &["workspace"], Some(Scope::User)).unwrap();
 
-    bundle_with_muse_skill(&bundle, "---\nname: impeccable\ndescription: design\n---\nnew body\n");
+    bundle_with_muse_skill(&bundle, "---\nname: platypus\ndescription: design\n---\nnew body\n");
     let updated = refresh_provider_skills(&sys, &bundle, &home, &["workspace"], Some(Scope::User)).unwrap();
     assert_eq!(updated.len(), 1);
-    let installed = std::fs::read_to_string(format!("{home}/workspace/custom-skills/impeccable/SKILL.md")).unwrap();
+    let installed = std::fs::read_to_string(format!("{home}/workspace/custom-skills/platypus/SKILL.md")).unwrap();
     assert!(installed.contains("new body"));
 }
 
@@ -136,7 +136,7 @@ fn project_scope_still_lands_muse_in_the_global_dir() {
     // <project>/workspace/skills, which Muse does not read.
     let copied = copy_provider_skills(&sys, &bundle, &project, &["workspace"], Some(Scope::Project)).unwrap();
     assert_eq!(copied.written.len(), 1);
-    assert!(exists(&format!("{home}/workspace/custom-skills/impeccable/SKILL.md")));
+    assert!(exists(&format!("{home}/workspace/custom-skills/platypus/SKILL.md")));
     assert!(!exists(&format!("{project}/workspace")));
 }
 
@@ -162,7 +162,7 @@ fn link_lands_muse_in_the_global_dir() {
     // <project>/workspace/custom-skills.
     let result = link_provider_skills(&sys, &mut io, &bundle, &project, &["workspace"], false).unwrap();
     assert_eq!(result.linked, 1);
-    let dest = format!("{home}/workspace/custom-skills/impeccable");
+    let dest = format!("{home}/workspace/custom-skills/platypus");
     let is_link = std::fs::symlink_metadata(&dest).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     assert!(is_link, "expected a symlink at {dest}");
     assert!(exists(&format!("{dest}/SKILL.md")));
@@ -180,7 +180,7 @@ fn copy_preserves_a_linked_muse_install() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&project).unwrap();
     bundle_with_muse_skill(&bundle, SKILL);
-    bundle_with_muse_skill(&checkout, "---\nname: impeccable\ndescription: design\n---\ncheckout body\n");
+    bundle_with_muse_skill(&checkout, "---\nname: platypus\ndescription: design\n---\ncheckout body\n");
     let sys = sys_with(&home);
 
     let mut env: HashMap<String, String> = HashMap::new();
@@ -201,8 +201,8 @@ fn copy_preserves_a_linked_muse_install() {
     // The preserved link is reported separately, so the install command
     // can count Muse as satisfied instead of failing the whole run
     // with "Nothing was installed" (Greptile review on PR #1505).
-    assert_eq!(copied.preserved_links, vec![format!("{home}/workspace/custom-skills/impeccable")]);
-    let dest = format!("{home}/workspace/custom-skills/impeccable");
+    assert_eq!(copied.preserved_links, vec![format!("{home}/workspace/custom-skills/platypus")]);
+    let dest = format!("{home}/workspace/custom-skills/platypus");
     let is_link = std::fs::symlink_metadata(&dest).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     assert!(is_link, "expected the link at {dest} to survive the copy");
     let installed = std::fs::read_to_string(format!("{dest}/SKILL.md")).unwrap();
@@ -225,26 +225,26 @@ fn install_counts_a_linked_muse_install_as_satisfied() {
     // The bundle carries both providers. Claude is already copy-installed
     // in the project with identical content, so the run takes the
     // already-installed path with Muse as the only missing target.
-    write(&format!("{bundle}/.claude/skills/impeccable/SKILL.md"), SKILL);
+    write(&format!("{bundle}/.claude/skills/platypus/SKILL.md"), SKILL);
     bundle_with_muse_skill(&bundle, SKILL);
-    write(&format!("{project}/.claude/skills/impeccable/SKILL.md"), SKILL);
-    bundle_with_muse_skill(&checkout, "---\nname: impeccable\ndescription: design\n---\ncheckout body\n");
+    write(&format!("{project}/.claude/skills/platypus/SKILL.md"), SKILL);
+    bundle_with_muse_skill(&checkout, "---\nname: platypus\ndescription: design\n---\ncheckout body\n");
 
     let mut env: HashMap<String, String> = HashMap::new();
     env.insert("HOME".into(), home.clone());
     env.insert("USERPROFILE".into(), home.clone());
     env.insert("TMPDIR".into(), tmp.clone());
-    env.insert("IMPECCABLE_BUNDLE_PATH".into(), bundle.clone());
+    env.insert("PLATYPUS_BUNDLE_PATH".into(), bundle.clone());
 
-    // `impeccable link --providers=muse`: the global skill dir becomes a
+    // `platypus link --providers=muse`: the global skill dir becomes a
     // symlink into the checkout.
     let (mut io, _link_captured) = Io::captured("", std::path::PathBuf::from(&project), env.clone());
-    let code = impeccable_skills::run(
+    let code = platypus_skills::run(
         &["link".into(), "--providers=muse".into(), format!("--source={checkout}"), "-y".into()],
         &mut io,
     );
     assert_eq!(code, 0, "link failed");
-    let dest = format!("{home}/workspace/custom-skills/impeccable");
+    let dest = format!("{home}/workspace/custom-skills/platypus");
     let is_link = std::fs::symlink_metadata(&dest).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     assert!(is_link, "expected a symlink at {dest}");
 
@@ -254,7 +254,7 @@ fn install_counts_a_linked_muse_install_as_satisfied() {
     // Before the fix this printed "Nothing was installed" and exited 1
     // before the hook steps ran.
     let (mut io, captured) = Io::captured("", std::path::PathBuf::from(&project), env);
-    let code = impeccable_skills::run(
+    let code = platypus_skills::run(
         &["install".into(), "--providers=claude,muse".into(), "--scope=project".into(), "-y".into()],
         &mut io,
     );
@@ -269,5 +269,5 @@ fn install_counts_a_linked_muse_install_as_satisfied() {
     assert!(is_link, "expected the link at {dest} to survive the install");
     let installed = std::fs::read_to_string(format!("{dest}/SKILL.md")).unwrap();
     assert!(installed.contains("checkout body"));
-    assert!(exists(&format!("{project}/.claude/skills/impeccable/SKILL.md")));
+    assert!(exists(&format!("{project}/.claude/skills/platypus/SKILL.md")));
 }

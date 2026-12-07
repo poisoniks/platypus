@@ -1,8 +1,8 @@
 /**
  * Provider API keys for local dev and the opt-in provider-backed suites.
  *
- * Keys live in one shared file, ~/.config/impeccable/dev.env (mode 0600), or
- * the file IMPECCABLE_DEV_KEYS names. A real environment variable still wins,
+ * Keys live in one shared file, ~/.config/platypus/dev.env (mode 0600), or
+ * the file PLATYPUS_DEV_KEYS names. A real environment variable still wins,
  * so CI keeps passing GitHub secrets through the job env.
  *
  * Keys read from the file are handed to the caller and never written into
@@ -19,7 +19,7 @@ import path from 'node:path';
 export const PROVIDER_KEY_NAME = /(?:^|_)(?:API_KEY|AUTH_TOKEN|ACCESS_TOKEN)$/;
 
 export function devKeysFile(env = process.env) {
-  return env.IMPECCABLE_DEV_KEYS || path.join(os.homedir(), '.config', 'impeccable', 'dev.env');
+  return env.PLATYPUS_DEV_KEYS || path.join(os.homedir(), '.config', 'platypus', 'dev.env');
 }
 
 /** Parse `NAME=value` lines: optional `export `, quotes, `#` comments. */

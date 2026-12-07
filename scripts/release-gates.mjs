@@ -63,7 +63,7 @@ export function versionsGate(root, version, { engineVersion } = {}) {
   let pkg = {};
   try { pkg = readJson(root, 'package.json'); add('package.json', pkg.version); } catch { add('package.json'); }
   for (const [name, range] of Object.entries(pkg.optionalDependencies ?? {})) {
-    if (name.startsWith('@impeccable/cli-')) add(`package.json optionalDependencies ${name}`, String(range).replace(/^[^\d]*/, ''));
+    if (name.startsWith('@poisoniks/platypus-cli-')) add(`package.json optionalDependencies ${name}`, String(range).replace(/^[^\d]*/, ''));
   }
   try { add('ENGINE_VERSION', readFileSync(path.join(root, 'ENGINE_VERSION'), 'utf8').trim()); } catch { add('ENGINE_VERSION'); }
   if (existsSync(path.join(root, 'Cargo.toml'))) add('Cargo.toml [workspace.package]', workspaceVersion(root));
@@ -96,11 +96,11 @@ export function lockGate(root, { cargo = 'cargo' } = {}) {
   }
 }
 
-/** The changelog source: this repo's, else the sibling impeccable-site checkout. */
+/** The changelog source: this repo's, else the sibling platypus-site checkout. */
 export function changelogPath(root) {
   const candidates = [
     path.join(root, 'site/pages/changelog.astro'),
-    path.join(root, '..', 'impeccable-site', 'site/pages/changelog.astro'),
+    path.join(root, '..', 'platypus-site', 'site/pages/changelog.astro'),
   ];
   return candidates.find((p) => existsSync(p)) ?? null;
 }
@@ -108,12 +108,12 @@ export function changelogPath(root) {
 /**
  * Both entries exist. `file` (--changelog) is either the source
  * (site/pages/changelog.astro, `<span class="cf-version">v4.14.0</span>`) or
- * the published page (https://impeccable.style/changelog, which renders each
+ * the published page (https://example.com/changelog, which renders each
  * entry as `<article class="release" id="v4.14.0" …>` and `id="cli-v4.14.0"`),
  * so the release workflow can check it without a private checkout.
  */
 export function changelogGate(root, version, { file = changelogPath(root) } = {}) {
-  if (!file || !existsSync(file)) return refuse('no changelog found (pass --changelog, or have site/pages/changelog.astro here or in ../impeccable-site)');
+  if (!file || !existsSync(file)) return refuse('no changelog found (pass --changelog, or have site/pages/changelog.astro here or in ../platypus-site)');
   const html = readFileSync(file, 'utf8');
   const has = (label, id) =>
     html.includes(`<span class="cf-version">${label}</span>`) || new RegExp(`<article class="release[^"]*" id="${id.replace(/\./g, '\\.')}"`).test(html);

@@ -33,9 +33,9 @@ impl Steps {
         (terminal && !plain).then_some(Steps { prompt, hyperlinks: !multiplexed })
     }
 
-    /// `impeccable <verb>`, as `install` opens.
+    /// `platypus <verb>`, as `install` opens.
     pub fn header(&self, io: &mut Io, verb: &str) {
-        io.err(&format!("{} {}\n\n", self.prompt.accent(&self.prompt.bold("impeccable")), self.prompt.dim(verb)));
+        io.err(&format!("{} {}\n\n", self.prompt.accent(&self.prompt.bold("platypus")), self.prompt.dim(verb)));
     }
 
     /// `◇ title`, then each detail dim and indented under it, set apart by a blank line as install's steps are.
@@ -254,9 +254,9 @@ mod interrupt {
 }
 
 /// Whether this run keeps the plain lines whatever the terminal: `NO_COLOR`, `TERM=dumb`, CI, or
-/// `login --no-browser` (which sets IMPECCABLE_NO_BROWSER for the rest of the run).
+/// `login --no-browser` (which sets PLATYPUS_NO_BROWSER for the rest of the run).
 pub fn plain_for(io: &Io) -> bool {
-    io.env("NO_COLOR").is_some() || io.env("TERM") == Some("dumb") || io.env("CI").is_some() || io.env_truthy("IMPECCABLE_NO_BROWSER")
+    io.env("NO_COLOR").is_some() || io.env("TERM") == Some("dumb") || io.env("CI").is_some() || io.env_truthy("PLATYPUS_NO_BROWSER")
 }
 
 /// A progress label that fits on one row of a terminal `columns` wide, beside its marker and spinner.
@@ -302,7 +302,7 @@ mod tests {
     fn keeps_the_plain_lines_where_the_contract_pins_them() {
         for (env, plain) in [
             (vec![], false),
-            (vec![("IMPECCABLE_NO_BROWSER", "1")], true),
+            (vec![("PLATYPUS_NO_BROWSER", "1")], true),
             (vec![("NO_COLOR", "1")], true),
             (vec![("CI", "true")], true),
             (vec![("TERM", "dumb")], true),

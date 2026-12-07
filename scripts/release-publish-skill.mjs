@@ -7,7 +7,7 @@
  * them in place (scripts/lib/archive-patch.mjs), so every other byte, mode
  * and line ending stays as built, then sign.
  *
- *   node scripts/release-publish-skill.mjs patch  --checksums <file> --zip <universal.zip> --tgz <impeccable-X.tgz>
+ *   node scripts/release-publish-skill.mjs patch  --checksums <file> --zip <universal.zip> --tgz <platypus-X.tgz>
  *   node scripts/release-publish-skill.mjs sign   --version X.Y.Z --zip <universal.zip>
  *   node scripts/release-publish-skill.mjs verify --version X.Y.Z --zip <universal.zip> --sig <universal.zip.sig.json>
  *
@@ -43,7 +43,7 @@ export function patchArchives({ zipPath, tgzPath, text }) {
 export function checkRecorded(text) {
   const lines = text.split('\n').filter((l) => l.trim() && !l.startsWith('#'));
   const versions = new Set(lines.map((l) => l.split(/\s+/)[0]));
-  if (lines.length !== 5 || versions.size !== 1 || !lines.every((l) => /^\S+ impeccable-\S+ [0-9a-f]{64}$/.test(l))) {
+  if (lines.length !== 5 || versions.size !== 1 || !lines.every((l) => /^\S+ platypus-\S+ [0-9a-f]{64}$/.test(l))) {
     throw new Error(`the recorded engine-checksums.txt is not five lines for one engine version:\n${text}`);
   }
   return [...versions][0];

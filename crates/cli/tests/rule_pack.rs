@@ -1,7 +1,7 @@
 //! Exercise the same router downstream binaries call, with and without hooks.
-use impeccable::{run, InstalledPack};
-use impeccable_common::Io;
-use impeccable_core::{
+use platypus::{run, InstalledPack};
+use platypus_common::Io;
+use platypus_core::{
     findings::{finding_for, Finding},
     registry::Antipattern,
     rule_pack::RulePack,
@@ -104,9 +104,9 @@ fn cli_file_paths_compose_hooks_and_none_stays_empty() {
 #[test]
 fn cli_hooks_receive_source_hooks() {
     let f = Fixture::new();
-    fs::create_dir_all(f.0.join(".impeccable")).unwrap();
+    fs::create_dir_all(f.0.join(".platypus")).unwrap();
     fs::write(
-        f.0.join(".impeccable/config.json"),
+        f.0.join(".platypus/config.json"),
         r#"{"hook":{"perEditRules":"all"}}"#,
     )
     .unwrap();

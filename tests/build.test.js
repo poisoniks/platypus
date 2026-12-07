@@ -423,7 +423,7 @@ describe('skill scripts payload', () => {
 
   test('ships the launcher, VERSION, checksums, and command metadata', () => {
     for (const expected of [
-      'impeccable', 'impeccable.cmd', 'VERSION', 'command-metadata.json', 'engine-checksums.txt',
+      'platypus', 'platypus.cmd', 'VERSION', 'command-metadata.json', 'engine-checksums.txt',
     ]) {
       expect(names.has(expected)).toBe(true);
     }
@@ -432,7 +432,7 @@ describe('skill scripts payload', () => {
   test('ships the Windows launcher with CRLF line endings (#1098)', () => {
     // cmd.exe cannot resolve `call :label` in an LF-only batch file, so the
     // payload is CRLF whatever line endings this checkout holds.
-    const cmd = scripts.find((s) => s.name === 'impeccable.cmd');
+    const cmd = scripts.find((s) => s.name === 'platypus.cmd');
     expect(cmd.content).toContain('\r\n');
     expect(cmd.content).not.toMatch(/(^|[^\r])\n/);
   });
@@ -463,7 +463,7 @@ describe('skill scripts payload', () => {
   });
 
   test('the launcher is executable and VERSION matches ENGINE_VERSION', () => {
-    const launcher = scripts.find((s) => s.name === 'impeccable');
+    const launcher = scripts.find((s) => s.name === 'platypus');
     expect(launcher.content.startsWith('#!/bin/sh')).toBe(true);
     if (process.platform !== 'win32') {
       expect(launcher.mode & 0o111).not.toBe(0);
@@ -480,7 +480,7 @@ describe('degraded-mode fallback reference generation', () => {
 
   const readDegraded = (provider, configDir, role) =>
     fs.readFileSync(
-      path.join(DIST, provider, configDir, 'skills', 'impeccable', 'reference', 'degraded', `${role}.md`),
+      path.join(DIST, provider, configDir, 'skills', 'platypus', 'reference', 'degraded', `${role}.md`),
       'utf-8'
     );
 
@@ -497,7 +497,7 @@ describe('degraded-mode fallback reference generation', () => {
   });
 
   test('a build emits reference/degraded/<role>.md for every agent, prefix-stripped', () => {
-    const dir = path.join(DIST, 'codex', '.codex', 'skills', 'impeccable', 'reference', 'degraded');
+    const dir = path.join(DIST, 'codex', '.codex', 'skills', 'platypus', 'reference', 'degraded');
     const files = fs.readdirSync(dir).sort();
     expect(files).toEqual([
       'documenter.md',
@@ -525,12 +525,12 @@ describe('degraded-mode fallback reference generation', () => {
     // A synthetic agent proves the degraded path runs the same compilation as
     // ordinary reference files, with the right provider tags per target.
     const synthetic = {
-      name: 'impeccable',
+      name: 'platypus',
       description: 'synthetic',
       body: 'Synthetic skill body.',
       agents: [
         {
-          name: 'impeccable-synthetic',
+          name: 'platypus-synthetic',
           body: 'Shared body line.\n\n<codex>\nCODEX_ONLY_MARKER for the codex target.\n</codex>\n\nMore shared body.',
         },
       ],
@@ -540,7 +540,7 @@ describe('degraded-mode fallback reference generation', () => {
     transformers.transformClaudeCode([synthetic], synthDist);
     const read = (provider, configDir) =>
       fs.readFileSync(
-        path.join(synthDist, provider, configDir, 'skills', 'impeccable', 'reference', 'degraded', 'synthetic.md'),
+        path.join(synthDist, provider, configDir, 'skills', 'platypus', 'reference', 'degraded', 'synthetic.md'),
         'utf-8'
       );
     const codex = read('codex', '.codex');
@@ -577,18 +577,18 @@ describe('GitHub Copilot custom agent generation', () => {
   test('emits .github/agents/<name>.agent.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
-      'impeccable-documenter.agent.md',
-      'impeccable-finish-reviewer.agent.md',
+      'platypus-documenter.agent.md',
+      'platypus-finish-reviewer.agent.md',
     ]);
   });
 
   test('frontmatter carries only name and description, description verbatim from the source', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'skill', 'agents', 'impeccable-finish-reviewer.md'), 'utf-8');
+    const source = fs.readFileSync(path.join(ROOT, 'skill', 'agents', 'platypus-finish-reviewer.md'), 'utf-8');
     const sourceDescription = source.match(/^description:\s*(.+)$/m)[1].trim();
 
-    const content = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-finish-reviewer.agent.md'), 'utf-8');
+    const content = fs.readFileSync(path.join(AGENTS_DIR, 'platypus-finish-reviewer.agent.md'), 'utf-8');
     const frontmatter = content.split('---')[1];
-    expect(frontmatter).toContain('name: impeccable-finish-reviewer');
+    expect(frontmatter).toContain('name: platypus-finish-reviewer');
     expect(frontmatter).toContain(`description: ${sourceDescription}`);
     // Copilot has no documented equivalents for these, and omitting `tools`
     // grants access to all tools; only portable fields are emitted.
@@ -606,12 +606,12 @@ describe('GitHub Copilot custom agent generation', () => {
       expect(content).not.toMatch(/<!--\s*rule:/);
     }
     // A distinctive body phrase proves the agent body itself was inlined.
-    const reviewer = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-finish-reviewer.agent.md'), 'utf-8');
+    const reviewer = fs.readFileSync(path.join(AGENTS_DIR, 'platypus-finish-reviewer.agent.md'), 'utf-8');
     expect(reviewer).toContain('material_fixes');
   });
 
   test('degraded fallbacks still ship for the github provider alongside the real agents', () => {
-    const degradedDir = path.join(DIST, 'github', '.github', 'skills', 'impeccable', 'reference', 'degraded');
+    const degradedDir = path.join(DIST, 'github', '.github', 'skills', 'platypus', 'reference', 'degraded');
     const files = fs.readdirSync(degradedDir).sort();
     expect(files).toEqual([
       'documenter.md',
@@ -640,8 +640,8 @@ describe('Cursor subagent generation', () => {
   test('emits .cursor/agents/<name>.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
-      'impeccable-documenter.md',
-      'impeccable-finish-reviewer.md',
+      'platypus-documenter.md',
+      'platypus-finish-reviewer.md',
     ]);
   });
 
@@ -659,7 +659,7 @@ describe('Cursor subagent generation', () => {
       expect(frontmatter).not.toContain('effort:');
       expect(frontmatter).not.toContain('maxTurns:');
       // The reviewer omits Write and Edit; documenter can write.
-      if (name === 'impeccable-finish-reviewer.md') {
+      if (name === 'platypus-finish-reviewer.md') {
         expect(frontmatter).toContain('readonly: true');
       } else {
         expect(frontmatter).not.toContain('readonly:');
@@ -673,7 +673,7 @@ describe('Cursor subagent generation', () => {
       expect(content).not.toContain('{{');
       expect(content).not.toMatch(/<!--\s*rule:/);
     }
-    const documenter = fs.readFileSync(path.join(AGENTS_DIR, 'impeccable-documenter.md'), 'utf-8');
+    const documenter = fs.readFileSync(path.join(AGENTS_DIR, 'platypus-documenter.md'), 'utf-8');
     expect(documenter).toContain('reference/document.md');
   });
 });
@@ -704,12 +704,12 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
     transformers.transformGitHub(skills, DIST);
     transformers.transformGrok(skills, DIST);
     const surfaces = [
-      'codex/.codex/skills/impeccable/agents/impeccable_finish_reviewer.toml',
-      'agents/.agents/skills/impeccable/agents/impeccable_finish_reviewer.toml',
-      'claude-code/.claude/agents/impeccable-finish-reviewer.md',
-      'github/.github/agents/impeccable-finish-reviewer.agent.md',
-      'grok/.grok/agents/impeccable-finish-reviewer.md',
-      'codex/.codex/skills/impeccable/reference/degraded/finish-reviewer.md',
+      'codex/.codex/skills/platypus/agents/platypus_finish_reviewer.toml',
+      'agents/.agents/skills/platypus/agents/platypus_finish_reviewer.toml',
+      'claude-code/.claude/agents/platypus-finish-reviewer.md',
+      'github/.github/agents/platypus-finish-reviewer.agent.md',
+      'grok/.grok/agents/platypus-finish-reviewer.md',
+      'codex/.codex/skills/platypus/reference/degraded/finish-reviewer.md',
     ];
     for (const relPath of surfaces) {
       const content = fs.readFileSync(path.join(DIST, relPath), 'utf-8');
@@ -720,15 +720,15 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
 
   test('no emitted agent body carries an unresolved placeholder or a rule marker', () => {
     const synthetic = {
-      name: 'impeccable',
+      name: 'platypus',
       description: 'synthetic',
       body: 'Synthetic skill body.',
       agents: [
         {
-          name: 'impeccable-synthetic',
-          codexName: 'impeccable_synthetic',
+          name: 'platypus-synthetic',
+          codexName: 'platypus_synthetic',
           description: 'synthetic agent',
-          body: 'Run `{{scripts_path}}/impeccable embed-prompt` and ask {{model}}. See [x.md]({{reference_path}}/x.md). <!-- rule:synthetic-marker -->',
+          body: 'Run `{{scripts_path}}/platypus embed-prompt` and ask {{model}}. See [x.md]({{reference_path}}/x.md). <!-- rule:synthetic-marker -->',
         },
       ],
     };
@@ -737,9 +737,9 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
     transformers.transformClaudeCode([synthetic], synthDist);
 
     const emitted = [
-      'codex/.codex/skills/impeccable/agents/impeccable_synthetic.toml',
-      'codex/.codex/skills/impeccable/reference/degraded/synthetic.md',
-      'claude-code/.claude/agents/impeccable-synthetic.md',
+      'codex/.codex/skills/platypus/agents/platypus_synthetic.toml',
+      'codex/.codex/skills/platypus/reference/degraded/synthetic.md',
+      'claude-code/.claude/agents/platypus-synthetic.md',
     ];
     for (const relPath of emitted) {
       const content = fs.readFileSync(path.join(synthDist, relPath), 'utf-8');
@@ -747,10 +747,10 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
       expect(content).not.toMatch(/<!--\s*rule:/);
     }
     const codexToml = fs.readFileSync(
-      path.join(synthDist, 'codex/.codex/skills/impeccable/agents/impeccable_synthetic.toml'),
+      path.join(synthDist, 'codex/.codex/skills/platypus/agents/platypus_synthetic.toml'),
       'utf-8'
     );
-    expect(codexToml).toContain('.codex/skills/impeccable/scripts/impeccable embed-prompt');
+    expect(codexToml).toContain('.codex/skills/platypus/scripts/platypus embed-prompt');
     // The model name belongs to PROVIDER_PLACEHOLDERS and may change; what
     // this pins is that {{model}} resolved to something.
     expect(codexToml).toMatch(/and ask \S+\./);
@@ -770,7 +770,7 @@ describe('batch line endings', () => {
     fs.mkdirSync(path.join(dir, 'a', 'scripts'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'a', 'scripts', 'good.cmd'), '@echo off\r\ncall :x\r\n');
     fs.writeFileSync(path.join(dir, 'a', 'scripts', 'bad.cmd'), '@echo off\r\ncall :x\n');
-    fs.writeFileSync(path.join(dir, 'a', 'scripts', 'impeccable'), '#!/bin/sh\nexit 0\n');
+    fs.writeFileSync(path.join(dir, 'a', 'scripts', 'platypus'), '#!/bin/sh\nexit 0\n');
     const bad = utils.findBatchFilesWithBareLf([dir, path.join(dir, 'missing')]);
     expect(bad).toEqual([path.join(dir, 'a', 'scripts', 'bad.cmd')]);
   });

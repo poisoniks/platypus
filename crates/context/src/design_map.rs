@@ -13,12 +13,12 @@ pub const MAP_BUDGET: usize = 1600;
 /// guardrails need more than the long tail of its palette (REN-2129 gate, 17 Nov).
 pub const MAP_SIZE: usize = 2400;
 /// Marks a DESIGN.md that `design-compact` wrote as its map: `context` carries its body as written, never a map of a map.
-pub const MAP_MARKER: &str = "<!-- impeccable:design-map -->";
+pub const MAP_MARKER: &str = "<!-- platypus:design-map -->";
 const COLOR_LINE_BUDGET: usize = 240;
 /// The colour-role line is shorter: one colour per role says more than the long tail of a ramp.
 const ROLE_LINE_BUDGET: usize = 200;
 /// The sidecar `document` writes beside DESIGN.md; its `extensions.colorMeta` names each colour's role.
-const SIDECAR: &str = ".impeccable/design.json";
+const SIDECAR: &str = ".platypus/design.json";
 /// Colour roles in the order the map lists them; any other role follows in the sidecar's order.
 const ROLE_ORDER: [&str; 8] = ["primary", "interaction", "secondary", "tertiary", "surface", "neutral", "accent", "state"];
 const SCALE_LINE_BUDGET: usize = 200;
@@ -382,13 +382,13 @@ mod tests {
 
     #[test]
     fn color_roles_and_shadow_tokens_stay_with_guardrails() {
-        let root = std::env::temp_dir().join(format!("impeccable-design-map-guardrails-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(root.join(".impeccable"));
+        let root = std::env::temp_dir().join(format!("platypus-arch-map-guardrails-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(root.join(".platypus"));
         let sidecar = r##"{"extensions":{"colorMeta":{
             "kinpaku":{"role":"primary","canonical":"oklch(84% 0.19 80.46)"},
             "kinpaku-vivid":{"role":"interaction","canonical":"oklch(87% 0.20 85)"},
             "patina-deep":{"role":"secondary","canonical":"oklch(46% 0.08 188)"}}}}"##;
-        std::fs::write(root.join(".impeccable/design.json"), sidecar).unwrap();
+        std::fs::write(root.join(".platypus/design.json"), sidecar).unwrap();
         let design = "---\nname: Kinpaku\ncolors:\n  kinpaku: \"oklch(84% 0.19 80.46)\"\n  kinpaku-vivid: \"oklch(87% 0.20 85)\"\n  patina-deep: \"oklch(46% 0.08 188)\"\n---\n# Design System\n\n## Elevation & Borders\n\n- **--ks-cap-lift:** `inset 0 1px 0 oklch(100% 0 0 / 0.9), 0 1px 0 oklch(13% 0 0 / 0.14), 0 2px 3px oklch(13% 0 0 / 0.08)`\n\n## Don't\n\n- Don't use neon shadows.\n";
         let out = map(design, &root, "DESIGN.md");
         let _ = std::fs::remove_dir_all(&root);
@@ -401,14 +401,14 @@ mod tests {
 
     #[test]
     fn colour_roles_come_from_the_sidecar_primary_first() {
-        let root = std::env::temp_dir().join(format!("impeccable-design-map-roles-{}", std::process::id()));
-        std::fs::create_dir_all(root.join(".impeccable")).unwrap();
+        let root = std::env::temp_dir().join(format!("platypus-arch-map-roles-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".platypus")).unwrap();
         let sidecar = r##"{"extensions":{"colorMeta":{
             "paper":{"role":"neutral","canonical":"oklch(97% 0 0)"},
             "ink":{"role":"neutral","canonical":"oklch(15% 0 0)"},
             "warn":{"role":"state","canonical":"oklch(60% 0.2 30)"},
             "brand":{"role":"primary","canonical":"oklch(60% 0.2 40)"}}}}"##;
-        std::fs::write(root.join(".impeccable/design.json"), sidecar).unwrap();
+        std::fs::write(root.join(".platypus/design.json"), sidecar).unwrap();
         let design = "---\ncolors:\n  aaa: \"#000001\"\n  brand: \"#c8552b\"\n---\n";
         let out = map(design, &root, "DESIGN.md");
         let _ = std::fs::remove_dir_all(&root);
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn names_only_mentioned_files_that_exist_under_the_root() {
-        let root = std::env::temp_dir().join(format!("impeccable-design-map-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("platypus-arch-map-{}", std::process::id()));
         std::fs::create_dir_all(root.join("src/styles")).unwrap();
         std::fs::write(root.join("src/styles/tokens.css"), "").unwrap();
         let design = "# D\n\nTokens live in `src/styles/tokens.css`; see [the kit](src/kit.css), `../secret.css` and `/etc/hosts`.\n";

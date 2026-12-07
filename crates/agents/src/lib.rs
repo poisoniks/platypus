@@ -548,7 +548,7 @@ fn secure_lock_file(path: &Path, file: &fs::File) -> Result<(), (&'static str, S
 mod tests;
 
 /// Validate `spec` and run one verb on it (`plan`, `apply`, `status`, `undo`), as
-/// `impeccable agents <verb> --spec` does, for callers in this workspace that build
+/// `platypus agents <verb> --spec` does, for callers in this workspace that build
 /// their spec in code. Errors are `(code, message)`.
 pub fn run_spec(verb: &str, spec: &Spec) -> Result<Value, (String, String)> {
     cli::validate(spec).map_err(|m| ("invalid_request".to_string(), m))?;
@@ -608,7 +608,7 @@ pub fn installed_specs(owner: &str) -> Result<Installed, (String, String)> {
 }
 
 /// Roll back any pending transaction of `spec`'s installation (an apply that stopped
-/// part way), as `impeccable agents recover` does.
+/// part way), as `platypus agents recover` does.
 pub fn recover_spec(spec: &Spec) -> Result<Value, (String, String)> {
     run_spec("recover", spec)
 }

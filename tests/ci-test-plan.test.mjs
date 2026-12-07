@@ -12,7 +12,7 @@ describe('ci-test-plan', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
     const protocol = workflow.split('\n  skill-behavior:')[1] ?? '';
     assert.match(protocol, /bun run fetch:engine/);
-    assert.doesNotMatch(protocol, /IMPECCABLE_SKILL_BEHAVIOR_MODELS:/, 'protocol coverage must retain the multi-family defaults');
+    assert.doesNotMatch(protocol, /PLATYPUS_SKILL_BEHAVIOR_MODELS:/, 'protocol coverage must retain the multi-family defaults');
     assert.match(protocol, /GOOGLE_CLOUD_API_KEY:/);
     assert.match(protocol, /ANTHROPIC_API_KEY:/);
   });
@@ -103,7 +103,7 @@ describe('ci-test-plan', () => {
 });
 
 function runPlan(env) {
-  const tmp = mkdtempSync(join(tmpdir(), 'impeccable-ci-plan-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'platypus-ci-plan-'));
   const outputPath = join(tmp, 'github-output');
   try {
     const result = spawnSync(process.execPath, [SCRIPT], {

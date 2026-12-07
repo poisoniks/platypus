@@ -3,8 +3,8 @@
 //! Every release lands on beta; stable moves only when a beta build is promoted.
 //! The channel decides which `/api/version` field the boot update check compares
 //! against, which signed bundle `install` and `update` download, and the channel
-//! slot of the client header. Resolution: `IMPECCABLE_CHANNEL`, then `"channel"`
-//! in `~/.impeccable/config.json`, then stable. Anything but `beta` or `stable`
+//! slot of the client header. Resolution: `PLATYPUS_CHANNEL`, then `"channel"`
+//! in `~/.platypus/config.json`, then stable. Anything but `beta` or `stable`
 //! reads as stable, so a typo never moves anyone onto beta.
 
 use crate::jsp;
@@ -36,7 +36,7 @@ impl std::fmt::Display for RecordError {
 }
 
 pub fn user_config_path(env: &Env) -> String {
-    jsp::join(&[&crate::util::homedir(env), ".impeccable", "config.json"])
+    jsp::join(&[&crate::util::homedir(env), ".platypus", "config.json"])
 }
 
 fn unique_suffix() -> String {
@@ -126,7 +126,7 @@ pub fn update_user_config(
     change: impl FnOnce(&mut Map<String, Value>) -> bool,
 ) -> Result<Recorded, RecordError> {
     let path = user_config_path(env);
-    let dir = jsp::join(&[&crate::util::homedir(env), ".impeccable"]);
+    let dir = jsp::join(&[&crate::util::homedir(env), ".platypus"]);
     let write_err = |e: std::io::Error| RecordError::Write(format!("{}: {}", path, e));
     std::fs::create_dir_all(&dir).map_err(write_err)?;
     let target = write_target(&path);
@@ -137,7 +137,7 @@ pub fn update_user_config(
         Err(e) => {
             return Err(RecordError::Unreadable(format!(
                 "{} could not be read ({})",
-                impeccable_common::jsp::to_posix(&path),
+                platypus_common::jsp::to_posix(&path),
                 e
             )))
         }
@@ -146,13 +146,13 @@ pub fn update_user_config(
             Ok(_) => {
                 return Err(RecordError::Unreadable(format!(
                     "{} is not a JSON object",
-                    impeccable_common::jsp::to_posix(&path)
+                    platypus_common::jsp::to_posix(&path)
                 )))
             }
             Err(e) => {
                 return Err(RecordError::Unreadable(format!(
                     "{} is not valid JSON ({})",
-                    impeccable_common::jsp::to_posix(&path),
+                    platypus_common::jsp::to_posix(&path),
                     e
                 )))
             }
@@ -199,7 +199,7 @@ pub fn saved(env: &Env) -> Option<Channel> {
 
 /// The channel this process follows.
 pub fn resolve(env: &Env) -> Channel {
-    if let Some(c) = env.get("IMPECCABLE_CHANNEL").filter(|v| !v.is_empty()) {
+    if let Some(c) = env.get("PLATYPUS_CHANNEL").filter(|v| !v.is_empty()) {
         return Channel::parse(c).unwrap_or(Channel::Stable);
     }
     saved(env).unwrap_or(Channel::Stable)
@@ -257,7 +257,7 @@ mod tests {
         }
     }
     fn temp_home(name: &str) -> TempHome {
-        let dir = std::env::temp_dir().join(format!("impeccable-channel-{}-{}", name, std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-channel-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempHome(dir)
@@ -288,15 +288,15 @@ mod tests {
         assert_eq!(resolve(&env_with_home(home.path(), &[])), Channel::Stable);
         save(&env_with_home(home.path(), &[]), Channel::Beta).unwrap();
         assert_eq!(resolve(&env_with_home(home.path(), &[])), Channel::Beta);
-        assert_eq!(resolve(&env_with_home(home.path(), &[("IMPECCABLE_CHANNEL", "stable")])), Channel::Stable);
-        assert_eq!(resolve(&env_with_home(home.path(), &[("IMPECCABLE_CHANNEL", "nightly")])), Channel::Stable);
-        assert_eq!(resolve(&env_with_home(home.path(), &[("IMPECCABLE_CHANNEL", "")])), Channel::Beta);
+        assert_eq!(resolve(&env_with_home(home.path(), &[("PLATYPUS_CHANNEL", "stable")])), Channel::Stable);
+        assert_eq!(resolve(&env_with_home(home.path(), &[("PLATYPUS_CHANNEL", "nightly")])), Channel::Stable);
+        assert_eq!(resolve(&env_with_home(home.path(), &[("PLATYPUS_CHANNEL", "")])), Channel::Beta);
     }
 
     #[test]
     fn save_keeps_other_keys_and_reports_no_change() {
         let home = temp_home("keep");
-        let cfg = home.path().join(".impeccable/config.json");
+        let cfg = home.path().join(".platypus/config.json");
         std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
         std::fs::write(&cfg, r#"{"telemetry": false, "polishAlign": true}"#).unwrap();
         let env = env_with_home(home.path(), &[]);
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn save_refuses_an_unreadable_config() {
         let home = temp_home("unreadable");
-        let cfg = home.path().join(".impeccable/config.json");
+        let cfg = home.path().join(".platypus/config.json");
         std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
         std::fs::write(&cfg, "not json").unwrap();
         assert!(matches!(save(&env_with_home(home.path(), &[]), Channel::Beta), Err(RecordError::Unreadable(_))));

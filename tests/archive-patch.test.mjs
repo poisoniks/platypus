@@ -30,10 +30,10 @@ function tree(root) {
     fs.writeFileSync(path.join(root, rel), body);
     if (mode) fs.chmodSync(path.join(root, rel), mode);
   };
-  write('.claude/skills/impeccable/scripts/impeccable', '#!/bin/sh\necho hi\n', 0o755);
-  write('.claude/skills/impeccable/scripts/engine-checksums.txt', 'old claude\n');
-  write('.agents/skills/impeccable/scripts/engine-checksums.txt', 'old agents\n');
-  write('.claude/skills/impeccable/SKILL.md', '# Impeccable\n'.repeat(200));
+  write('.claude/skills/platypus/scripts/platypus', '#!/bin/sh\necho hi\n', 0o755);
+  write('.claude/skills/platypus/scripts/engine-checksums.txt', 'old claude\n');
+  write('.agents/skills/platypus/scripts/engine-checksums.txt', 'old agents\n');
+  write('.claude/skills/platypus/SKILL.md', '# Platypus\n'.repeat(200));
 }
 
 describe('archive patching', () => {
@@ -46,21 +46,21 @@ describe('archive patching', () => {
     await createProviderZip(path.join(dist, 'universal'), dist, 'universal');
     const before = fs.readFileSync(path.join(dist, 'universal.zip'));
     const { zip, replaced } = patchZip(before, (n) => n.endsWith('/engine-checksums.txt'), 'NEW\n');
-    assert.deepEqual(replaced.sort(), ['.agents/skills/impeccable/scripts/engine-checksums.txt', '.claude/skills/impeccable/scripts/engine-checksums.txt']);
-    assert.equal(readZipEntry(zip, '.claude/skills/impeccable/scripts/engine-checksums.txt').toString(), 'NEW\n');
-    assert.equal(readZipEntry(zip, '.claude/skills/impeccable/SKILL.md').toString(), '# Impeccable\n'.repeat(200));
+    assert.deepEqual(replaced.sort(), ['.agents/skills/platypus/scripts/engine-checksums.txt', '.claude/skills/platypus/scripts/engine-checksums.txt']);
+    assert.equal(readZipEntry(zip, '.claude/skills/platypus/scripts/engine-checksums.txt').toString(), 'NEW\n');
+    assert.equal(readZipEntry(zip, '.claude/skills/platypus/SKILL.md').toString(), '# Platypus\n'.repeat(200));
     const modes = Object.fromEntries(zipEntries(zip).map((e) => [e.name, e.mode]));
-    assert.equal(modes['.claude/skills/impeccable/scripts/impeccable'], 0o755);
+    assert.equal(modes['.claude/skills/platypus/scripts/platypus'], 0o755);
     assert.deepEqual(zipEntries(zip).map((e) => e.name), zipEntries(before).map((e) => e.name));
     assert.throws(() => patchZip(before, () => false, 'x'), /nothing to patch/);
     if (has('unzip')) {
       const out = path.join(tmp, 'patched.zip');
       fs.writeFileSync(out, zip);
       execFileSync('unzip', ['-tq', out]);
-      assert.equal(execFileSync('unzip', ['-p', out, '.agents/skills/impeccable/scripts/engine-checksums.txt'], { encoding: 'utf8' }), 'NEW\n');
+      assert.equal(execFileSync('unzip', ['-p', out, '.agents/skills/platypus/scripts/engine-checksums.txt'], { encoding: 'utf8' }), 'NEW\n');
       const x = path.join(tmp, 'x');
       execFileSync('unzip', ['-q', out, '-d', x]);
-      assert.equal(fs.statSync(path.join(x, '.claude/skills/impeccable/scripts/impeccable')).mode & 0o777, 0o755);
+      assert.equal(fs.statSync(path.join(x, '.claude/skills/platypus/scripts/platypus')).mode & 0o777, 0o755);
     }
   });
 

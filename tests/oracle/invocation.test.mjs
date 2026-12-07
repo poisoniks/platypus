@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildInvocation } from './lib.mjs';
 import contextCases from './cases/context.mjs';
 
-const opts = { impl: 'bin', bin: '/test/impeccable', ws: '/test/workspace', isolatedHome: '/test/home' };
+const opts = { impl: 'bin', bin: '/test/platypus', ws: '/test/workspace', isolatedHome: '/test/home' };
 
 test('every oracle verb isolates home and disables staleness checks by default', () => {
   for (const verb of ['context', 'detect', 'doctor']) {

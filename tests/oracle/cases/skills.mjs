@@ -21,31 +21,31 @@ export default [
   // --channel (REN-2841): a bad or missing value exits 1 before anything is
   // written; a valid one is saved in the user config (other keys kept) before
   // the update looks for installs, so it sticks even with nothing to update.
-  { id: 'skills-install-channel-unknown', verb: 'install', args: ['--channel', 'nightly', '-y'], files: ['.oracle-home/.impeccable/**'] },
-  { id: 'skills-update-channel-missing-value', verb: 'update', args: ['--channel'], files: ['.oracle-home/.impeccable/**'] },
+  { id: 'skills-install-channel-unknown', verb: 'install', args: ['--channel', 'nightly', '-y'], files: ['.oracle-home/.platypus/**'] },
+  { id: 'skills-update-channel-missing-value', verb: 'update', args: ['--channel'], files: ['.oracle-home/.platypus/**'] },
   {
     id: 'skills-update-channel-beta-saved',
     verb: 'update',
     args: ['--channel=beta', '-y'],
     setup: (ws) => {
       fs.mkdirSync(path.join(ws, '.git'), { recursive: true });
-      fs.mkdirSync(path.join(ws, '.oracle-home/.impeccable'), { recursive: true });
-      fs.writeFileSync(path.join(ws, '.oracle-home/.impeccable/config.json'), '{"telemetry": false}\n');
+      fs.mkdirSync(path.join(ws, '.oracle-home/.platypus'), { recursive: true });
+      fs.writeFileSync(path.join(ws, '.oracle-home/.platypus/config.json'), '{"telemetry": false}\n');
     },
-    env: { IMPECCABLE_CHANNEL: 'stable' },
-    files: ['.oracle-home/.impeccable/**'],
+    env: { PLATYPUS_CHANNEL: 'stable' },
+    files: ['.oracle-home/.platypus/**'],
   },
   { id: 'skills-check-help', verb: 'check', args: ['--help'] },
   { id: 'skills-namespace-install-help', verb: 'skills', args: ['install', '--help'] },
   { id: 'skills-namespace-check-help-short', verb: 'skills', args: ['check', '-h'] },
-  // An Impeccable skill under `.codex/skills` is not an install target, so
+  // An Platypus skill under `.codex/skills` is not an install target, so
   // `update` finds nothing to refresh and names the copy before the install
   // pointer (#1391). Offline: the no-target path exits before any download.
   {
     id: 'skills-update-codex-skills-dir', verb: 'update', workspace: 'ctx-empty',
     setup: (ws) => {
-      fs.mkdirSync(path.join(ws, '.codex/skills/impeccable'), { recursive: true });
-      fs.writeFileSync(path.join(ws, '.codex/skills/impeccable/SKILL.md'), '---\nname: impeccable\nversion: 3.9.1\n---\n');
+      fs.mkdirSync(path.join(ws, '.codex/skills/platypus'), { recursive: true });
+      fs.writeFileSync(path.join(ws, '.codex/skills/platypus/SKILL.md'), '---\nname: platypus\nversion: 3.9.1\n---\n');
     },
     args: ['-y'],
     files: ['.codex/**'],
@@ -57,7 +57,7 @@ export default [
     id: 'skills-install-replit-project', verb: 'install', workspace: 'skills-replit',
     setup: (ws) => fs.mkdirSync(path.join(ws, '.agents')),
     stdin: '1\n\n',
-    env: { IMPECCABLE_BUNDLE_PATH: '<WS>/no-such-bundle' },
-    files: ['.agents/**', '.codex/**', '.impeccable/**'],
+    env: { PLATYPUS_BUNDLE_PATH: '<WS>/no-such-bundle' },
+    files: ['.agents/**', '.codex/**', '.platypus/**'],
   },
 ];

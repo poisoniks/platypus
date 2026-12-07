@@ -77,7 +77,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: impeccable-build-node-${{ matrix.node-version }}
+          name: platypus-build-node-${{ matrix.node-version }}
           path: |
             dist/
           retention-days: 7
@@ -211,18 +211,18 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build the engine from source
-        run: cargo build --release -p impeccable
+        run: cargo build --release -p platypus
 
       - name: Replay oracle goldens
         env:
-          IMPECCABLE_BIN: ${{ github.workspace }}/target/release/impeccable
+          PLATYPUS_BIN: ${{ github.workspace }}/target/release/platypus
         run: node tests/oracle/run.mjs
 
   # Release-order guard (triage decision D4). Verifies that the engine release for
   # the pinned ENGINE_VERSION is fully published — the five dist binaries + .sha256
-  # AND the five @impeccable/cli-<os>-<arch> npm platform packages — before a skill
+  # AND the five @poisoniks/platypus-cli-<os>-<arch> npm platform packages — before a skill
   # release/merge that depends on them. The launcher, npm shim, and
-  # `impeccable install` all dead-end without those assets.
+  # `platypus install` all dead-end without those assets.
   #
   # A hard gate since engine-v0.1.0 shipped: the assets for the pinned
   # ENGINE_VERSION must exist before a skill/CLI release or a merge that bumps the
@@ -248,7 +248,7 @@ jobs:
         # Only when the check itself failed, so a checkout or setup failure keeps its own error.
         if: failure() && steps.check.outcome == 'failure'
         run: |
-          echo "::error title=Engine release not ready::The engine release for v$(cat ENGINE_VERSION) is not fully published (engine-v$(cat ENGINE_VERSION) release assets and/or the @impeccable/cli-<os>-<arch> npm platform packages). Publish the engine (bun run release:engine) and the platform packages (bun run release:platform-packages) before bumping ENGINE_VERSION on main or releasing the skill/CLI. If only engine-checksums.txt is named, run node scripts/check-engine-release.mjs --record and commit it."
+          echo "::error title=Engine release not ready::The engine release for v$(cat ENGINE_VERSION) is not fully published (engine-v$(cat ENGINE_VERSION) release assets and/or the @poisoniks/platypus-cli-<os>-<arch> npm platform packages). Publish the engine (bun run release:engine) and the platform packages (bun run release:platform-packages) before bumping ENGINE_VERSION on main or releasing the skill/CLI. If only engine-checksums.txt is named, run node scripts/check-engine-release.mjs --record and commit it."
 
   test:
     runs-on: ubuntu-latest
@@ -291,7 +291,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build the engine
-        run: cargo build --release -p impeccable
+        run: cargo build --release -p platypus
 
       - name: Run remote CLI E2E smoke
         run: bun run test:cli-remote-e2e

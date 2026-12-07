@@ -35,7 +35,7 @@ const COMPONENTS = {
     tagPrefix: 'skill-v',
     label: 'Skill',
     changelogLabel: 'v',
-    // The skill's launcher and `impeccable install` dead-end without the engine
+    // The skill's launcher and `platypus install` dead-end without the engine
     // release for the pinned ENGINE_VERSION. Enforce release order (D4).
     engineGated: true,
     buildCmd: 'bun run build:release',
@@ -43,23 +43,23 @@ const COMPONENTS = {
     // The ChatGPT listing is uploaded by hand and lags every release it misses (#1023).
     postReleaseHint:
       'Run `bun run release:cli` and `npm publish` at this version, then upload `dist/openai-plugin.zip` to the OpenAI plugin submission (docs/openai-plugin-submission.md) to update the ChatGPT listing.',
-    tweetHeader: (v) => `Impeccable v${v} is out.`,
-    tweetCta: 'Install / update: npx impeccable install',
+    tweetHeader: (v) => `Platypus v${v} is out.`,
+    tweetCta: 'Install / update: npx @poisoniks/platypus install',
   },
   cli: {
     manifest: 'package.json',
     tagPrefix: 'cli-v',
     label: 'CLI',
     changelogLabel: 'CLI v',
-    // The npm shim resolves the engine binary through the @impeccable/cli-<os>-<arch>
+    // The npm shim resolves the engine binary through the @poisoniks/platypus-cli-<os>-<arch>
     // platform packages (pinned at ENGINE_VERSION) and the dist channel; publishing
-    // it before those exist strands `npx impeccable`. Enforce release order (D4).
+    // it before those exist strands `npx @poisoniks/platypus`. Enforce release order (D4).
     engineGated: true,
     buildCmd: null,
     artifacts: [],
     postReleaseHint: 'Run `npm publish` next to push the package to the npm registry.',
-    tweetHeader: (v) => `Impeccable CLI v${v} is out.`,
-    tweetCta: 'npm i -g impeccable',
+    tweetHeader: (v) => `Platypus CLI v${v} is out.`,
+    tweetCta: 'npm i -g @poisoniks/platypus',
   },
   engine: {
     // Version comes from the root ENGINE_VERSION file, not a JSON manifest;
@@ -185,7 +185,7 @@ if (cfg.sibling) {
 // It runs before the asset probe below. The local tag must be origin's, the one
 // CI built from, or the diff would compare against the wrong tree. Diffing
 // against the working tree (not HEAD) counts tracked uncommitted edits too. Set
-// IMPECCABLE_SKIP_ENGINE_SOURCE_CHECK=1 only when the changes cannot reach the
+// PLATYPUS_SKIP_ENGINE_SOURCE_CHECK=1 only when the changes cannot reach the
 // shipped binary, such as test-only edits under crates/. The paths outside the
 // workspace are the files the crates compile in with include_str! or
 // include_bytes!; tests/release.test.mjs fails when one is missing here.
@@ -193,7 +193,7 @@ const ENGINE_SOURCE_PATHS = [
   'crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
   'scripts/bundle-signing-keys.json',
 ];
-if (cfg.engineGated && process.env.IMPECCABLE_SKIP_ENGINE_SOURCE_CHECK !== '1') {
+if (cfg.engineGated && process.env.PLATYPUS_SKIP_ENGINE_SOURCE_CHECK !== '1') {
   const engineTag = `engine-v${readEngineVersion(repoRoot)}`;
   step(`Verifying engine source is unchanged since ${engineTag}`);
   const originTag = run(`git ls-remote --tags origin "refs/tags/${engineTag}"`).split('\t')[0];
@@ -219,16 +219,16 @@ if (cfg.engineGated && process.env.IMPECCABLE_SKIP_ENGINE_SOURCE_CHECK !== '1') 
   }
   ok(`engine source unchanged since ${engineTag}`);
 } else if (cfg.engineGated) {
-  step('Skipping engine source guard (IMPECCABLE_SKIP_ENGINE_SOURCE_CHECK=1)');
+  step('Skipping engine source guard (PLATYPUS_SKIP_ENGINE_SOURCE_CHECK=1)');
 }
 
 // Release-order guard (triage decision D4). Engine-gated components refuse to
 // tag/publish until the engine release for the pinned ENGINE_VERSION is fully
-// live: the five engine-v<version> release binaries + .sha256 and the five @impeccable/cli-<os>-<arch>
+// live: the five engine-v<version> release binaries + .sha256 and the five @poisoniks/platypus-cli-<os>-<arch>
 // npm platform packages. Without this the launcher, the npm shim, and
-// `impeccable install` all dead-end. Set IMPECCABLE_SKIP_ENGINE_CHECK=1 only
+// `platypus install` all dead-end. Set PLATYPUS_SKIP_ENGINE_CHECK=1 only
 // when you know the assets exist and the registry probe is unreachable.
-if (cfg.engineGated && process.env.IMPECCABLE_SKIP_ENGINE_CHECK !== '1') {
+if (cfg.engineGated && process.env.PLATYPUS_SKIP_ENGINE_CHECK !== '1') {
   const engineVersion = readEngineVersion(repoRoot);
   step(`Verifying engine v${engineVersion} release assets are published (D4 release-order guard)`);
   const result = await checkEngineRelease({ version: engineVersion });
@@ -237,14 +237,14 @@ if (cfg.engineGated && process.env.IMPECCABLE_SKIP_ENGINE_CHECK !== '1') {
     for (const m of result.missing) console.error(`    · ${m.what}\n        ${m.url}`);
     fail(
       `Refusing to release ${cfg.label} ${version}: engine v${engineVersion} is not fully published.\n` +
-      `  Publish engine v${engineVersion} (bun run release:engine) AND the five @impeccable/cli-<os>-<arch>\n` +
+      `  Publish engine v${engineVersion} (bun run release:engine) AND the five @poisoniks/platypus-cli-<os>-<arch>\n` +
       '  npm platform packages first. Ordering: engine release → platform packages → skill/CLI release.\n' +
       '  See CLAUDE.md "Releases" and the engine repo docs/REVIEW-TRIAGE.md D4.'
     );
   }
   ok(`engine v${engineVersion} release assets all present`);
 } else if (cfg.engineGated) {
-  step('Skipping engine release-order guard (IMPECCABLE_SKIP_ENGINE_CHECK=1)');
+  step('Skipping engine release-order guard (PLATYPUS_SKIP_ENGINE_CHECK=1)');
 }
 
 const tag = `${cfg.tagPrefix}${version}`;
@@ -294,11 +294,11 @@ if (remoteTags.split('\n').some((line) => line.endsWith(`refs/tags/${tag}`))) {
 ok('tag is free');
 
 step(`Extracting changelog entry for "${cfg.changelogLabel}${version}"`);
-// The site (and its changelog) lives in the private impeccable-site repo;
+// The site (and its changelog) lives in the private platypus-site repo;
 // fall back to a sibling checkout when releasing from the public repo.
 const changelogCandidates = [
   path.join(repoRoot, 'site/pages/changelog.astro'),
-  path.join(repoRoot, '..', 'impeccable-site', 'site/pages/changelog.astro'),
+  path.join(repoRoot, '..', 'platypus-site', 'site/pages/changelog.astro'),
 ];
 const changelogSource = changelogCandidates.find(p => existsSync(p)) || changelogCandidates[0];
 const changelogHtml = readFileSync(changelogSource, 'utf8');
@@ -395,7 +395,7 @@ if (beta) {
     console.log(`  Then the CLI: node scripts/release.mjs cli --channel beta from this branch, and npm publish (publishConfig sends it to the beta tag).`);
   } else {
     console.log('  npm publish from this branch: publishConfig.tag sends it to the beta dist-tag.');
-    console.log(`  Check: npm view impeccable@beta version should print ${version}, and npm view impeccable version should not.`);
+    console.log(`  Check: npm view platypus@beta version should print ${version}, and npm view platypus version should not.`);
   }
 }
 if (cfg.postReleaseHint && !beta) {
@@ -403,7 +403,7 @@ if (cfg.postReleaseHint && !beta) {
 }
 
 const tweet = renderTweet(cfg, version, entryHtml, tag);
-console.log(`\n--- Tweet (${tweet.length}/${TWEET_LIMIT} chars) for @impeccable_ai ---`);
+console.log(`\n--- Tweet (${tweet.length}/${TWEET_LIMIT} chars) for @platypus_ai ---`);
 console.log(tweet);
 console.log('--- end tweet ---');
 
@@ -489,7 +489,7 @@ async function releaseEngine() {
 
   step('Checking package.json optionalDependencies pin the same engine version');
   const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-  const pins = Object.entries(pkg.optionalDependencies || {}).filter(([name]) => name.startsWith('@impeccable/cli-'));
+  const pins = Object.entries(pkg.optionalDependencies || {}).filter(([name]) => name.startsWith('@poisoniks/platypus-cli-'));
   const wrong = pins.filter(([, range]) => String(range).replace(/^[^\d]*/, '') !== version);
   if (wrong.length) fail(`package.json pins ${wrong.map(([n, r]) => `${n}@${r}`).join(', ')}; expected ${version}. Bump them with ENGINE_VERSION.`);
   ok(`${pins.length} platform package pins agree`);
@@ -543,5 +543,5 @@ async function releaseEngine() {
   console.log(`\n✓ Engine ${version} tagged as ${tag}`);
   console.log(`\n→ Next step: watch the release-engine workflow (${REPO_URL}/actions/workflows/release-engine.yml).`);
   console.log(`  It publishes the five binaries + .sha256 as ${REPO_URL}/releases/tag/${tag}.`);
-  console.log('  Then publish the five @impeccable/cli-<os>-<arch> npm platform packages with `bun run release:platform-packages`, then release the CLI/skill.');
+  console.log('  Then publish the five @poisoniks/platypus-cli-<os>-<arch> npm platform packages with `bun run release:platform-packages`, then release the CLI/skill.');
 }

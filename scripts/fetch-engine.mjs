@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
  * Fetch the pinned engine binary (root ENGINE_VERSION) for one or every
- * platform into skill/scripts/bin/<os>-<arch>/impeccable[.exe], the sibling
- * layout the launcher (skill/scripts/impeccable) looks in first.
+ * platform into skill/scripts/bin/<os>-<arch>/platypus[.exe], the sibling
+ * layout the launcher (skill/scripts/platypus) looks in first.
  *
  *   node scripts/fetch-engine.mjs                # current platform
  *   node scripts/fetch-engine.mjs --all          # every release target
  *   node scripts/fetch-engine.mjs --target linux-x64 [--target ...]
- *   node scripts/fetch-engine.mjs --dest <dir>   # <dir>/<os>-<arch>/impeccable[.exe]
+ *   node scripts/fetch-engine.mjs --dest <dir>   # <dir>/<os>-<arch>/platypus[.exe]
  *   node scripts/fetch-engine.mjs --lenient      # a target that cannot be fetched warns instead of failing
  *
  * Environment (same names the launcher honors):
- *   IMPECCABLE_DOWNLOAD_BASE  release channel root (default: the public repo's GitHub Releases)
- *   IMPECCABLE_BIN            copy this local binary for the current platform instead of downloading
+ *   PLATYPUS_DOWNLOAD_BASE  release channel root (default: the public repo's GitHub Releases)
+ *   PLATYPUS_BIN            copy this local binary for the current platform instead of downloading
  *
- * The URL scheme is the launcher's: <base>/engine-v<version>/impeccable-<os>-<arch>[.exe].
+ * The URL scheme is the launcher's: <base>/engine-v<version>/platypus-<os>-<arch>[.exe].
  * Every download is verified against the line for its version and asset in
  * skill/scripts/engine-checksums.txt; no line means no download.
  */
@@ -39,14 +39,14 @@ export function currentTarget() {
 }
 
 export function binaryName(target) {
-  return target.startsWith('windows-') ? 'impeccable.exe' : 'impeccable';
+  return target.startsWith('windows-') ? 'platypus.exe' : 'platypus';
 }
 
 export function assetName(target) {
-  return `impeccable-${target}${target.startsWith('windows-') ? '.exe' : ''}`;
+  return `platypus-${target}${target.startsWith('windows-') ? '.exe' : ''}`;
 }
 
-export function assetUrl(version, target, base = process.env.IMPECCABLE_DOWNLOAD_BASE || DEFAULT_DOWNLOAD_BASE) {
+export function assetUrl(version, target, base = process.env.PLATYPUS_DOWNLOAD_BASE || DEFAULT_DOWNLOAD_BASE) {
   return `${base.replace(/\/$/, '')}/engine-v${version}/${assetName(target)}`;
 }
 
@@ -101,9 +101,9 @@ function install(buffer, target, dest) {
  * unavailable or its checksum does not match.
  */
 export async function fetchEngine(target, { version = readEngineVersion(), dest, base, root } = {}) {
-  const local = process.env.IMPECCABLE_BIN;
+  const local = process.env.PLATYPUS_BIN;
   if (local && target === currentTarget()) {
-    if (!fs.existsSync(local)) throw new Error(`IMPECCABLE_BIN points at a missing file: ${local}`);
+    if (!fs.existsSync(local)) throw new Error(`PLATYPUS_BIN points at a missing file: ${local}`);
     return install(fs.readFileSync(local), target, dest);
   }
   const checksum = expectedChecksum(version, target, root);

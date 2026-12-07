@@ -1,7 +1,7 @@
 //! `scan_listing` as a host drives it: fetch what each pass wants until it
 //! wants nothing. (The CLI's own tests check it against a disk scan of the
 //! same checkout.)
-use impeccable_foundations_scan::{
+use platypus_foundations_scan::{
     scan_listing, ListingOptions, ListingScan, Outcome, State, MAX_FILE,
 };
 use std::collections::BTreeMap;

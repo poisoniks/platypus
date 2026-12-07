@@ -1,9 +1,9 @@
 //! Current hook entries shared by status, context and hooks on.
 use serde_json::{Map, Value};
 const TIMEOUT_SECONDS: i64 = 5;
-const STATUS_MESSAGE: &str = "Checking UI changes";
+const STATUS_MESSAGE: &str = "Checking backend changes";
 const STOP_TIMEOUT_SECONDS: i64 = 30;
-const STOP_STATUS_MESSAGE: &str = "Design deep pass";
+const STOP_STATUS_MESSAGE: &str = "Architecture deep pass";
 fn obj(pairs: Vec<(&str, Value)>) -> Value {
     let mut m = Map::new();
     for (k, v) in pairs {
@@ -64,11 +64,11 @@ fn stop_manifest_entry_with_windows(command: &str, windows: &str) -> Value {
 /// Each carries the installer's existence guard (`guardedLauncher` in
 /// `transformers/hooks.js`, #399): a copy in user-level settings exits 0 where
 /// the launcher is absent, and a present launcher keeps its own exit code.
-const CLAUDE_LAUNCHER: &str = "${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable";
-const AGENTS_LAUNCHER: &str = ".agents/skills/impeccable/scripts/impeccable";
-const CURSOR_LAUNCHER: &str = ".cursor/skills/impeccable/scripts/impeccable";
-const GITHUB_LAUNCHER: &str = "$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable";
-const GROK_LAUNCHER: &str = ".grok/skills/impeccable/scripts/impeccable";
+const CLAUDE_LAUNCHER: &str = "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus";
+const AGENTS_LAUNCHER: &str = ".agents/skills/platypus/scripts/platypus";
+const CURSOR_LAUNCHER: &str = ".cursor/skills/platypus/scripts/platypus";
+const GITHUB_LAUNCHER: &str = "$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus";
+const GROK_LAUNCHER: &str = ".grok/skills/platypus/scripts/platypus";
 
 fn guarded_hook_command(launcher: &str) -> String {
     crate::hook_markers::guarded_launcher_hook_command(&format!("\"{launcher}\""), "hook")
@@ -87,7 +87,7 @@ pub struct ManifestTarget {
 
 const SESSION_STATUS_MESSAGE: &str = "Preparing build session";
 
-pub const CLAUDE_MANIFEST_DESCRIPTION: &str = "Impeccable design detector: immediate-tier checks after Edit/Write on UI files, full-rule deep pass on Stop.";
+pub const CLAUDE_MANIFEST_DESCRIPTION: &str = "Platypus backend detector: immediate-tier checks after Edit/Write, full-rule deep pass on Stop.";
 
 /// The Claude Code manifest, the same entries `buildClaudeSettingsManifest`
 /// writes at install (pinned against `tests/fixtures/hook-manifests/claude-settings.json`
@@ -169,7 +169,7 @@ fn agents_manifest() -> Value {
 }
 
 /// Cursor runs the post-edit design hook like the other harnesses (the
-/// before-edit gate is retired). `merge_hook_manifests` strips Impeccable
+/// before-edit gate is retired). `merge_hook_manifests` strips Platypus
 /// entries from every event, so `on` also drops a leftover `preToolUse`
 /// gate entry while writing this one.
 fn cursor_manifest() -> Value {
@@ -203,7 +203,7 @@ fn github_manifest() -> Value {
 /// reads the env var. Timeouts are milliseconds.
 /// No per-edit detector: BeforeTool carries the session id into
 /// `build-phase` shell calls, AfterAgent runs the build-completion check.
-const GEMINI_LAUNCHER: &str = "$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable";
+const GEMINI_LAUNCHER: &str = "$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus";
 
 fn gemini_manifest() -> Value {
     gemini_manifest_for(cfg!(windows))
@@ -227,10 +227,10 @@ pub fn gemini_manifest_for(win32: bool) -> Value {
         obj(vec![
             ("BeforeTool", Value::Array(vec![obj(vec![
                 ("matcher", Value::from("^run_shell_command$")),
-                ("hooks", Value::Array(vec![hook("impeccable-session", 5000)])),
+                ("hooks", Value::Array(vec![hook("platypus-session", 5000)])),
             ])])),
             ("AfterAgent", Value::Array(vec![obj(vec![
-                ("hooks", Value::Array(vec![hook("impeccable-completion", 30000)])),
+                ("hooks", Value::Array(vec![hook("platypus-completion", 30000)])),
             ])])),
         ]),
     )])
@@ -239,7 +239,7 @@ pub fn gemini_manifest_for(win32: bool) -> Value {
 /// Antigravity runs a hook command from the directory holding its
 /// `hooks.json` (`.agents/` for a workspace), through `sh -c` on POSIX and
 /// `cmd /c` on Windows, so the project launcher is one level up.
-const ANTIGRAVITY_LAUNCHER: &str = "../.agent/skills/impeccable/scripts/impeccable";
+const ANTIGRAVITY_LAUNCHER: &str = "../.agent/skills/platypus/scripts/platypus";
 
 /// The workspace Antigravity hook command for one platform. Install/update
 /// (`hook_command` for `.agent` in the skills crate) writes the same string,
@@ -254,11 +254,11 @@ pub fn antigravity_hook_command(win32: bool) -> String {
 }
 
 /// Antigravity's `hooks.json` holds named hooks, not a `hooks` key: one
-/// `impeccable` hook with a grouped `PostToolUse` entry for the file-write
+/// `platypus` hook with a grouped `PostToolUse` entry for the file-write
 /// tools and a flat `Stop` handler list. Timeouts are seconds.
 pub fn antigravity_manifest_for_command(cmd: &str) -> Value {
     obj(vec![(
-        "impeccable",
+        "platypus",
         obj(vec![
             (
                 "PostToolUse",
@@ -296,7 +296,7 @@ fn antigravity_manifest() -> Value {
 pub const HOOK_MANIFEST_TARGETS: &[ManifestTarget] = &[
     ManifestTarget {
         provider: ".claude",
-        skill_rel: ".claude/skills/impeccable",
+        skill_rel: ".claude/skills/platypus",
         dest_rel: ".claude/settings.local.json",
         shared_dest_rel: Some(".claude/settings.json"),
         manifest: claude_manifest,
@@ -304,7 +304,7 @@ pub const HOOK_MANIFEST_TARGETS: &[ManifestTarget] = &[
     },
     ManifestTarget {
         provider: ".agents",
-        skill_rel: ".agents/skills/impeccable",
+        skill_rel: ".agents/skills/platypus",
         dest_rel: ".codex/hooks.json",
         shared_dest_rel: None,
         manifest: agents_manifest,
@@ -312,7 +312,7 @@ pub const HOOK_MANIFEST_TARGETS: &[ManifestTarget] = &[
     },
     ManifestTarget {
         provider: ".cursor",
-        skill_rel: ".cursor/skills/impeccable",
+        skill_rel: ".cursor/skills/platypus",
         dest_rel: ".cursor/hooks.json",
         shared_dest_rel: None,
         manifest: cursor_manifest,
@@ -320,23 +320,23 @@ pub const HOOK_MANIFEST_TARGETS: &[ManifestTarget] = &[
     },
     ManifestTarget {
         provider: ".github",
-        skill_rel: ".github/skills/impeccable",
-        dest_rel: ".github/hooks/impeccable.json",
+        skill_rel: ".github/skills/platypus",
+        dest_rel: ".github/hooks/platypus.json",
         shared_dest_rel: None,
         manifest: github_manifest,
         user_settings: false,
     },
     ManifestTarget {
         provider: ".grok",
-        skill_rel: ".grok/skills/impeccable",
-        dest_rel: ".grok/hooks/impeccable.json",
+        skill_rel: ".grok/skills/platypus",
+        dest_rel: ".grok/hooks/platypus.json",
         shared_dest_rel: None,
         manifest: grok_manifest,
         user_settings: false,
     },
     ManifestTarget {
         provider: ".gemini",
-        skill_rel: ".gemini/skills/impeccable",
+        skill_rel: ".gemini/skills/platypus",
         dest_rel: ".gemini/settings.json",
         shared_dest_rel: None,
         manifest: gemini_manifest,
@@ -344,7 +344,7 @@ pub const HOOK_MANIFEST_TARGETS: &[ManifestTarget] = &[
     },
     ManifestTarget {
         provider: ".agent",
-        skill_rel: ".agent/skills/impeccable",
+        skill_rel: ".agent/skills/platypus",
         dest_rel: ".agents/hooks.json",
         shared_dest_rel: None,
         manifest: antigravity_manifest,
@@ -396,7 +396,7 @@ mod tests {
     use super::*;
 
     fn temp_manifest(name: &str, body: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("impeccable-hook-wiring-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-hook-wiring-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.local.json");
         std::fs::write(&path, body).unwrap();
@@ -436,7 +436,7 @@ mod tests {
         let hooks = &manifest["hooks"];
         let keys: Vec<&str> = hooks.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(keys, ["SessionStart", "PostToolUse", "Stop"]);
-        let guarded = "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook";
+        let guarded = "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook";
         for event in keys {
             assert_eq!(hooks[event][0]["hooks"][0]["command"], guarded, "{event}");
         }
@@ -455,12 +455,12 @@ mod tests {
     /// rewrite it with SessionStart.
     #[test]
     fn old_two_entry_claude_manifest_is_not_wired() {
-        let bare = "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook";
+        let bare = "\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook";
         let old = serde_json::json!({
-            "description": "Impeccable design detector: immediate-tier checks after Edit/Write on UI files, full-rule deep pass on Stop.",
+            "description": CLAUDE_MANIFEST_DESCRIPTION,
             "hooks": {
-                "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": bare, "timeout": 5, "statusMessage": "Checking UI changes" }] }],
-                "Stop": [{ "hooks": [{ "type": "command", "command": bare, "timeout": 30, "statusMessage": "Design deep pass" }] }]
+                "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": bare, "timeout": 5, "statusMessage": STATUS_MESSAGE }] }],
+                "Stop": [{ "hooks": [{ "type": "command", "command": bare, "timeout": 30, "statusMessage": STOP_STATUS_MESSAGE }] }]
             }
         });
         let old_path = temp_manifest("old", &old.to_string());

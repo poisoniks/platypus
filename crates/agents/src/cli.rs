@@ -1,7 +1,7 @@
 use super::*;
 use crate::targets::resource_matches;
 
-pub fn run(args: &[String], io: &mut impeccable_common::Io) -> i32 {
+pub fn run(args: &[String], io: &mut platypus_common::Io) -> i32 {
     let Some(verb) = args.first().map(String::as_str) else {
         return fail(
             io,
@@ -57,7 +57,7 @@ pub fn run(args: &[String], io: &mut impeccable_common::Io) -> i32 {
     }
 }
 pub(super) fn fail(
-    io: &mut impeccable_common::Io,
+    io: &mut platypus_common::Io,
     code: &'static str,
     message: &str,
     exit: i32,
@@ -85,7 +85,7 @@ pub(super) fn validate(s: &Spec) -> Result<(), String> {
         return Err("Account root must be an explicit absolute path".into());
     }
     if let Some(body) = &s.instruction {
-        if body.contains("impeccable:") {
+        if body.contains("platypus:") {
             return Err("Instruction body contains reserved marker syntax".into());
         }
     }
@@ -187,9 +187,9 @@ pub(super) fn operate(verb: &str, s: &Spec) -> Result<Value, (&'static str, Stri
     result
 }
 pub(super) fn agents_home() -> Result<PathBuf, (&'static str, String, i32)> {
-    std::env::var_os("IMPECCABLE_AGENTS_HOME")
+    std::env::var_os("PLATYPUS_AGENTS_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".impeccable/agents")))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".platypus/agents")))
         .ok_or_else(|| ("io_error", "No home directory configured".into(), 1))
 }
 /// Every committed installation in the journal, as a setup report: who owns it, which harness, which hook events

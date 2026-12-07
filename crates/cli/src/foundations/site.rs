@@ -55,7 +55,7 @@ fn check_with(
         .to_string_lossy()
         .into_owned();
     let path =
-        impeccable_common::impeccable_home(env).map(|h| h.join("foundations-site.json"));
+        platypus_common::platypus_home(env).map(|h| h.join("foundations-site.json"));
     let mut cache = path.as_deref().map(read_cache).unwrap_or_default();
     let held = cache
         .get(&key)
@@ -464,7 +464,7 @@ fn get(host: &str, url: &str, follow: bool) -> Got {
     let agent = ureq::AgentBuilder::new()
         .timeout(REQUEST)
         .redirects(0)
-        .user_agent("impeccable-foundations")
+        .user_agent("platypus-foundations")
         // Every address ureq connects to is checked, including after a redirect.
         .resolver(|netloc: &str| -> std::io::Result<Vec<SocketAddr>> {
             let addrs: Vec<SocketAddr> = netloc.to_socket_addrs()?.collect();
@@ -855,7 +855,7 @@ mod tests {
     #[test]
     fn a_recheck_asks_the_site_again_within_the_day() {
         let dir =
-            std::env::temp_dir().join(format!("impeccable-site-recheck-{}", std::process::id()));
+            std::env::temp_dir().join(format!("platypus-site-recheck-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (repo, home) = (dir.join("repo"), dir.join("home"));
         std::fs::create_dir_all(&repo).unwrap();
@@ -874,7 +874,7 @@ mod tests {
                 .success());
         }
         let env: HashMap<String, String> = [(
-            "IMPECCABLE_HOME".to_string(),
+            "PLATYPUS_HOME".to_string(),
             home.to_string_lossy().into_owned(),
         )]
         .into();

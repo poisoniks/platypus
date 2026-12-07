@@ -6,15 +6,15 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use impeccable_common::Io;
-use impeccable_detect::cli::run_detect;
+use platypus_common::Io;
+use platypus_detect::cli::run_detect;
 
 /// A CSS line every scan flags (overused-font), so the files a scan read
 /// show up in its findings.
 const FLAGGED: &str = ".a { font-family: Inter, sans-serif; }\n";
 
 fn tmp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("impeccable-changed-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-changed-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -136,7 +136,7 @@ fn a_subdirectory_scans_only_its_own_changes() {
 #[test]
 fn honors_ignore_files_config() {
     let dir = repo("ignorefiles");
-    write(&dir, ".impeccable/config.json", r#"{ "detector": { "ignoreFiles": ["app/**"] } }"#);
+    write(&dir, ".platypus/config.json", r#"{ "detector": { "ignoreFiles": ["app/**"] } }"#);
     let (_, out, _) = run(&dir, &["--json", "--changed"]);
     let got = files(&dir, &out);
     assert!(!got.contains("app/web/page.css"), "{got:?}");

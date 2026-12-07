@@ -247,7 +247,7 @@ tB0WGTOG3QIgdJa8gBPU9Y6WsrursItsnUeGTYHKDCZZ6MjlekLFuoc=
         // Runs the real rustls-native-certs load: it must not panic, and the
         // shared config must be accepted by a ureq agent.
         let _lock = PROXY_ENV_LOCK.lock().unwrap();
-        let _agent = agent_builder("https://impeccable.style/").build();
+        let _agent = agent_builder("https://example.com/").build();
     }
 
     struct ProxyEnvGuard {

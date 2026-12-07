@@ -1,14 +1,14 @@
-//! `impeccable detect --sarif` writes a SARIF 2.1.0 log and skips the
+//! `platypus detect --sarif` writes a SARIF 2.1.0 log and skips the
 //! human-readable findings stream. A clean scan still writes the log.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use impeccable_common::Io;
-use impeccable_core::findings::{finding, Finding};
-use impeccable_core::registry::Antipattern;
-use impeccable_core::rule_pack::RulePack;
-use impeccable_detect::cli::run_detect_with_pack;
+use platypus_common::Io;
+use platypus_core::findings::{finding, Finding};
+use platypus_core::registry::Antipattern;
+use platypus_core::rule_pack::RulePack;
+use platypus_detect::cli::run_detect_with_pack;
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -72,7 +72,7 @@ fn sarif(out: &str) -> Value {
 }
 
 fn temp(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("impeccable-sarif-{tag}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("platypus-sarif-{tag}-{}", std::process::id()))
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn sarif_writes_a_log_to_stdout() {
     assert!(err.is_empty(), "{err}");
     let log = sarif(&out);
     assert_eq!(log["version"], "2.1.0");
-    assert_eq!(log["runs"][0]["tool"]["driver"]["name"], "impeccable");
+    assert_eq!(log["runs"][0]["tool"]["driver"]["name"], "platypus");
     assert_eq!(
         log["runs"][0]["tool"]["driver"]["version"],
         env!("CARGO_PKG_VERSION")
@@ -333,7 +333,7 @@ fn sarif_help_wins() {
     );
     assert_eq!(code, 0, "{err}");
     assert!(err.is_empty(), "{err}");
-    assert!(out.starts_with("Usage: impeccable detect"));
+    assert!(out.starts_with("Usage: platypus detect"));
     assert!(out.contains("--sarif"));
     assert!(out.contains("code scanning"));
     assert!(!out.contains("\"$schema\""));

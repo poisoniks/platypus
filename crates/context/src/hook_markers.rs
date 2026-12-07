@@ -1,39 +1,24 @@
-//! How an Impeccable-owned hook command is recognized inside a harness
-//! manifest. Two generations coexist in the wild:
+//! How a Platypus-owned hook command is recognized inside a harness
+//! manifest: `"<...>/skills/platypus/scripts/platypus" hook` (`platypus.cmd`
+//! on Windows).
 //!
-//! * the JS era, `node "<...>/skills/impeccable/scripts/hook.mjs"` (and the
-//!   `hook-before-edit` / `hook-probe` / `hook-after-edit` / `hook-stop`
-//!   siblings), and
-//! * the binary era, `"<...>/skills/impeccable/scripts/impeccable" hook`
-//!   (`impeccable.cmd` on Windows; Cursor manifests written before the
-//!   post-edit hook ran `hook-before-edit` on `preToolUse`).
-//!
-//! `impeccable hooks on` repairs the old form to the new one, so pruning and
-//! merging must recognize both; `doctor` and `context`'s automatic-hook scan
-//! must accept either as "installed".
+//! Platypus never shipped a JS-era `.mjs` hook, so legacy `.mjs` script paths
+//! and Impeccable hook commands (`skills/impeccable/...`) are explicitly NOT
+//! recognized, ensuring zero-conflict coexistence when Impeccable and Platypus
+//! share a repository or user settings manifest.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-/// The JS-era script markers, still recognized so old installs are pruned
-/// and repaired rather than duplicated.
-pub const LEGACY_HOOK_SCRIPT_MARKERS: &[&str] = &[
-    "skills/impeccable/scripts/hook-probe.mjs",
-    "skills/impeccable/scripts/hook.mjs",
-    "skills/impeccable/scripts/hook-before-edit.mjs",
-    "skills/impeccable/scripts/hook-after-edit.mjs",
-    "skills/impeccable/scripts/hook-stop.mjs",
-];
-
-/// Matches the launcher path (`.../skills/impeccable/scripts/impeccable` or
-/// `impeccable.cmd`), the closing quote if any, then the hook verb.
+/// Matches the launcher path (`.../skills/platypus/scripts/platypus` or
+/// `platypus.cmd`), the closing quote if any, then the hook verb.
 static LAUNCHER_HOOK_MARKER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"skills/impeccable/scripts/impeccable(?:\.cmd|\.exe)?["']?\s+hook(?:-before-edit|-probe|-after-edit|-stop)?(?:\s|$|["'&|;)])"#).unwrap()
+    Regex::new(r#"skills/platypus/scripts/platypus(?:\.cmd|\.exe)?["']?\s+hook(?:-before-edit|-probe|-after-edit|-stop)?(?:\s|$|["'&|;)])"#).unwrap()
 });
 
 /// User-scope Windows commands embed a JSON-quoted path whose backslashes are
 /// doubled in the command string (#784). #604's single `\`→`/` replace is not
-/// enough: `\\` becomes `//`, which breaks `skills/impeccable` matching.
+/// enough: `\\` becomes `//`, which breaks `skills/platypus` matching.
 /// A leading `//` after a quote (or at the start of the string) is a UNC
 /// prefix and stays two slashes, so doctor still probes `//server/share/...`.
 fn normalize_hook_separators(command: &str) -> String {
@@ -60,13 +45,12 @@ fn normalize_hook_separators(command: &str) -> String {
     out
 }
 
-/// True when `command` invokes an Impeccable hook in either generation's spelling.
-pub fn is_impeccable_hook_command(command: &str) -> bool {
-    let command = normalize_hook_separators(command);
-    LEGACY_HOOK_SCRIPT_MARKERS.iter().any(|m| command.contains(m)) || LAUNCHER_HOOK_MARKER.is_match(&command)
+/// True when `command` invokes a Platypus hook.
+pub fn is_platypus_hook_command(command: &str) -> bool {
+    LAUNCHER_HOOK_MARKER.is_match(&normalize_hook_separators(command))
 }
 
-/// True when `command` invokes an Impeccable hook in the launcher generation
+/// True when `command` invokes an Platypus hook in the launcher generation
 /// only (any hook verb). Tells a repaired manifest from a stale `.mjs`-only
 /// one: install/update use this to decide which manifests still need
 /// migrating to the launcher form.
@@ -128,17 +112,13 @@ pub fn gemini_windows_launcher_hook_command(launcher: &str, verb: &str) -> Strin
 /// proper (the per-edit hook and Cursor's before-edit gate). Legacy siblings
 /// like `hook-probe` are admin-only and do not count as an installed hook.
 static LAUNCHER_DESIGN_HOOK: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"skills/impeccable/scripts/impeccable(?:\.cmd|\.exe)?["']?\s+hook(?:-before-edit)?(?:\s|$|["'&|;)])"#).unwrap()
+    Regex::new(r#"skills/platypus/scripts/platypus(?:\.cmd|\.exe)?["']?\s+hook(?:-before-edit)?(?:\s|$|["'&|;)])"#).unwrap()
 });
 
-/// True when `command` runs the design hook itself (`hook` or
-/// `hook-before-edit`) in either spelling; the JS `context.mjs` scan and
-/// `staleness-deep` HOOK_SCRIPT_MARKERS both meant exactly these two.
+/// True when `command` runs the detector hook itself (`hook` or
+/// `hook-before-edit`).
 pub fn is_design_hook_command(command: &str) -> bool {
-    let command = normalize_hook_separators(command);
-    command.contains("skills/impeccable/scripts/hook.mjs")
-        || command.contains("skills/impeccable/scripts/hook-before-edit.mjs")
-        || LAUNCHER_DESIGN_HOOK.is_match(&command)
+    LAUNCHER_DESIGN_HOOK.is_match(&normalize_hook_separators(command))
 }
 
 /// True when `command` runs the design hook (`hook` / `hook-before-edit`) in
@@ -164,13 +144,13 @@ pub fn hook_program_token(command: &str) -> Option<String> {
         return None;
     }
     static QUOTED: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#""([^"]*skills/impeccable/scripts/(?:hook(?:-before-edit)?\.mjs|impeccable(?:\.cmd|\.exe)?))""#).unwrap()
+        Regex::new(r#""([^"]*skills/platypus/scripts/platypus(?:\.cmd|\.exe)?)""#).unwrap()
     });
     static SINGLE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"'([^']*skills/impeccable/scripts/(?:hook(?:-before-edit)?\.mjs|impeccable(?:\.cmd|\.exe)?))'").unwrap()
+        Regex::new(r"'([^']*skills/platypus/scripts/platypus(?:\.cmd|\.exe)?)'").unwrap()
     });
     static BARE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"([^\s"'|&;()]*skills/impeccable/scripts/(?:hook(?:-before-edit)?\.mjs|impeccable(?:\.cmd|\.exe)?))"#).unwrap()
+        Regex::new(r#"([^\s"'|&;()]*skills/platypus/scripts/platypus(?:\.cmd|\.exe)?)"#).unwrap()
     });
     if let Some(m) = QUOTED.captures(&command) {
         return Some(m[1].to_string());
@@ -193,7 +173,7 @@ pub const CURSOR_HOOK_MATCHER: &str = "^Write$";
 /// The event the retired before-edit gate (`hook-before-edit`) ran on.
 pub const CURSOR_RETIRED_HOOK_EVENT: &str = "preToolUse";
 
-/// The Impeccable part of a Cursor `.cursor/hooks.json`, for a given hook
+/// The Platypus part of a Cursor `.cursor/hooks.json`, for a given hook
 /// command. `hooks on` and install/update both build the manifest here so
 /// the two writers cannot drift (`transformers/hooks.js`
 /// `buildCursorHooksManifest` is the build's twin).
@@ -210,7 +190,7 @@ pub fn cursor_hook_manifest(command: &str, timeout_seconds: i64) -> serde_json::
     serde_json::json!({ "version": 1, "hooks": hooks })
 }
 
-/// True when a Cursor manifest still runs an Impeccable hook on
+/// True when a Cursor manifest still runs an Platypus hook on
 /// `preToolUse`: the before-edit write gate, retired in favor of the
 /// post-edit hook. The gate verb keeps working, so this is a migration, not
 /// a broken hook.
@@ -218,16 +198,16 @@ pub fn cursor_manifest_has_retired_gate(manifest: &serde_json::Value) -> bool {
     manifest
         .get("hooks")
         .and_then(|h| h.get(CURSOR_RETIRED_HOOK_EVENT))
-        .is_some_and(value_has_impeccable_hook_marker)
+        .is_some_and(value_has_platypus_hook_marker)
 }
 
-/// True when any string under `v` is an Impeccable hook command of either
+/// True when any string under `v` is an Platypus hook command of either
 /// era and any verb.
-pub fn value_has_impeccable_hook_marker(v: &serde_json::Value) -> bool {
+pub fn value_has_platypus_hook_marker(v: &serde_json::Value) -> bool {
     match v {
-        serde_json::Value::String(s) => is_impeccable_hook_command(s),
-        serde_json::Value::Array(a) => a.iter().any(value_has_impeccable_hook_marker),
-        serde_json::Value::Object(o) => o.values().any(value_has_impeccable_hook_marker),
+        serde_json::Value::String(s) => is_platypus_hook_command(s),
+        serde_json::Value::Array(a) => a.iter().any(value_has_platypus_hook_marker),
+        serde_json::Value::Object(o) => o.values().any(value_has_platypus_hook_marker),
         _ => false,
     }
 }
@@ -279,8 +259,8 @@ pub fn active_manifest_hook_subtree(root: &serde_json::Value) -> Option<serde_js
     named_hook_subtree(root, true)
 }
 
-/// Strips Impeccable entries from every Antigravity named hook in `root`
-/// with `strip` (the caller's `strip_impeccable_hook_entries`), entry by
+/// Strips Platypus entries from every Antigravity named hook in `root`
+/// with `strip` (the caller's `strip_platypus_hook_entries`), entry by
 /// entry. An emptied event is dropped, a named hook left with no event is
 /// dropped, and everything else (other hooks, their `enabled`, non-hook
 /// keys) is kept as it was.
@@ -314,7 +294,7 @@ pub fn strip_named_hooks(
 }
 
 /// Merges a fresh Antigravity named-hook manifest into `existing`: strips
-/// Impeccable entries everywhere first, then appends each fresh hook's event
+/// Platypus entries everywhere first, then appends each fresh hook's event
 /// entries to a surviving hook of the same name (keeping its `enabled` and
 /// any user entries) or inserts the fresh hook whole.
 pub fn merge_named_hooks(
@@ -362,14 +342,14 @@ pub fn merge_named_hooks(
 /// post-edit hook in place: the same launcher command with `hook-before-edit`
 /// swapped for `hook`, under `postToolUse` with the `^Write$` matcher. Other
 /// tools' entries are kept, an emptied `preToolUse` is dropped, and an
-/// existing Impeccable `postToolUse` entry is not duplicated. `None` when
+/// existing Platypus `postToolUse` entry is not duplicated. `None` when
 /// there is no gate, or when a gate entry is in the JS-era `.mjs` spelling
-/// (its script is gone; `impeccable hooks on` rewrites those). `doctor --fix`
+/// (its script is gone; `platypus hooks on` rewrites those). `doctor --fix`
 /// uses this; install/update and `hooks on` rebuild the manifest instead.
 pub fn migrate_cursor_gate_in_place(manifest: &serde_json::Value) -> Option<serde_json::Value> {
     use serde_json::Value;
     static GATE_VERB: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"(skills[/\\]+impeccable[/\\]+scripts[/\\]+impeccable(?:\.cmd|\.exe)?["']?\s+)hook-before-edit"#).unwrap()
+        Regex::new(r#"(skills[/\\]+platypus[/\\]+scripts[/\\]+platypus(?:\.cmd|\.exe)?["']?\s+)hook-before-edit"#).unwrap()
     });
     if !cursor_manifest_has_retired_gate(manifest) {
         return None;
@@ -382,7 +362,7 @@ pub fn migrate_cursor_gate_in_place(manifest: &serde_json::Value) -> Option<serd
     for entry in pre {
         let command = entry.get("command").and_then(Value::as_str);
         match command {
-            Some(c) if is_impeccable_hook_command(c) => {
+            Some(c) if is_platypus_hook_command(c) => {
                 if !is_launcher_hook_command(c) {
                     return None;
                 }
@@ -395,7 +375,7 @@ pub fn migrate_cursor_gate_in_place(manifest: &serde_json::Value) -> Option<serd
         }
     }
     // A gate nested somewhere other than a top-level `command` is not a
-    // shape any Impeccable writer produced; leave it to `hooks on`.
+    // shape any Platypus writer produced; leave it to `hooks on`.
     let (command, timeout) = moved?;
     if kept.is_empty() {
         hooks.remove(CURSOR_RETIRED_HOOK_EVENT);
@@ -407,7 +387,7 @@ pub fn migrate_cursor_gate_in_place(manifest: &serde_json::Value) -> Option<serd
         _ => Vec::new(),
     };
     let has_post = post.iter().any(|e| {
-        e.get("command").and_then(Value::as_str).is_some_and(is_impeccable_hook_command)
+        e.get("command").and_then(Value::as_str).is_some_and(is_platypus_hook_command)
     });
     if !has_post {
         post.push(serde_json::json!({
@@ -426,48 +406,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recognizes_legacy_script_forms() {
-        assert!(is_impeccable_hook_command("node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\""));
-        assert!(is_impeccable_hook_command("[ ! -f '/x/.cursor/skills/impeccable/scripts/hook-before-edit.mjs' ] || node '/x/.cursor/skills/impeccable/scripts/hook-before-edit.mjs'"));
-        assert!(is_impeccable_hook_command("node .agents/skills/impeccable/scripts/hook-probe.mjs"));
-        assert!(is_design_hook_command("node \".agents/skills/impeccable/scripts/hook.mjs\""));
-        assert!(!is_design_hook_command("node .agents/skills/impeccable/scripts/hook-probe.mjs"));
+    fn rejects_impeccable_and_legacy_mjs_commands_for_coexistence() {
+        for cmd in [
+            "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"",
+            "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "[ ! -f '/x/.cursor/skills/impeccable/scripts/impeccable' ] || '/x/.cursor/skills/impeccable/scripts/impeccable' hook",
+            "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs\"",
+            "[ ! -f '/x/.cursor/skills/platypus/scripts/hook-before-edit.mjs' ] || node '/x/.cursor/skills/platypus/scripts/hook-before-edit.mjs'",
+            "node .agents/skills/platypus/scripts/hook-probe.mjs",
+        ] {
+            assert!(!is_platypus_hook_command(cmd), "{cmd}");
+            assert!(!is_launcher_hook_command(cmd), "{cmd}");
+            assert!(!is_design_hook_command(cmd), "{cmd}");
+            assert!(!is_launcher_design_hook_command(cmd), "{cmd}");
+            assert_eq!(hook_program_token(cmd), None, "{cmd}");
+        }
     }
 
     #[test]
     fn recognizes_launcher_forms() {
         for cmd in [
-            "\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
-            "\".agents/skills/impeccable/scripts/impeccable\" hook",
-            "\".agents/skills/impeccable/scripts/impeccable.cmd\" hook",
-            "\".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit",
-            "\"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" hook",
-            "[ ! -f '/x/.claude/skills/impeccable/scripts/impeccable' ] || '/x/.claude/skills/impeccable/scripts/impeccable' hook",
-            "if exist \".agents/skills/impeccable/scripts/impeccable.cmd\" (\".agents/skills/impeccable/scripts/impeccable.cmd\" hook & exit /b)",
-            r#"cmd /c if exist ".grok\skills\impeccable\scripts\impeccable.cmd" ".grok\skills\impeccable\scripts\impeccable.cmd" hook"#,
+            "\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook",
+            "\".agents/skills/platypus/scripts/platypus\" hook",
+            "\".agents/skills/platypus/scripts/platypus.cmd\" hook",
+            "\".cursor/skills/platypus/scripts/platypus\" hook-before-edit",
+            "\"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" hook",
+            "[ ! -f '/x/.claude/skills/platypus/scripts/platypus' ] || '/x/.claude/skills/platypus/scripts/platypus' hook",
+            "if exist \".agents/skills/platypus/scripts/platypus.cmd\" (\".agents/skills/platypus/scripts/platypus.cmd\" hook & exit /b)",
+            r#"cmd /c if exist ".grok\skills\platypus\scripts\platypus.cmd" ".grok\skills\platypus\scripts\platypus.cmd" hook"#,
         ] {
-            assert!(is_impeccable_hook_command(cmd), "{cmd}");
+            assert!(is_platypus_hook_command(cmd), "{cmd}");
             assert!(is_design_hook_command(cmd), "{cmd}");
         }
     }
 
     #[test]
-    fn launcher_recognizers_reject_stale_mjs() {
-        // A stale `.mjs`-only manifest is still "ours" (so it is pruned and
-        // repaired) but no longer counts as an active launcher hook.
+    fn launcher_recognizers_match_only_platypus_launcher() {
         for cmd in [
-            "node \".claude/skills/impeccable/scripts/hook.mjs\"",
-            "[ ! -f '/x/.cursor/skills/impeccable/scripts/hook-before-edit.mjs' ] || node '/x/.cursor/skills/impeccable/scripts/hook-before-edit.mjs'",
-        ] {
-            assert!(is_impeccable_hook_command(cmd), "{cmd}");
-            assert!(is_design_hook_command(cmd), "{cmd}");
-            assert!(!is_launcher_hook_command(cmd), "{cmd}");
-            assert!(!is_launcher_design_hook_command(cmd), "{cmd}");
-        }
-        // The launcher form counts as active exactly as before.
-        for cmd in [
-            "\".claude/skills/impeccable/scripts/impeccable\" hook",
-            "'/x/.cursor/skills/impeccable/scripts/impeccable' hook-before-edit",
+            "\".claude/skills/platypus/scripts/platypus\" hook",
+            "'/x/.cursor/skills/platypus/scripts/platypus' hook-before-edit",
         ] {
             assert!(is_launcher_hook_command(cmd), "{cmd}");
             assert!(is_launcher_design_hook_command(cmd), "{cmd}");
@@ -478,37 +455,33 @@ mod tests {
     fn rejects_unrelated_commands() {
         for cmd in [
             "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/other/scripts/hook.mjs\"",
-            "\".claude/skills/impeccable/scripts/impeccable\" context",
-            "impeccable hook",
-            "echo skills/impeccable/scripts/impeccable-hook",
+            "\".claude/skills/platypus/scripts/platypus\" context",
+            "platypus hook",
+            "echo skills/platypus/scripts/platypus-hook",
         ] {
-            assert!(!is_impeccable_hook_command(cmd), "{cmd}");
+            assert!(!is_platypus_hook_command(cmd), "{cmd}");
         }
     }
 
     #[test]
     fn extracts_program_token() {
         assert_eq!(
-            hook_program_token("node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"").as_deref(),
-            Some("${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs")
+            hook_program_token("\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook").as_deref(),
+            Some("${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus")
         );
         assert_eq!(
-            hook_program_token("\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook").as_deref(),
-            Some("${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable")
+            hook_program_token("'/x/.cursor/skills/platypus/scripts/platypus' hook-before-edit").as_deref(),
+            Some("/x/.cursor/skills/platypus/scripts/platypus")
         );
         assert_eq!(
-            hook_program_token("'/x/.cursor/skills/impeccable/scripts/impeccable' hook-before-edit").as_deref(),
-            Some("/x/.cursor/skills/impeccable/scripts/impeccable")
+            hook_program_token(".agents/skills/platypus/scripts/platypus hook").as_deref(),
+            Some(".agents/skills/platypus/scripts/platypus")
         );
         assert_eq!(
-            hook_program_token(".agents/skills/impeccable/scripts/impeccable hook").as_deref(),
-            Some(".agents/skills/impeccable/scripts/impeccable")
+            hook_program_token(&windows_launcher_hook_command(r"C:\Users\a b\.agents\skills\platypus\scripts\platypus", "hook")).as_deref(),
+            Some("C:/Users/a b/.agents/skills/platypus/scripts/platypus.cmd")
         );
-        assert_eq!(
-            hook_program_token(&windows_launcher_hook_command(r"C:\Users\a b\.agents\skills\impeccable\scripts\impeccable", "hook")).as_deref(),
-            Some("C:/Users/a b/.agents/skills/impeccable/scripts/impeccable.cmd")
-        );
-        assert_eq!(hook_program_token("'/x/it'\\''s/.claude/skills/impeccable/scripts/impeccable' hook"), None);
+        assert_eq!(hook_program_token("'/x/it'\\''s/.claude/skills/platypus/scripts/platypus' hook"), None);
         assert_eq!(hook_program_token("echo hi"), None);
     }
 
@@ -517,7 +490,7 @@ mod tests {
         let gate = serde_json::json!({"version": 1, "hooks": {
             "preToolUse": [
                 {"command": "./audit.sh", "matcher": "Shell"},
-                {"command": "[ ! -f '/x/.cursor/skills/impeccable/scripts/impeccable' ] || '/x/.cursor/skills/impeccable/scripts/impeccable' hook-before-edit", "timeout": 7},
+                {"command": "[ ! -f '/x/.cursor/skills/platypus/scripts/platypus' ] || '/x/.cursor/skills/platypus/scripts/platypus' hook-before-edit", "timeout": 7},
             ],
         }});
         assert!(cursor_manifest_has_retired_gate(&gate));
@@ -525,21 +498,21 @@ mod tests {
         assert_eq!(next, serde_json::json!({"version": 1, "hooks": {
             "preToolUse": [{"command": "./audit.sh", "matcher": "Shell"}],
             "postToolUse": [{
-                "command": "[ ! -f '/x/.cursor/skills/impeccable/scripts/impeccable' ] || '/x/.cursor/skills/impeccable/scripts/impeccable' hook",
+                "command": "[ ! -f '/x/.cursor/skills/platypus/scripts/platypus' ] || '/x/.cursor/skills/platypus/scripts/platypus' hook",
                 "matcher": "^Write$",
                 "timeout": 7,
             }],
         }}));
         assert!(!cursor_manifest_has_retired_gate(&next));
         assert_eq!(migrate_cursor_gate_in_place(&next), None);
-        // The JS-era spelling has no launcher to keep; `hooks on` rewrites it.
-        let mjs = serde_json::json!({"hooks": {"preToolUse": [{"command": "node \".cursor/skills/impeccable/scripts/hook-before-edit.mjs\""}]}});
-        assert!(cursor_manifest_has_retired_gate(&mjs));
-        assert_eq!(migrate_cursor_gate_in_place(&mjs), None);
+        // An Impeccable preToolUse gate is untouched by Platypus.
+        let impeccable_gate = serde_json::json!({"hooks": {"preToolUse": [{"command": "\".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit"}]}});
+        assert!(!cursor_manifest_has_retired_gate(&impeccable_gate));
+        assert_eq!(migrate_cursor_gate_in_place(&impeccable_gate), None);
         // An existing post-edit entry is not duplicated.
         let both = serde_json::json!({"hooks": {
-            "preToolUse": [{"command": "\".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit"}],
-            "postToolUse": [{"command": "\".cursor/skills/impeccable/scripts/impeccable\" hook", "matcher": "^Write$"}],
+            "preToolUse": [{"command": "\".cursor/skills/platypus/scripts/platypus\" hook-before-edit"}],
+            "postToolUse": [{"command": "\".cursor/skills/platypus/scripts/platypus\" hook", "matcher": "^Write$"}],
         }});
         let next = migrate_cursor_gate_in_place(&both).unwrap();
         assert_eq!(next["hooks"].as_object().unwrap().len(), 1);
@@ -548,15 +521,15 @@ mod tests {
 
     #[test]
     fn named_hook_subtree_is_shape_gated() {
-        let cmd = "\"../.agent/skills/impeccable/scripts/impeccable\" hook";
+        let cmd = "\"../.agent/skills/platypus/scripts/platypus\" hook";
         let m = serde_json::json!({
-            "impeccable": {"PostToolUse": [{"matcher": "write_to_file", "hooks": [{"type": "command", "command": cmd}]}]},
+            "platypus": {"PostToolUse": [{"matcher": "write_to_file", "hooks": [{"type": "command", "command": cmd}]}]},
             "off": {"enabled": false, "Stop": [{"type": "command", "command": cmd}]},
             "permissions": {"allow": [cmd]},
         });
         assert!(is_named_hook_manifest(&m));
         let all = manifest_hook_subtree(&m).unwrap();
-        assert!(all.get("impeccable").is_some() && all.get("off").is_some() && all.get("permissions").is_none());
+        assert!(all.get("platypus").is_some() && all.get("off").is_some() && all.get("permissions").is_none());
         let active = active_manifest_hook_subtree(&m).unwrap();
         assert!(active.get("off").is_none());
         // A Claude settings file with no `hooks` key is not a named-hook
@@ -569,67 +542,67 @@ mod tests {
 
     #[test]
     fn strip_and_merge_named_hooks_keep_user_entries() {
-        let ours = serde_json::json!({"type": "command", "command": "\"../.agent/skills/impeccable/scripts/impeccable\" hook"});
+        let ours = serde_json::json!({"type": "command", "command": "\"../.agent/skills/platypus/scripts/platypus\" hook"});
         let strip = |v: Option<&serde_json::Value>| -> Vec<serde_json::Value> {
-            v.and_then(|v| v.as_array()).map(|a| a.iter().filter(|e| !value_has_impeccable_hook_marker(e)).cloned().collect()).unwrap_or_default()
+            v.and_then(|v| v.as_array()).map(|a| a.iter().filter(|e| !value_has_platypus_hook_marker(e)).cloned().collect()).unwrap_or_default()
         };
         let existing = serde_json::json!({
-            "impeccable": {"enabled": false, "Stop": [ours.clone(), {"type": "command", "command": "./mine.sh"}]},
+            "platypus": {"enabled": false, "Stop": [ours.clone(), {"type": "command", "command": "./mine.sh"}]},
             "lint": {"PostToolUse": [{"matcher": "write_to_file", "hooks": [{"type": "command", "command": "./lint.sh"}]}]},
             "only-ours": {"Stop": [ours.clone()]},
             "settings": {"x": 1},
         });
         let stripped = strip_named_hooks(existing.as_object().unwrap(), strip);
         assert_eq!(serde_json::Value::Object(stripped.clone()), serde_json::json!({
-            "impeccable": {"enabled": false, "Stop": [{"type": "command", "command": "./mine.sh"}]},
+            "platypus": {"enabled": false, "Stop": [{"type": "command", "command": "./mine.sh"}]},
             "lint": {"PostToolUse": [{"matcher": "write_to_file", "hooks": [{"type": "command", "command": "./lint.sh"}]}]},
             "settings": {"x": 1},
         }));
-        let fresh = serde_json::json!({"impeccable": {"Stop": [ours.clone()]}});
+        let fresh = serde_json::json!({"platypus": {"Stop": [ours.clone()]}});
         let merged = merge_named_hooks(existing.as_object().unwrap(), fresh.as_object().unwrap(), strip);
-        assert_eq!(merged["impeccable"], serde_json::json!({"enabled": false, "Stop": [{"type": "command", "command": "./mine.sh"}, ours]}));
+        assert_eq!(merged["platypus"], serde_json::json!({"enabled": false, "Stop": [{"type": "command", "command": "./mine.sh"}, ours]}));
         assert!(merged.get("only-ours").is_none());
         assert_eq!(merged["lint"], existing["lint"]);
     }
 
     #[test]
     fn recognizes_json_escaped_windows_launcher_path() {
-        let launcher = r"C:\Users\alice\.claude\skills\impeccable\scripts\impeccable";
+        let launcher = r"C:\Users\alice\.claude\skills\platypus\scripts\platypus";
         let quoted = serde_json::to_string(launcher).unwrap();
         let cmd = format!("[ ! -f {quoted} ] || {quoted} hook");
-        assert!(is_impeccable_hook_command(&cmd), "{cmd}");
+        assert!(is_platypus_hook_command(&cmd), "{cmd}");
         assert!(is_launcher_hook_command(&cmd), "{cmd}");
         assert!(is_design_hook_command(&cmd), "{cmd}");
         assert_eq!(
             hook_program_token(&cmd).as_deref(),
-            Some("C:/Users/alice/.claude/skills/impeccable/scripts/impeccable")
+            Some("C:/Users/alice/.claude/skills/platypus/scripts/platypus")
         );
     }
 
     #[test]
     fn recognizes_single_backslash_windows_path() {
-        let cmd = r#"[ ! -f "C:\Users\alice\.claude\skills\impeccable\scripts\impeccable" ] || "C:\Users\alice\.claude\skills\impeccable\scripts\impeccable" hook"#;
-        assert!(is_impeccable_hook_command(cmd), "{cmd}");
+        let cmd = r#"[ ! -f "C:\Users\alice\.claude\skills\platypus\scripts\platypus" ] || "C:\Users\alice\.claude\skills\platypus\scripts\platypus" hook"#;
+        assert!(is_platypus_hook_command(cmd), "{cmd}");
         assert!(is_launcher_hook_command(cmd), "{cmd}");
         assert!(is_design_hook_command(cmd), "{cmd}");
     }
 
     #[test]
     fn preserves_unc_prefix_in_program_token() {
-        let launcher = r"\\server\share\.claude\skills\impeccable\scripts\impeccable";
+        let launcher = r"\\server\share\.claude\skills\platypus\scripts\platypus";
         let quoted = serde_json::to_string(launcher).unwrap();
         let json_escaped = format!("[ ! -f {quoted} ] || {quoted} hook");
-        assert!(is_impeccable_hook_command(&json_escaped), "{json_escaped}");
+        assert!(is_platypus_hook_command(&json_escaped), "{json_escaped}");
         assert_eq!(
             hook_program_token(&json_escaped).as_deref(),
-            Some("//server/share/.claude/skills/impeccable/scripts/impeccable")
+            Some("//server/share/.claude/skills/platypus/scripts/platypus")
         );
 
-        let single = r#"[ ! -f "\\server\share\.claude\skills\impeccable\scripts\impeccable" ] || "\\server\share\.claude\skills\impeccable\scripts\impeccable" hook"#;
-        assert!(is_impeccable_hook_command(single), "{single}");
+        let single = r#"[ ! -f "\\server\share\.claude\skills\platypus\scripts\platypus" ] || "\\server\share\.claude\skills\platypus\scripts\platypus" hook"#;
+        assert!(is_platypus_hook_command(single), "{single}");
         assert_eq!(
             hook_program_token(single).as_deref(),
-            Some("//server/share/.claude/skills/impeccable/scripts/impeccable")
+            Some("//server/share/.claude/skills/platypus/scripts/platypus")
         );
     }
 }

@@ -32,18 +32,18 @@ function readJson(rel) {
 }
 
 // Every hook command is the launcher shipped in the skill's scripts dir,
-// invoked as `<scripts>/impeccable <verb>` behind an existence guard: a
+// invoked as `<scripts>/platypus <verb>` behind an existence guard: a
 // missing launcher exits 0 (issue #399: user-level manifests fire in every
 // project) and a present one keeps its own exit code, so Claude's exit-2
 // blocking signal still reaches the agent. No runtime probe: the launcher
 // runs a self-contained binary, so there is no Node on the path to check.
 function expectCommand(command, expectedScriptsDir, verb = 'hook') {
   assert.equal(typeof command, 'string');
-  const launcher = `${expectedScriptsDir}/impeccable`;
+  const launcher = `${expectedScriptsDir}/platypus`;
   assert.ok(command.includes(launcher), `missing ${launcher} in ${command}`);
   assert.match(
     command,
-    new RegExp(`^\\[ ! -f "[^"]*/impeccable" \\] \\|\\| "[^"]*/impeccable" ${verb}$`),
+    new RegExp(`^\\[ ! -f "[^"]*/platypus" \\] \\|\\| "[^"]*/platypus" ${verb}$`),
     `missing existence guard around the launcher in ${command}`,
   );
   assert.ok(!command.includes('node '), `hook command must not depend on node: ${command}`);
@@ -52,7 +52,7 @@ function expectCommand(command, expectedScriptsDir, verb = 'hook') {
 
 function expectWindowsCommand(command, expectedScriptsDir, verb = 'hook') {
   assert.equal(typeof command, 'string');
-  const launcher = `"${expectedScriptsDir.replaceAll('/', '\\')}\\impeccable.cmd"`;
+  const launcher = `"${expectedScriptsDir.replaceAll('/', '\\')}\\platypus.cmd"`;
   assert.equal(command, `cmd /c if exist ${launcher} ${launcher} ${verb}`);
 }
 
@@ -79,7 +79,7 @@ describe('hook manifest builders', () => {
     assert.equal(manifest.hooks.AfterAgent[0].hooks[0].timeout, 30000);
     // Gemini substitutes $GEMINI_PROJECT_DIR with a shell-escaped path before
     // bash runs the command, so the token is bare, not double-quoted.
-    const launcher = '$GEMINI_PROJECT_DIR/.gemini/skills/impeccable/scripts/impeccable';
+    const launcher = '$GEMINI_PROJECT_DIR/.gemini/skills/platypus/scripts/platypus';
     for (const event of ['BeforeTool', 'AfterAgent']) {
       assert.equal(manifest.hooks[event][0].hooks[0].command, `[ ! -f ${launcher} ] || ${launcher} hook`);
     }
@@ -93,22 +93,22 @@ describe('hook manifest builders', () => {
     assert.doesNotMatch(manifest.description, /MultiEdit/);
     assert.equal(handler.type, 'command');
     assert.equal(handler.timeout, 5);
-    assert.equal(handler.statusMessage, 'Checking UI changes');
-    expectCommand(handler.command, '.claude/skills/impeccable/scripts');
+    assert.equal(handler.statusMessage, 'Checking backend changes');
+    expectCommand(handler.command, '.claude/skills/platypus/scripts');
     assert.ok(handler.command.includes('${CLAUDE_PROJECT_DIR}'));
     assert.equal(handler.args, undefined);
-    expectCommand(manifest.hooks.SessionStart[0].hooks[0].command, '.claude/skills/impeccable/scripts');
+    expectCommand(manifest.hooks.SessionStart[0].hooks[0].command, '.claude/skills/platypus/scripts');
     assert.equal(manifest.hooks.SessionStart[0].hooks[0].timeout, 5);
 
     // Stop deep pass: same script, no matcher, longer budget.
     const stop = manifest.hooks.Stop[0].hooks[0];
     assert.equal(manifest.hooks.Stop[0].matcher, undefined);
     assert.equal(stop.timeout, 30);
-    assert.equal(stop.statusMessage, 'Design deep pass');
-    expectCommand(stop.command, '.claude/skills/impeccable/scripts');
+    assert.equal(stop.statusMessage, 'Architecture deep pass');
+    expectCommand(stop.command, '.claude/skills/platypus/scripts');
   });
 
-  // `impeccable hooks on` (crates/context/src/hook_wiring.rs) asserts the same
+  // `platypus hooks on` (crates/context/src/hook_wiring.rs) asserts the same
   // fixtures, so the installer and the repair write one manifest (#1307).
   it('matches the shared manifest fixtures the engine also pins', () => {
     for (const [manifest, file] of [
@@ -135,8 +135,8 @@ describe('hook manifest builders', () => {
     assert.equal(group.matcher, 'Edit|Write|apply_patch');
     assert.equal(handler.type, 'command');
     assert.equal(handler.timeout, 5);
-    assert.equal(handler.statusMessage, 'Checking UI changes');
-    expectCommand(handler.command, '.codex/skills/impeccable/scripts');
+    assert.equal(handler.statusMessage, 'Checking backend changes');
+    expectCommand(handler.command, '.codex/skills/platypus/scripts');
     assert.ok(!handler.command.includes('git rev-parse --show-toplevel'));
     assert.ok(!handler.command.includes('${PLUGIN_ROOT}'));
     assert.equal(manifest.hooks.SessionStart, undefined);
@@ -145,12 +145,12 @@ describe('hook manifest builders', () => {
     // pass too.
     const stop = manifest.hooks.Stop[0].hooks[0];
     assert.equal(stop.timeout, 30);
-    expectCommand(stop.command, '.codex/skills/impeccable/scripts');
+    expectCommand(stop.command, '.codex/skills/platypus/scripts');
 
     // Codex 0.146.0+ selects `commandWindows` on Windows (issue #452), where
-    // the POSIX guard is not a command; that form calls impeccable.cmd.
-    expectWindowsCommand(handler.commandWindows, '.codex/skills/impeccable/scripts');
-    expectWindowsCommand(stop.commandWindows, '.codex/skills/impeccable/scripts');
+    // the POSIX guard is not a command; that form calls platypus.cmd.
+    expectWindowsCommand(handler.commandWindows, '.codex/skills/platypus/scripts');
+    expectWindowsCommand(stop.commandWindows, '.codex/skills/platypus/scripts');
   });
 
   it('derives the Codex hook payload path from the install dir', () => {
@@ -158,22 +158,22 @@ describe('hook manifest builders', () => {
     // `.codex`-directory install at `.codex/skills`, a `.agents` (Codex repo
     // skills) install at `.agents/skills`.
     const codexDir = buildCodexHooksManifest('.codex');
-    expectCommand(codexDir.hooks.PostToolUse[0].hooks[0].command, '.codex/skills/impeccable/scripts');
-    expectCommand(codexDir.hooks.Stop[0].hooks[0].command, '.codex/skills/impeccable/scripts');
+    expectCommand(codexDir.hooks.PostToolUse[0].hooks[0].command, '.codex/skills/platypus/scripts');
+    expectCommand(codexDir.hooks.Stop[0].hooks[0].command, '.codex/skills/platypus/scripts');
 
     const agentsDir = buildCodexHooksManifest('.agents');
-    expectCommand(agentsDir.hooks.PostToolUse[0].hooks[0].command, '.agents/skills/impeccable/scripts');
-    expectCommand(agentsDir.hooks.Stop[0].hooks[0].command, '.agents/skills/impeccable/scripts');
+    expectCommand(agentsDir.hooks.PostToolUse[0].hooks[0].command, '.agents/skills/platypus/scripts');
+    expectCommand(agentsDir.hooks.Stop[0].hooks[0].command, '.agents/skills/platypus/scripts');
     assert.ok(!agentsDir.hooks.PostToolUse[0].hooks[0].command.includes('.codex/skills'));
 
     // hooksJsonFor threads the provider's configDir through to the builder.
     expectCommand(
       hooksJsonFor('codex', { configDir: '.agents' }).hooks.PostToolUse[0].hooks[0].command,
-      '.agents/skills/impeccable/scripts',
+      '.agents/skills/platypus/scripts',
     );
     expectCommand(
       hooksJsonFor('codex').hooks.PostToolUse[0].hooks[0].command,
-      '.codex/skills/impeccable/scripts',
+      '.codex/skills/platypus/scripts',
     );
   });
 
@@ -190,7 +190,7 @@ describe('hook manifest builders', () => {
     assert.equal(manifest.hooks.stop, undefined);
     assert.equal(manifest.hooks.sessionStart, undefined);
     assert.equal(afterEdit.matcher, '^Write$');
-    expectCommand(afterEdit.command, '.cursor/skills/impeccable/scripts');
+    expectCommand(afterEdit.command, '.cursor/skills/platypus/scripts');
     assert.equal(afterEdit.timeout, 5);
   });
 
@@ -207,7 +207,7 @@ describe('hook manifest builders', () => {
     assert.equal(entry.timeoutSec, 5);
     assert.equal(entry.timeout, undefined);
     assert.equal(entry.command, undefined);
-    expectCommand(entry.bash, '.github/skills/impeccable/scripts');
+    expectCommand(entry.bash, '.github/skills/platypus/scripts');
     assert.ok(entry.bash.includes('git rev-parse --show-toplevel'));
     assert.equal(manifest.hooks.PostToolUse, undefined);
     assert.equal(manifest.hooks.preToolUse, undefined);
@@ -222,34 +222,34 @@ describe('hook manifest builders', () => {
     assert.equal(group.matcher, 'Edit|Write|MultiEdit');
     assert.equal(handler.type, 'command');
     assert.equal(handler.timeout, 5);
-    assert.equal(handler.statusMessage, 'Checking UI changes');
-    expectCommand(handler.command, '.grok/skills/impeccable/scripts');
+    assert.equal(handler.statusMessage, 'Checking backend changes');
+    expectCommand(handler.command, '.grok/skills/platypus/scripts');
     assert.ok(!handler.command.includes('${CLAUDE_PROJECT_DIR}'));
     assert.ok(!handler.command.includes('${GROK_PLUGIN_ROOT}'));
     assert.equal(manifest.hooks.SessionStart, undefined);
 
     const stop = manifest.hooks.Stop[0].hooks[0];
     assert.equal(stop.timeout, 30);
-    assert.equal(stop.statusMessage, 'Design deep pass');
-    expectCommand(stop.command, '.grok/skills/impeccable/scripts');
+    assert.equal(stop.statusMessage, 'Architecture deep pass');
+    expectCommand(stop.command, '.grok/skills/platypus/scripts');
   });
 
   it('gives the Claude plugin manifest what VS Code needs on every handler (#1249)', () => {
     const manifest = buildClaudePluginHooksManifest();
     // Through `sh`: VS Code's agent host syncs the launcher without its executable bit.
-    const launcher = '${CLAUDE_PLUGIN_ROOT}/skills/impeccable/scripts/impeccable';
+    const launcher = '${CLAUDE_PLUGIN_ROOT}/skills/platypus/scripts/platypus';
     // VS Code takes `windows` over `command` on Windows, where the POSIX guard cannot
     // parse. Unquoted for a runner that spawns `cmd.exe /c` and escapes double quotes.
-    const windowsForm = 'cmd /c if exist ${CLAUDE_PLUGIN_ROOT}\\skills\\impeccable\\scripts\\impeccable.cmd '
-      + '${CLAUDE_PLUGIN_ROOT}\\skills\\impeccable\\scripts\\impeccable.cmd hook';
+    const windowsForm = 'cmd /c if exist ${CLAUDE_PLUGIN_ROOT}\\skills\\platypus\\scripts\\platypus.cmd '
+      + '${CLAUDE_PLUGIN_ROOT}\\skills\\platypus\\scripts\\platypus.cmd hook';
     for (const event of ['SessionStart', 'PostToolUse', 'Stop']) {
       const handler = manifest.hooks[event][0].hooks[0];
       assert.equal(handler.command, `[ ! -f "${launcher}" ] || sh "${launcher}" hook`, `${event} command`);
       assert.equal(handler.windows, windowsForm, `${event} windows`);
-      const codexWindows = 'cmd /c if exist "${CLAUDE_PLUGIN_ROOT}\\skills\\impeccable\\scripts\\impeccable.cmd" '
-        + '"${CLAUDE_PLUGIN_ROOT}\\skills\\impeccable\\scripts\\impeccable.cmd" hook';
+      const codexWindows = 'cmd /c if exist "${CLAUDE_PLUGIN_ROOT}\\skills\\platypus\\scripts\\platypus.cmd" '
+        + '"${CLAUDE_PLUGIN_ROOT}\\skills\\platypus\\scripts\\platypus.cmd" hook';
       assert.equal(handler.commandWindows, codexWindows, `${event} commandWindows`);
-      assert.deepEqual(handler.env, { IMPECCABLE_HOOK_HARNESS: 'vscode' }, `${event} env`);
+      assert.deepEqual(handler.env, { PLATYPUS_HOOK_HARNESS: 'vscode' }, `${event} env`);
     }
   });
 
@@ -278,7 +278,7 @@ describe('hook manifest builders', () => {
     for (const manifest of withWindows) {
       for (const entry of entries(manifest)) {
         assert.equal(typeof entry.commandWindows, 'string', `missing commandWindows in ${JSON.stringify(entry)}`);
-        assert.ok(entry.commandWindows.includes('impeccable.cmd'));
+        assert.ok(entry.commandWindows.includes('platypus.cmd'));
       }
     }
     for (const manifest of without) {
@@ -312,16 +312,16 @@ describe('hook manifest builders', () => {
   // file's directory, so the launcher path is relative to `.agents/`.
   it('builds Antigravity named hooks and emits them to .agents/hooks.json', () => {
     const manifest = buildAntigravityHooksManifest();
-    assert.deepEqual(Object.keys(manifest), ['impeccable']);
+    assert.deepEqual(Object.keys(manifest), ['platypus']);
     assert.equal(manifest.hooks, undefined);
-    const [post] = manifest.impeccable.PostToolUse;
+    const [post] = manifest.platypus.PostToolUse;
     assert.match(post.matcher, /write_to_file/);
     assert.match(post.matcher, /replace_file_content/);
-    expectCommand(post.hooks[0].command, '../.agent/skills/impeccable/scripts');
-    const [stop] = manifest.impeccable.Stop;
-    expectCommand(stop.command, '../.agent/skills/impeccable/scripts');
+    expectCommand(post.hooks[0].command, '../.agent/skills/platypus/scripts');
+    const [stop] = manifest.platypus.Stop;
+    expectCommand(stop.command, '../.agent/skills/platypus/scripts');
     assert.equal(PROVIDERS.antigravity.hooksManifestDir, '.agents');
-    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-agy-dist-'));
+    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-agy-dist-'));
     try {
       createTransformer(PROVIDERS.antigravity)(readSourceFiles(REPO_ROOT).skills, distDir);
       const emitted = path.join(distDir, 'antigravity/.agents/hooks.json');
@@ -336,10 +336,10 @@ describe('hook manifest builders', () => {
   // Built into a temp dist because this suite runs before `bun run build` in CI.
   it('emits the Hermes design-hook plugin verbatim under .hermes/plugins/', () => {
     assert.equal(PROVIDERS.hermes.emitHooks, undefined);
-    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-hermes-dist-'));
+    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-hermes-dist-'));
     try {
       createTransformer(PROVIDERS.hermes)(readSourceFiles(REPO_ROOT).skills, distDir);
-      const pluginDir = path.join(distDir, 'hermes/.hermes/plugins/impeccable-design-hook');
+      const pluginDir = path.join(distDir, 'hermes/.hermes/plugins/platypus-arch-hook');
       assert.deepEqual(fs.readdirSync(pluginDir).sort(), ['__init__.py', 'plugin.yaml']);
       for (const name of ['__init__.py', 'plugin.yaml']) {
         assert.equal(
@@ -348,7 +348,7 @@ describe('hook manifest builders', () => {
         );
       }
       const manifest = fs.readFileSync(path.join(pluginDir, 'plugin.yaml'), 'utf8');
-      assert.match(manifest, /^name: impeccable-design-hook$/m);
+      assert.match(manifest, /^name: platypus-arch-hook$/m);
       assert.match(manifest, /^provides_hooks:\r?\n  - transform_tool_result\r?\n  - pre_verify$/m);
     } finally {
       fs.rmSync(distDir, { recursive: true, force: true });
@@ -361,14 +361,14 @@ describe('hook manifest builders', () => {
 // the launcher swap, the tracked manifests still describe the Node scripts;
 // gate these assertions on the synced launcher so a source-first branch is
 // not red for output it is not allowed to stage.
-const SYNCED = fs.existsSync(path.join(REPO_ROOT, '.claude/skills/impeccable/scripts/impeccable'));
+const SYNCED = fs.existsSync(path.join(REPO_ROOT, '.claude/skills/platypus/scripts/platypus'));
 
 describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated provider output not yet synced (bun run build:release on main)' }, () => {
   for (const rel of [
     '.claude/settings.json',
     '.cursor/hooks.json',
     '.codex/hooks.json',
-    '.github/hooks/impeccable.json',
+    '.github/hooks/platypus.json',
   ]) {
     it(`${rel} exists and is valid JSON`, () => {
       const abs = path.join(REPO_ROOT, rel);
@@ -385,15 +385,15 @@ describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated
     const cursor = readJson('.cursor/hooks.json');
     if (!cursor.hooks?.preToolUse) assert.deepEqual(cursor, buildCursorHooksManifest());
     assert.deepEqual(readJson('.codex/hooks.json'), buildCodexHooksManifest());
-    assert.deepEqual(readJson('.github/hooks/impeccable.json'), buildGitHubHooksManifest());
+    assert.deepEqual(readJson('.github/hooks/platypus.json'), buildGitHubHooksManifest());
   });
 
   it('Claude project settings reference the launcher in .claude/skills', () => {
     const manifest = readJson('.claude/settings.json');
     const handler = manifest.hooks.PostToolUse[0].hooks[0];
 
-    expectCommand(handler.command, '.claude/skills/impeccable/scripts');
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.claude/skills/impeccable/scripts')));
+    expectCommand(handler.command, '.claude/skills/platypus/scripts');
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.claude/skills/platypus/scripts')));
   });
 
   it('Cursor project hooks reference the launcher in .cursor/skills', () => {
@@ -406,11 +406,11 @@ describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated
     assert.ok(['postToolUse', 'preToolUse'].includes(event), event);
     expectCommand(
       manifest.hooks[event][0].command,
-      '.cursor/skills/impeccable/scripts',
+      '.cursor/skills/platypus/scripts',
       event === 'postToolUse' ? 'hook' : 'hook-before-edit',
     );
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.cursor/skills/impeccable/scripts/impeccable')));
-    assert.equal(fs.existsSync(path.join(REPO_ROOT, '.cursor/skills/impeccable/scripts/hook-before-edit.mjs')), false);
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.cursor/skills/platypus/scripts/platypus')));
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, '.cursor/skills/platypus/scripts/hook-before-edit.mjs')), false);
   });
 
   it('Codex project hooks reference the launcher in the .codex skill payload', () => {
@@ -422,7 +422,7 @@ describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated
     const manifest = readJson('.codex/hooks.json');
     const handler = manifest.hooks.PostToolUse[0].hooks[0];
 
-    expectCommand(handler.command, '.codex/skills/impeccable/scripts');
+    expectCommand(handler.command, '.codex/skills/platypus/scripts');
     assert.ok(!handler.command.includes('.agents/skills'));
 
     // The self-consistent Codex bundle at `dist/codex/.codex/skills/` is a build
@@ -432,23 +432,23 @@ describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated
 
     // The repo ships the Codex skill payload at `.agents/skills` (the
     // layout CLI installs use, and where the rewritten command resolves).
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.agents/skills/impeccable/SKILL.md')));
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.agents/skills/impeccable/scripts')));
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.agents/skills/platypus/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.agents/skills/platypus/scripts')));
   });
 
   it('GitHub Copilot repo hooks reference the launcher in the .github skill payload', () => {
-    const manifest = readJson('.github/hooks/impeccable.json');
+    const manifest = readJson('.github/hooks/platypus.json');
     const entry = manifest.hooks.postToolUse[0];
 
     assert.equal(entry.matcher, 'edit|create|apply_patch');
-    expectCommand(entry.bash, '.github/skills/impeccable/scripts');
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.github/skills/impeccable/SKILL.md')));
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.github/skills/impeccable/scripts')));
+    expectCommand(entry.bash, '.github/skills/platypus/scripts');
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.github/skills/platypus/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, '.github/skills/platypus/scripts')));
   });
 
   it('does not generate probe scripts into provider skill payloads', () => {
     for (const providerDir of ['.claude', '.cursor', '.agents', 'plugin']) {
-      const probe = path.join(REPO_ROOT, providerDir, 'skills', 'impeccable', 'scripts', 'hook-probe.mjs');
+      const probe = path.join(REPO_ROOT, providerDir, 'skills', 'platypus', 'scripts', 'hook-probe.mjs');
       assert.equal(fs.existsSync(probe), false, `${providerDir} still has hook-probe.mjs`);
     }
   });
@@ -490,25 +490,25 @@ describe('generated hook artifacts in repo', { skip: SYNCED ? false : 'generated
     assert.equal(stop.command, handler.command);
 
     // The script the plugin hook points at must ship inside the plugin payload.
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, 'plugin/skills/impeccable/scripts')));
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, 'plugin/skills/platypus/scripts')));
   });
 
   it('generated skill payloads ship the executable launcher and no Node scripts', () => {
     for (const scriptDir of [
-      '.claude/skills/impeccable/scripts',
-      '.cursor/skills/impeccable/scripts',
-      '.agents/skills/impeccable/scripts',
-      'plugin/skills/impeccable/scripts',
+      '.claude/skills/platypus/scripts',
+      '.cursor/skills/platypus/scripts',
+      '.agents/skills/platypus/scripts',
+      'plugin/skills/platypus/scripts',
     ]) {
       const abs = path.join(REPO_ROOT, scriptDir);
-      const launcher = path.join(abs, 'impeccable');
+      const launcher = path.join(abs, 'platypus');
       assert.ok(fs.existsSync(launcher), `launcher missing in ${scriptDir}`);
       if (process.platform !== 'win32') {
         assert.ok(fs.statSync(launcher).mode & 0o111, `launcher not executable in ${scriptDir}`);
       }
-      assert.ok(fs.existsSync(path.join(abs, 'impeccable.cmd')), `impeccable.cmd missing in ${scriptDir}`);
+      assert.ok(fs.existsSync(path.join(abs, 'platypus.cmd')), `platypus.cmd missing in ${scriptDir}`);
       assert.ok(fs.existsSync(path.join(abs, 'VERSION')), `VERSION missing in ${scriptDir}`);
-      assert.equal(fs.existsSync(path.join(abs, 'bin')), false, `${scriptDir} must stay launcher-only in git; binaries ship only in IMPECCABLE_BUNDLE_ENGINE=1 release zips`);
+      assert.equal(fs.existsSync(path.join(abs, 'bin')), false, `${scriptDir} must stay launcher-only in git; binaries ship only in PLATYPUS_BUNDLE_ENGINE=1 release zips`);
       const stray = fs.readdirSync(abs).filter((f) => f.endsWith('.mjs') || f === 'detector' || f === 'lib');
       assert.deepEqual(stray, [], `Node-era files still in ${scriptDir}`);
     }

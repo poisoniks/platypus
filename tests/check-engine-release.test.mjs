@@ -14,7 +14,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-process.env.IMPECCABLE_RELEASE_CHECK_RETRY_MS = '5';
+process.env.PLATYPUS_RELEASE_CHECK_RETRY_MS = '5';
 const { checkEngineRelease, recordEngineChecksums } = await import('../scripts/check-engine-release.mjs');
 import { ENGINE_TARGETS, assetName, binaryPath, currentTarget, fetchEngine } from '../scripts/fetch-engine.mjs';
 
@@ -38,7 +38,7 @@ before(async () => {
       res.end('');
       return;
     }
-    if (req.url.startsWith('/npm/@impeccable%2fcli-') && req.url.endsWith(`/${VERSION}`)) {
+    if (req.url.startsWith('/npm/@poisoniks%2fplatypus-cli-') && req.url.endsWith(`/${VERSION}`)) {
       res.writeHead(200);
       res.end('{}');
       return;
@@ -61,7 +61,7 @@ before(async () => {
 after(() => new Promise((resolve) => server.close(resolve)));
 
 function stageRoot() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-check-release-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-check-release-'));
   fs.mkdirSync(path.join(root, 'skill', 'scripts'), { recursive: true });
   return { root, manifest: path.join(root, 'skill', 'scripts', 'engine-checksums.txt') };
 }
@@ -113,7 +113,7 @@ describe('engine checksum manifest', () => {
 });
 
 describe('fetch-engine verification', () => {
-  // A target other than this host's, so IMPECCABLE_BIN never short-circuits the download.
+  // A target other than this host's, so PLATYPUS_BIN never short-circuits the download.
   const target = ENGINE_TARGETS.find((t) => t !== currentTarget());
   const line = (sum) => `# test\n${VERSION} ${assetName(target)} ${sum}\n`;
   const fetchWith = (manifestText) => {

@@ -5,15 +5,15 @@
 
 use std::collections::HashMap;
 
-use impeccable_skills::providers::{Scope, Sys};
-use impeccable_common::jsp;
+use platypus_skills::providers::{Scope, Sys};
+use platypus_common::jsp;
 
 fn temp_root(name: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("impeccable-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp root");
     let real = dir.canonicalize().unwrap().to_string_lossy().into_owned();
     real.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(real)
@@ -111,7 +111,7 @@ fn opencode_config_dir_only_setup_is_detected() {
     assert_eq!(found, vec![opencode_dir]);
 }
 
-fn agents_project_detections(sys: &Sys, root: &str) -> Vec<impeccable_skills::providers::Detection> {
+fn agents_project_detections(sys: &Sys, root: &str) -> Vec<platypus_skills::providers::Detection> {
     sys.collect_install_detections(root)
         .into_iter()
         .filter(|d| d.provider == ".agents" && d.scope == Scope::Project)
@@ -137,9 +137,9 @@ fn replit_file_claims_the_agents_dir_detection() {
     let home = temp_root("replit-agents-home");
     let project = temp_root("replit-agents-project");
     std::fs::write(jsp::join(&[&project, ".replit"]), "").unwrap();
-    let skill_dir = jsp::join(&[&project, ".agents", "skills", "impeccable"]);
+    let skill_dir = jsp::join(&[&project, ".agents", "skills", "platypus"]);
     std::fs::create_dir_all(&skill_dir).unwrap();
-    std::fs::write(jsp::join(&[&skill_dir, "SKILL.md"]), "---\nname: impeccable\n---\n").unwrap();
+    std::fs::write(jsp::join(&[&skill_dir, "SKILL.md"]), "---\nname: platypus\n---\n").unwrap();
     let found = agents_project_detections(&sys_with(&home, &[]), &project);
 
     assert_eq!(found.len(), 1);
@@ -177,6 +177,37 @@ fn replit_project_with_codex_user_hint_keeps_both_and_preselects_replit() {
         .map(|d| (d.scope, d.label()))
         .collect();
     assert_eq!(agents, vec![(Scope::Project, "Replit Agent"), (Scope::User, "Codex CLI")]);
-    let defaults = impeccable_skills::providers::default_detections(&detections);
+    let defaults = platypus_skills::providers::default_detections(&detections);
     assert_eq!(defaults.iter().map(|d| d.harness).collect::<Vec<_>>(), vec!["replit"]);
+}
+
+#[test]
+fn detection_ignores_impeccable_and_installs_platypus_alongside_it() {
+    let home = temp_root("coexist-home");
+    let project = temp_root("coexist-project");
+    let imp_dir = jsp::join(&[&project, ".claude", "skills", "impeccable"]);
+    let teach_dir = jsp::join(&[&project, ".claude", "skills", "teach-impeccable"]);
+    std::fs::create_dir_all(&imp_dir).unwrap();
+    std::fs::create_dir_all(&teach_dir).unwrap();
+    std::fs::write(jsp::join(&[&imp_dir, "SKILL.md"]), "---\nname: impeccable\n---\nImpeccable body\n").unwrap();
+    std::fs::write(jsp::join(&[&teach_dir, "SKILL.md"]), "---\nname: teach-impeccable\n---\n").unwrap();
+
+    let sys = sys_with(&home, &[]);
+    assert_eq!(sys.find_installed_providers(&project, None), vec![".claude"]);
+    assert!(
+        sys.find_platypus_providers(&project, None).is_empty(),
+        "impeccable alone must not count as a Platypus install"
+    );
+
+    let bundle_dir = temp_root("coexist-bundle");
+    std::fs::create_dir_all(jsp::join(&[&bundle_dir, ".claude", "skills", "platypus", "scripts"])).unwrap();
+    std::fs::write(jsp::join(&[&bundle_dir, ".claude", "skills", "platypus", "SKILL.md"]), "---\nname: platypus\nversion: 0.1.0\n---\n").unwrap();
+    std::fs::write(jsp::join(&[&bundle_dir, ".claude", "skills", "platypus", "scripts", "platypus"]), "#!/bin/sh\n").unwrap();
+
+    platypus_skills::bundle::copy_provider_skills(&sys, &bundle_dir, &project, &[".claude"], None).unwrap();
+
+    // Both skills now coexist independently and Impeccable was not touched.
+    assert!(std::path::Path::new(&jsp::join(&[&project, ".claude", "skills", "platypus", "SKILL.md"])).exists());
+    assert_eq!(std::fs::read_to_string(jsp::join(&[&imp_dir, "SKILL.md"])).unwrap(), "---\nname: impeccable\n---\nImpeccable body\n");
+    assert_eq!(sys.find_platypus_providers(&project, None), vec![".claude"]);
 }

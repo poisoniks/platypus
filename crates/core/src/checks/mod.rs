@@ -1,5 +1,5 @@
 //! Rule check functions and heuristics, split by concern.
-//! The shared plain-data types and utilities live in `impeccable_foundation`.
+//! The shared plain-data types and utilities live in `platypus_foundation`.
 
 pub mod css_scan;
 pub mod gradient_geometry;

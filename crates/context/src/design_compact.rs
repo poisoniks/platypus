@@ -1,8 +1,8 @@
-//! `impeccable design-compact`: a long DESIGN.md proposed as its short map (REN-2129, S3).
+//! `platypus design-compact`: a long DESIGN.md proposed as its short map (REN-2129, S3).
 //!
 //! It proposes; it never writes on its own. Without `--write` it prints the compact DESIGN.md it would write and what
 //! it saves. With `--write`, which an agent passes only after the person agrees, the whole original moves to
-//! `.impeccable/design-full.md` (never over an existing one) and DESIGN.md becomes the map: the frontmatter verbatim,
+//! `.platypus/design-full.md` (never over an existing one) and DESIGN.md becomes the map: the frontmatter verbatim,
 //! which the detector reads, then the map `context` already carries, pointing at the original for any section's detail.
 
 use crate::context::load_context;
@@ -10,17 +10,17 @@ use crate::design_map::{self, MAP_BUDGET};
 use crate::jsp;
 use crate::target_args::parse_target_options;
 use crate::util::safe_read;
-use impeccable_common::Io;
+use platypus_common::Io;
 
 /// Where the original goes, relative to DESIGN.md's directory.
-pub const ARCHIVE: &str = ".impeccable/design-full.md";
+pub const ARCHIVE: &str = ".platypus/design-full.md";
 
 fn usage() -> &'static str {
-    "Usage: impeccable design-compact [--write] [--target <path>]\n\n\
+    "Usage: platypus design-compact [--write] [--target <path>]\n\n\
 Propose DESIGN.md as its short map: the frontmatter as it is, then the guardrails,\n\
 scales and the files it names. Prints the proposal and what it saves; writes\n\
 nothing.\n\n\
-  --write          Write it: the original moves to .impeccable/design-full.md\n\
+  --write          Write it: the original moves to .platypus/design-full.md\n\
                    (never over an existing one), and DESIGN.md becomes the map.\n\
                    Pass it only after the person has agreed to the proposal.\n\
   --target <path>  Select a workspace in a monorepo."
@@ -126,7 +126,7 @@ pub fn check_sprawl(design: Option<&str>, design_path: Option<&str>, cwd: &str) 
         Some(rel.to_string()),
         "route",
         format!("{rel} is {} bytes, so `context` carries a map of it and agents read the whole file only for detail.", design.len()),
-        "Run `impeccable design-compact` to see DESIGN.md as its map and what that saves; show the person, and add `--write` only once they agree (the original moves to .impeccable/design-full.md).".to_string(),
+        "Run `platypus design-compact` to see DESIGN.md as its map and what that saves; show the person, and add `--write` only once they agree (the original moves to .platypus/design-full.md).".to_string(),
     )]
 }
 
@@ -163,7 +163,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
         }
     };
     let Some(rel) = ctx.design_path.clone() else {
-        io.out("No DESIGN.md here. `/impeccable document` writes one from the code.\n");
+        io.out("No DESIGN.md here. `/platypus document` writes one from the code.\n");
         return 0;
     };
     let path = jsp::resolve(&cwd, &[&rel]);
@@ -182,7 +182,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
         io.out(&format!(
             "{proposal}\n---\n{rel}: {before} bytes now, {after} as the map (saves {} bytes, about {} tokens each time it is read).\n\
 The original would move to {ARCHIVE}, where the map points for any section's detail.\n\
-Show this to the person; write it with `impeccable design-compact{again} --write` only once they agree.\n",
+Show this to the person; write it with `platypus design-compact{again} --write` only once they agree.\n",
             before - after.min(before),
             (before - after.min(before)) / 4
         ));

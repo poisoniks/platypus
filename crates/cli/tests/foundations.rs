@@ -1,4 +1,4 @@
-//! `impeccable foundations --json` on small projects built in temp dirs:
+//! `platypus foundations --json` on small projects built in temp dirs:
 //! each check's pass and fail, and what an empty folder reports.
 use serde_json::Value;
 use std::path::Path;
@@ -15,7 +15,7 @@ fn foundations_with(dir: &Path, registry: &str) -> Value {
         dir.file_name().unwrap().to_string_lossy()
     ));
     std::fs::create_dir_all(&home).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_impeccable"))
+    let out = Command::new(env!("CARGO_BIN_EXE_platypus"))
         .args(["foundations", "--json"])
         .current_dir(dir)
         .env_clear()
@@ -24,10 +24,10 @@ fn foundations_with(dir: &Path, registry: &str) -> Value {
                 .iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (*k, v))),
         )
-        .env("IMPECCABLE_HOME", &home)
+        .env("PLATYPUS_HOME", &home)
         .env("HOME", &home)
         .env("CI", "1")
-        .env("IMPECCABLE_NPM_REGISTRY", registry)
+        .env("PLATYPUS_NPM_REGISTRY", registry)
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -317,7 +317,7 @@ fn each_check_passes_and_fails_on_its_own_evidence() {
         ("no down migration", vec![("db/migrations/001_users.up.sql", "create table u();\n".into())], false, "reversible-migrations", Some("failing")),
         ("prisma", vec![("prisma/migrations/1_init/migration.sql", "create table u();\n".into())], false, "reversible-migrations", None),
     ];
-    let tmp = std::env::temp_dir().join(format!("impeccable-foundations-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("platypus-foundations-{}", std::process::id()));
     let mut failures = Vec::new();
     for (i, (name, files, tracked, id, want)) in cases.iter().enumerate() {
         let dir = tmp.join(format!("case-{i}"));
@@ -348,7 +348,7 @@ fn a_subfolder_is_judged_with_its_repository() {
     // Catches: a subfolder run failing CI and dependency scanning that live
     // at the repository's top, or judging the top's README as its own.
     let dir =
-        std::env::temp_dir().join(format!("impeccable-foundations-sub-{}", std::process::id()));
+        std::env::temp_dir().join(format!("platypus-foundations-sub-{}", std::process::id()));
     for (path, body) in [
         (".github/workflows/ci.yml", WORKFLOW_TESTS),
         (".github/dependabot.yml", "version: 2\n"),
@@ -372,7 +372,7 @@ fn a_subfolder_is_judged_with_its_repository() {
 fn an_empty_folder_claims_nothing() {
     // Catches: an empty project crashing the verb or reporting vacuous passes.
     let dir = std::env::temp_dir().join(format!(
-        "impeccable-foundations-empty-{}",
+        "platypus-foundations-empty-{}",
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
@@ -386,7 +386,7 @@ fn a_capped_walk_proves_no_detector_pass() {
     // Catches: a "none found" pass for contrast or generic patterns when the
     // walk stopped at its file cap and so left pages unseen.
     let dir =
-        std::env::temp_dir().join(format!("impeccable-foundations-cap-{}", std::process::id()));
+        std::env::temp_dir().join(format!("platypus-foundations-cap-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("notes")).unwrap();
     std::fs::write(
         dir.join("index.html"),
@@ -434,7 +434,7 @@ fn the_registry_settles_invented_and_far_behind_packages() {
     // Catches an invented name passing, a private scoped one failing, and a
     // dependency three majors behind called current.
     let root = std::env::temp_dir().join(format!(
-        "impeccable-foundations-registry-{}",
+        "platypus-foundations-registry-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -477,7 +477,7 @@ fn the_deployed_site_is_found_in_committed_files_and_kept_for_a_day() {
         ("untracked", Some("https://acme.dev/"), "acme.dev", false),
     ] {
         let dir = std::env::temp_dir()
-            .join(format!("impeccable-foundations-site-{name}-{}", std::process::id()));
+            .join(format!("platypus-foundations-site-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pkg = match homepage {
             Some(h) => format!(r#"{{"homepage":"{h}","dependencies":{{"react":"19.0.0"}}}}"#),

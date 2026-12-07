@@ -63,7 +63,7 @@ describe('rust-test-selection', () => {
       'crates/html/src/a.rs': 'include_str!("../../../scripts/bundle-signing-keys.json")',
       'crates/comp/src/b.rs': '// rebuilt by scripts/lib/build.js; reads the project\'s "package.json"',
       'crates/tool/src/c.rs': '//! fixtures live in `tests/fixtures/antipatterns/`',
-      'crates/core/src/d.rs': 'let rel = "skill/scripts/impeccable is the launcher";',
+      'crates/core/src/d.rs': 'let rel = "skill/scripts/platypus is the launcher";',
     };
     assert.deepEqual(select(['scripts/test-rust-changed.mjs', 'scripts/lib/build.js', 'package.json'], sources).names, []);
     assert.deepEqual(select(['tests/fixtures/antipatterns/x.html', 'skill/scripts/live-browser.js'], sources).names, []);

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { devEnvView, devKey, devKeysFile, withoutProviderKeys } from './dev-keys.mjs';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-dev-keys-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-dev-keys-'));
 let n = 0;
 function keysFile(body, mode = 0o600) {
   const file = path.join(dir, `dev-${n++}.env`);
@@ -16,9 +16,9 @@ function keysFile(body, mode = 0o600) {
 }
 
 describe('dev keys file', () => {
-  it('IMPECCABLE_DEV_KEYS names the file, else ~/.config/impeccable/dev.env', () => {
-    assert.equal(devKeysFile({ IMPECCABLE_DEV_KEYS: '/k/dev.env' }), '/k/dev.env');
-    assert.equal(devKeysFile({}), path.join(os.homedir(), '.config', 'impeccable', 'dev.env'));
+  it('PLATYPUS_DEV_KEYS names the file, else ~/.config/platypus/dev.env', () => {
+    assert.equal(devKeysFile({ PLATYPUS_DEV_KEYS: '/k/dev.env' }), '/k/dev.env');
+    assert.equal(devKeysFile({}), path.join(os.homedir(), '.config', 'platypus', 'dev.env'));
   });
 
   // Catches a parser that keeps `export `, quotes, comments or CRLF in a value.
@@ -31,14 +31,14 @@ describe('dev keys file', () => {
     ['A_API_KEY=crlf\r', 'crlf'],
   ]) {
     it(`parses ${JSON.stringify(line)}`, () => {
-      const env = { IMPECCABLE_DEV_KEYS: keysFile(`# comment\n\n${line}\n`) };
+      const env = { PLATYPUS_DEV_KEYS: keysFile(`# comment\n\n${line}\n`) };
       assert.equal(devKey('A_API_KEY', env), expected);
     });
   }
 
   // Catches the environment losing to the file, which would break CI secrets.
   it('a real environment variable wins over the file', () => {
-    const env = { IMPECCABLE_DEV_KEYS: keysFile('A_API_KEY=file\nB_API_KEY=file\n'), A_API_KEY: 'env' };
+    const env = { PLATYPUS_DEV_KEYS: keysFile('A_API_KEY=file\nB_API_KEY=file\n'), A_API_KEY: 'env' };
     assert.equal(devKey('A_API_KEY', env), 'env');
     assert.equal(devKey('B_API_KEY', env), 'file');
     assert.deepEqual(
@@ -49,12 +49,12 @@ describe('dev keys file', () => {
 
   // Catches reading keys from a file other users can read.
   it('refuses a file other users can read', { skip: process.platform === 'win32' }, () => {
-    const env = { IMPECCABLE_DEV_KEYS: keysFile('A_API_KEY=x\n', 0o644) };
+    const env = { PLATYPUS_DEV_KEYS: keysFile('A_API_KEY=x\n', 0o644) };
     assert.throws(() => devKey('A_API_KEY', env), /chmod 600/);
   });
 
   it('a missing file means no keys', () => {
-    assert.equal(devKey('A_API_KEY', { IMPECCABLE_DEV_KEYS: path.join(dir, 'absent.env') }), undefined);
+    assert.equal(devKey('A_API_KEY', { PLATYPUS_DEV_KEYS: path.join(dir, 'absent.env') }), undefined);
   });
 
   // Catches a key reaching a child's launch environment, or a base URL being dropped.

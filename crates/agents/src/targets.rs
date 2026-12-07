@@ -171,8 +171,8 @@ pub(super) fn resource_matches(
                 return Ok(false);
             };
             let text = String::from_utf8_lossy(&bytes);
-            let start = format!("<!-- impeccable:{} start -->", journal.spec.owner);
-            let end = format!("<!-- impeccable:{} end -->", journal.spec.owner);
+            let start = format!("<!-- platypus:{} start -->", journal.spec.owner);
+            let end = format!("<!-- platypus:{} end -->", journal.spec.owner);
             let Some(body) = block_body(&text, &start, &end) else {
                 return Ok(false);
             };

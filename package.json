@@ -1,19 +1,19 @@
 {
-  "name": "impeccable",
-  "version": "4.13.1",
-  "author": "Paul Bakaus",
-  "description": "The bar for what you ship when you build with AI agents: skills, CLI and detector for your coding agent",
+  "name": "@poisoniks/platypus",
+  "version": "0.1.0",
+  "author": "Platypus Contributors",
+  "description": "Backend architecture, API, data, and systems engineering fluency for AI harnesses: skills, CLI and static detector",
   "keywords": [
-    "design",
-    "frontend",
-    "ux",
+    "backend",
+    "architecture",
+    "api",
+    "systems",
     "skills",
     "ai",
     "anti-patterns",
     "lint",
-    "accessibility",
-    "css",
-    "html",
+    "security",
+    "sql",
     "detection",
     "ci-cd"
   ],
@@ -35,7 +35,7 @@
   },
   "type": "module",
   "bin": {
-    "impeccable": "cli/bin/cli.js"
+    "platypus": "cli/bin/cli.js"
   },
   "files": [
     "cli/bin/",
@@ -72,11 +72,11 @@
     "check:engine-release": "node scripts/check-engine-release.mjs"
   },
   "optionalDependencies": {
-    "@impeccable/cli-darwin-arm64": "0.1.35",
-    "@impeccable/cli-darwin-x64": "0.1.35",
-    "@impeccable/cli-linux-x64": "0.1.35",
-    "@impeccable/cli-linux-arm64": "0.1.35",
-    "@impeccable/cli-windows-x64": "0.1.35"
+    "@poisoniks/platypus-cli-darwin-arm64": "0.1.0",
+    "@poisoniks/platypus-cli-darwin-x64": "0.1.0",
+    "@poisoniks/platypus-cli-linux-x64": "0.1.0",
+    "@poisoniks/platypus-cli-linux-arm64": "0.1.0",
+    "@poisoniks/platypus-cli-windows-x64": "0.1.0"
   },
   "devDependencies": {
     "@ai-sdk/anthropic": "^4.0.7",

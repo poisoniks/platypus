@@ -368,144 +368,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "impeccable"
-version = "0.1.35"
-dependencies = [
- "impeccable-agents",
- "impeccable-common",
- "impeccable-context",
- "impeccable-core",
- "impeccable-detect",
- "impeccable-foundations-scan",
- "impeccable-hook",
- "impeccable-skills",
- "libc",
- "regex",
- "rustls",
- "serde_json",
- "ureq",
- "url",
- "webpki-roots 0.26.11",
-]
-
-[[package]]
-name = "impeccable-agents"
-version = "0.1.35"
-dependencies = [
- "impeccable-common",
- "serde",
- "serde_json",
- "sha2",
- "toml_edit",
-]
-
-[[package]]
-name = "impeccable-common"
-version = "0.1.35"
-dependencies = [
- "getrandom 0.2.17",
- "libc",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "impeccable-context"
-version = "0.1.35"
-dependencies = [
- "impeccable-common",
- "impeccable-core",
- "libc",
- "once_cell",
- "regex",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "sha2",
- "tiny_http",
- "ureq",
- "url",
- "webpki-roots 1.0.9",
-]
-
-[[package]]
-name = "impeccable-core"
-version = "0.1.35"
-dependencies = [
- "cssparser",
- "impeccable-foundation",
- "once_cell",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "impeccable-detect"
-version = "0.1.35"
-dependencies = [
- "impeccable-common",
- "impeccable-core",
- "once_cell",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "impeccable-foundation"
-version = "0.1.35"
-dependencies = [
- "once_cell",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "impeccable-foundations-scan"
-version = "0.1.35"
-dependencies = [
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "impeccable-hook"
-version = "0.1.35"
-dependencies = [
- "impeccable-common",
- "impeccable-context",
- "impeccable-core",
- "impeccable-detect",
- "libc",
- "once_cell",
- "regex",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "impeccable-skills"
-version = "0.1.35"
-dependencies = [
- "impeccable-common",
- "impeccable-context",
- "impeccable-detect",
- "libc",
- "once_cell",
- "regex",
- "ring",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
- "url",
- "zip",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -626,6 +488,144 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "platypus"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "platypus-agents",
+ "platypus-common",
+ "platypus-context",
+ "platypus-core",
+ "platypus-detect",
+ "platypus-foundations-scan",
+ "platypus-hook",
+ "platypus-skills",
+ "regex",
+ "rustls",
+ "serde_json",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "platypus-agents"
+version = "0.1.0"
+dependencies = [
+ "platypus-common",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml_edit",
+]
+
+[[package]]
+name = "platypus-common"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "libc",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "platypus-context"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "once_cell",
+ "platypus-common",
+ "platypus-core",
+ "regex",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tiny_http",
+ "ureq",
+ "url",
+ "webpki-roots 1.0.9",
+]
+
+[[package]]
+name = "platypus-core"
+version = "0.1.0"
+dependencies = [
+ "cssparser",
+ "once_cell",
+ "platypus-foundation",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "platypus-detect"
+version = "0.1.0"
+dependencies = [
+ "once_cell",
+ "platypus-common",
+ "platypus-core",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "platypus-foundation"
+version = "0.1.0"
+dependencies = [
+ "once_cell",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "platypus-foundations-scan"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "platypus-hook"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "once_cell",
+ "platypus-common",
+ "platypus-context",
+ "platypus-core",
+ "platypus-detect",
+ "regex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "platypus-skills"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "once_cell",
+ "platypus-common",
+ "platypus-context",
+ "platypus-detect",
+ "regex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "url",
+ "zip",
 ]
 
 [[package]]

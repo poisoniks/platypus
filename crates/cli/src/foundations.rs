@@ -1,5 +1,5 @@
 //! Foundations: the roadmap every project needs. A full `detect` and
-//! `impeccable foundations` settle what they can from the project's files,
+//! `platypus foundations` settle what they can from the project's files,
 //! the detector and the deployed site those files name (`site`). An item with no
 //! evidence either way is left out.
 
@@ -11,7 +11,7 @@ pub(crate) mod site;
 #[path = "foundations/golden.rs"]
 mod golden;
 
-use impeccable_common::Io;
+use platypus_common::Io;
 use std::collections::BTreeMap;
 
 /// Every item, in roadmap order: launch, then paying, then scale. The
@@ -159,10 +159,10 @@ fn outside(
 /// The detector's two classes. A pass means "none found by the scan" when
 /// the scan could judge them.
 fn detector(
-    full: &impeccable_detect::cli::FullScan,
+    full: &platypus_detect::cli::FullScan,
     _local: &local::Report,
 ) -> BTreeMap<&'static str, &'static str> {
-    let slop: Vec<&str> = impeccable_core::registry::ANTIPATTERNS
+    let slop: Vec<&str> = platypus_core::registry::ANTIPATTERNS
         .iter()
         .filter(|r| r.category == "slop")
         .map(|r| r.id)
@@ -188,11 +188,11 @@ fn detector(
     out
 }
 
-/// `impeccable foundations [path] [--json]`.
+/// `platypus foundations [path] [--json]`.
 pub(crate) fn run(
     args: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
 ) -> i32 {
     let mut json = false;
     let mut _quiet = false;
@@ -235,7 +235,7 @@ pub(crate) fn run(
         let stdout = std::mem::replace(&mut io.stdout, Box::new(std::io::sink()));
         let stderr = std::mem::replace(&mut io.stderr, Box::new(std::io::sink()));
         let scan_args = vec!["--json".to_string(), root.to_string_lossy().into_owned()];
-        impeccable_detect::cli::run_detect_reporting(&scan_args, io, rule_pack, &mut full);
+        platypus_detect::cli::run_detect_reporting(&scan_args, io, rule_pack, &mut full);
         io.stdout = stdout;
         io.stderr = stderr;
     }
@@ -278,7 +278,7 @@ pub(crate) fn run(
     0
 }
 
-const USAGE: &str = "Usage: impeccable foundations [path] [--json] [--recheck]\n\nChecks the product foundations this project's files and its deployed site can show: CI, icons, 404 page, secrets, HTTPS and more. The site's answers are kept for a day; --recheck asks it again.\n";
+const USAGE: &str = "Usage: platypus foundations [path] [--json] [--recheck]\n\nChecks the product foundations this project's files and its deployed site can show: CI, icons, 404 page, secrets, HTTPS and more. The site's answers are kept for a day; --recheck asks it again.\n";
 
 fn print_roadmap(
     io: &mut Io,
@@ -320,7 +320,7 @@ fn print_roadmap(
                 io.out(&format!("  {f} ({lines} lines)\n"));
             }
         }
-        io.out(&format!("  Ask your agent: /impeccable foundations {id}\n"));
+        io.out(&format!("  Ask your agent: /platypus foundations {id}\n"));
     } else if !items.is_empty() {
         io.out("\nEverything checked is in place.\n");
     }

@@ -1,5 +1,5 @@
 [package]
-name = "impeccable-context"
+name = "platypus-context"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 
 [features]
 default = []
-# Use impeccable_core::registry::ANTIPATTERNS for doctor's known rule ids
+# Use platypus_core::registry::ANTIPATTERNS for doctor's known rule ids
 # instead of the embedded snapshot in src/rule_ids.rs.
 core-registry = []
 
 [dependencies]
-impeccable-common = { workspace = true }
-impeccable-core = { workspace = true }
+platypus-common = { workspace = true }
+platypus-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }
@@ -26,7 +26,7 @@ webpki-roots = "1"
 
 [dev-dependencies]
 # Stand-in upstream APIs in unit tests only; the runtime servers use
-# impeccable_common::http.
+# platypus_common::http.
 tiny_http = "0.12"
 
 [target.'cfg(unix)'.dependencies]

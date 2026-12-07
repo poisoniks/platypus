@@ -1,12 +1,12 @@
-//! `impeccable detect --report-unused-ignores` reports inline waivers that
+//! `platypus detect --report-unused-ignores` reports inline waivers that
 //! matched nothing, on the same findings stream as every other rule.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use impeccable_common::Io;
-use impeccable_detect::cli::run_detect;
-use impeccable_detect::unused_ignores::{UNUSED_IGNORE_ID, UNUSED_IGNORE_NAME};
+use platypus_common::Io;
+use platypus_detect::cli::run_detect;
+use platypus_detect::unused_ignores::{UNUSED_IGNORE_ID, UNUSED_IGNORE_NAME};
 use serde_json::Value;
 
 fn fixture_dir() -> PathBuf {
@@ -54,8 +54,8 @@ fn stale_line_and_next_line_are_reported_and_the_live_ones_are_not() {
     assert_eq!(
         snippets(&findings),
         vec![
-            "impeccable-disable-line bounce-easing",
-            "impeccable-disable-next-line bounce-easing",
+            "platypus-disable-line bounce-easing",
+            "platypus-disable-next-line bounce-easing",
         ]
     );
     assert_eq!(findings[0]["line"], 2);
@@ -68,7 +68,7 @@ fn stale_line_and_next_line_are_reported_and_the_live_ones_are_not() {
     assert_eq!(
         findings
             .iter()
-            .filter(|f| f["snippet"] == "impeccable-disable-next-line bounce-easing")
+            .filter(|f| f["snippet"] == "platypus-disable-next-line bounce-easing")
             .count(),
         1
     );
@@ -80,8 +80,8 @@ fn text_quiet_and_github_carry_the_same_finding() {
     assert_eq!(code, 2, "{err}");
     assert!(out.is_empty(), "{out}");
     assert!(err.contains("brand.css"));
-    assert!(err.contains("  line 2: [unused-ignore] impeccable-disable-line bounce-easing\n"));
-    assert!(err.contains("  line 5: [unused-ignore] impeccable-disable-next-line bounce-easing\n"));
+    assert!(err.contains("  line 2: [unused-ignore] platypus-disable-line bounce-easing\n"));
+    assert!(err.contains("  line 5: [unused-ignore] platypus-disable-next-line bounce-easing\n"));
     assert!(err.contains("\n2 unused inline ignores found.\n"));
     assert!(!err.contains("overused-font"));
 
@@ -104,7 +104,7 @@ fn text_quiet_and_github_carry_the_same_finding() {
     assert_eq!(code, 2, "{err}");
     assert!(err.is_empty(), "{err}");
     assert!(out.contains(&format!(
-        "::warning file=brand.css,line=2,title={UNUSED_IGNORE_NAME}::[unused-ignore] impeccable-disable-line bounce-easing%0A"
+        "::warning file=brand.css,line=2,title={UNUSED_IGNORE_NAME}::[unused-ignore] platypus-disable-line bounce-easing%0A"
     )));
     assert!(out.contains("line=5,"));
     assert!(out.ends_with('\n'));
@@ -121,21 +121,21 @@ fn file_level_star_is_unused_when_the_file_is_clean() {
     assert_eq!(code, 2, "{err}{out}");
     let findings = json_findings(&out);
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0]["snippet"], "impeccable-disable *");
+    assert_eq!(findings[0]["snippet"], "platypus-disable *");
     assert_eq!(findings[0]["line"], 1);
     assert_eq!(findings[0]["antipattern"], UNUSED_IGNORE_ID);
 }
 
 #[test]
 fn a_live_waiver_on_its_own_is_silent() {
-    let dir = std::env::temp_dir().join(format!("impeccable-unused-live-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-unused-live-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("hero.css"),
-        "/* impeccable-disable-next-line bounce-easing: the spring is the point */\n.hero { transition-timing-function: cubic-bezier(0.68, -0.55, 0.265, 1.55); }\n",
+        "/* platypus-disable-next-line bounce-easing: the spring is the point */\n.hero { transition-timing-function: cubic-bezier(0.68, -0.55, 0.265, 1.55); }\n",
     )
     .unwrap();
     let (code, out, err) = run_in(
@@ -232,22 +232,22 @@ fn html_file_reports_the_stale_file_waiver_and_keeps_the_live_one() {
     let findings = json_findings(&out);
     assert_eq!(findings.len(), 1, "{out}");
     assert_eq!(findings[0]["antipattern"], UNUSED_IGNORE_ID);
-    assert_eq!(findings[0]["snippet"], "impeccable-disable bounce-easing");
+    assert_eq!(findings[0]["snippet"], "platypus-disable bounce-easing");
     assert_eq!(findings[0]["line"], 5);
     assert!(!out.contains("side-tab"));
 }
 
 #[test]
 fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
-    let dir = std::env::temp_dir().join(format!("impeccable-unused-latin1-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-unused-latin1-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
     std::fs::create_dir_all(&dir).unwrap();
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"<!-- impeccable-disable side-tab -->\n");
+    bytes.extend_from_slice(b"<!-- platypus-disable side-tab -->\n");
     bytes.extend_from_slice(b"<div style=\"border-left: 4px solid #ff0000; border-radius: 10px\">caf\xe9</div>\n");
-    bytes.extend_from_slice(b"<!-- impeccable-disable bounce-easing -->\n");
+    bytes.extend_from_slice(b"<!-- platypus-disable bounce-easing -->\n");
     std::fs::write(dir.join("page.html"), bytes).unwrap();
     let (code, out, err) = run_in(
         &dir,
@@ -263,7 +263,7 @@ fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
     let findings = json_findings(&out);
     assert_eq!(findings.len(), 1, "{out}");
     assert_eq!(findings[0]["antipattern"], UNUSED_IGNORE_ID);
-    assert_eq!(findings[0]["snippet"], "impeccable-disable bounce-easing");
+    assert_eq!(findings[0]["snippet"], "platypus-disable bounce-easing");
     assert_eq!(findings[0]["line"], 3);
     assert!(!out.contains("side-tab"));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -274,7 +274,7 @@ fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
 /// rule that engine reports, or a stale waiver for that rule goes unreported.
 #[test]
 fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
-    use impeccable_detect::detect_text::{
+    use platypus_detect::detect_text::{
         detect_text, regex_engine_rule_ids, should_run_page_analyzers, TextOptions,
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -312,14 +312,14 @@ fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
 #[test]
 fn a_css_scan_does_not_judge_element_rule_waivers() {
     let dir =
-        std::env::temp_dir().join(format!("impeccable-unused-element-{}", std::process::id()));
+        std::env::temp_dir().join(format!("platypus-unused-element-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("muted.css"),
-        "/* impeccable-disable low-contrast, tiny-text: checked in the browser */\n.muted { color: #999; font-size: 10px; }\n",
+        "/* platypus-disable low-contrast, tiny-text: checked in the browser */\n.muted { color: #999; font-size: 10px; }\n",
     )
     .unwrap();
     let args = [
@@ -333,7 +333,7 @@ fn a_css_scan_does_not_judge_element_rule_waivers() {
     assert_eq!(out, "[]\n");
     std::fs::write(
         dir.join("muted.css"),
-        "/* impeccable-disable low-contrast, bounce-easing */\n.muted { color: #999; }\n",
+        "/* platypus-disable low-contrast, bounce-easing */\n.muted { color: #999; }\n",
     )
     .unwrap();
     let (code, out, err) = run_in(&dir, &args);
@@ -341,14 +341,14 @@ fn a_css_scan_does_not_judge_element_rule_waivers() {
     let findings = json_findings(&out);
     assert_eq!(
         snippets(&findings),
-        vec!["impeccable-disable bounce-easing"]
+        vec!["platypus-disable bounce-easing"]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn the_design_health_scan_leaves_unused_ignores_out() {
-    let dir = std::env::temp_dir().join(format!("impeccable-unused-health-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-unused-health-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(fixture_dir().join("brand.css"), dir.join("brand.css")).unwrap();
@@ -356,7 +356,7 @@ fn the_design_health_scan_leaves_unused_ignores_out() {
         let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let (mut io, cap) = Io::captured("", dir.clone(), HashMap::new());
         let mut report = None;
-        let code = impeccable_detect::cli::run_detect_reporting(
+        let code = platypus_detect::cli::run_detect_reporting(
             &argv,
             &mut io,
             None,

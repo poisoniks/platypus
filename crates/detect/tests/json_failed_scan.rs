@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use impeccable_common::Io;
-use impeccable_detect::cli::run_detect;
+use platypus_common::Io;
+use platypus_detect::cli::run_detect;
 
 fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
     let args: Vec<String> = ["--no-config", "--no-design-system", "--json"]
@@ -21,7 +21,7 @@ fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
 
 #[test]
 fn failed_json_scan_prints_no_findings_array() {
-    let dir = std::env::temp_dir().join(format!("impeccable-json-failed-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-json-failed-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("clean.css"), ".a { color: inherit; }\n").unwrap();
     std::fs::write(

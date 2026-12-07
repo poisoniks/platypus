@@ -27,9 +27,9 @@ describe('engine release workflow boundaries', () => {
   });
 
   test('publication collects all target artifacts and generates sha256 checksums', () => {
-    expect(action(workflow.jobs.build, 'actions/upload-artifact').with.name).toBe("${{ format('impeccable-{0}', matrix.short) }}");
+    expect(action(workflow.jobs.build, 'actions/upload-artifact').with.name).toBe("${{ format('platypus-{0}', matrix.short) }}");
     expect(workflow.jobs.publish.needs).toEqual(['build']);
-    expect(action(workflow.jobs.publish, 'actions/download-artifact').with.pattern).toBe('impeccable-*');
+    expect(action(workflow.jobs.publish, 'actions/download-artifact').with.pattern).toBe('platypus-*');
     expect(workflow.jobs.publish.steps.find(step => step.name === 'Lay out release assets with checksums').run).toContain('sha256sum');
   });
 
@@ -130,7 +130,7 @@ describe.skipIf(process.platform === 'win32')('engine release version agreement'
       .replace("${{ runner.os == 'Windows' && '.exe' || '' }}", '');
     const probe = body => inTree({
       ENGINE_VERSION: '1.2.3\n',
-      'target/host/release/impeccable': `#!/bin/sh\n[ "$1" = engine-probe ] || exit 9\n${body}\n`,
+      'target/host/release/platypus': `#!/bin/sh\n[ "$1" = engine-probe ] || exit 9\n${body}\n`,
     }, script);
 
     test('skips only the cross target', () => {
@@ -139,16 +139,16 @@ describe.skipIf(process.platform === 'win32')('engine release version agreement'
     });
 
     test('passes only on the exact handshake', () => {
-      expect(probe('echo impeccable-engine 1.2.3').status).toBe(0);
-      for (const printed of ['impeccable-engine 1.2.4', 'impeccable-engine 1.2.3-dirty', 'impeccable-engine', '']) {
+      expect(probe('echo platypus-engine 1.2.3').status).toBe(0);
+      for (const printed of ['platypus-engine 1.2.4', 'platypus-engine 1.2.3-dirty', 'platypus-engine', '']) {
         const mismatch = probe(`echo ${printed}`);
         expect(mismatch.status).toBe(1);
-        expect(mismatch.stdout).toContain("want 'impeccable-engine 1.2.3'");
+        expect(mismatch.stdout).toContain("want 'platypus-engine 1.2.3'");
       }
     });
 
     test('fails when the probe exits non-zero', () => {
-      expect(probe('echo impeccable-engine 1.2.3; exit 3').status).not.toBe(0);
+      expect(probe('echo platypus-engine 1.2.3; exit 3').status).not.toBe(0);
     });
   });
 });

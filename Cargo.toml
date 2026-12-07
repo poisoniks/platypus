@@ -1,24 +1,24 @@
-# The impeccable runtime: one Cargo workspace next to the skill it powers.
-# `cargo build --release -p impeccable` produces the engine binary the launcher
-# (skill/scripts/impeccable) runs. See docs/ENGINE.md.
+# The platypus runtime: one Cargo workspace next to the skill it powers.
+# `cargo build --release -p platypus` produces the engine binary the launcher
+# (skill/scripts/platypus) runs. See docs/ENGINE.md.
 [workspace]
 resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.35"
+version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-impeccable-foundation = { path = "crates/foundation" }
-impeccable-common = { path = "crates/common" }
-impeccable-core = { path = "crates/core" }
-impeccable-detect = { path = "crates/detect" }
-impeccable-context = { path = "crates/context" }
-impeccable-agents = { path = "crates/agents" }
-impeccable-foundations-scan = { path = "crates/foundations-scan" }
+platypus-foundation = { path = "crates/foundation" }
+platypus-common = { path = "crates/common" }
+platypus-core = { path = "crates/core" }
+platypus-detect = { path = "crates/detect" }
+platypus-context = { path = "crates/context" }
+platypus-agents = { path = "crates/agents" }
+platypus-foundations-scan = { path = "crates/foundations-scan" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"

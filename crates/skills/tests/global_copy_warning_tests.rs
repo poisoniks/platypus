@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use impeccable_common::Io;
-use impeccable_skills::engine_binary::platform_tag;
+use platypus_common::Io;
+use platypus_skills::engine_binary::platform_tag;
 
 const WARNING: &str = "installed for all projects";
 
@@ -25,9 +25,9 @@ impl Drop for Fixture {
 }
 
 fn write_skill(skills_dir: &str, version: &str) {
-    let dir = format!("{skills_dir}/impeccable");
+    let dir = format!("{skills_dir}/platypus");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(format!("{dir}/SKILL.md"), format!("---\nname: impeccable\nversion: {version}\n---\n# impeccable\n")).unwrap();
+    std::fs::write(format!("{dir}/SKILL.md"), format!("---\nname: platypus\nversion: {version}\n---\n# platypus\n")).unwrap();
 }
 
 /// A project, a home and a local bundle at 9.9.9 for `providers`. `None` off
@@ -35,7 +35,7 @@ fn write_skill(skills_dir: &str, version: &str) {
 fn fixture(name: &str, providers: &[&str]) -> Option<Fixture> {
     let (os, arch) = platform_tag()?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let root = std::env::temp_dir().join(format!("impeccable-{name}-{}-{nanos}", std::process::id())).to_string_lossy().into_owned();
+    let root = std::env::temp_dir().join(format!("platypus-{name}-{}-{nanos}", std::process::id())).to_string_lossy().into_owned();
     let (project, home, tmp, bundle) = (format!("{root}/project"), format!("{root}/home"), format!("{root}/tmp"), format!("{root}/bundle"));
     for d in [&project, &home, &tmp] {
         std::fs::create_dir_all(d).unwrap();
@@ -45,11 +45,11 @@ fn fixture(name: &str, providers: &[&str]) -> Option<Fixture> {
         let skills = format!("{bundle}/{provider}/skills");
         write_skill(&skills, "9.9.9");
         // A staged engine binary keeps install_engine_binaries off the network.
-        let bin = format!("{skills}/impeccable/scripts/bin/{os}-{arch}");
+        let bin = format!("{skills}/platypus/scripts/bin/{os}-{arch}");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(format!("{bin}/impeccable"), "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::write(format!("{bin}/platypus"), "#!/bin/sh\nexit 0\n").unwrap();
     }
-    let env = [("HOME", &home), ("USERPROFILE", &home), ("TMPDIR", &tmp), ("TEMP", &tmp), ("IMPECCABLE_BUNDLE_PATH", &bundle)]
+    let env = [("HOME", &home), ("USERPROFILE", &home), ("TMPDIR", &tmp), ("TEMP", &tmp), ("PLATYPUS_BUNDLE_PATH", &bundle)]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
@@ -59,7 +59,7 @@ fn fixture(name: &str, providers: &[&str]) -> Option<Fixture> {
 fn run(fx: &Fixture, args: &[&str]) -> (i32, String, String) {
     let (mut io, captured) = Io::captured("", PathBuf::from(&fx.project), fx.env.clone());
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    let code = impeccable_skills::run(&args, &mut io);
+    let code = platypus_skills::run(&args, &mut io);
     let stdout = String::from_utf8_lossy(&captured.stdout.borrow()).into_owned();
     let stderr = String::from_utf8_lossy(&captured.stderr.borrow()).into_owned();
     (code, stdout, stderr)
@@ -95,7 +95,7 @@ fn claude_global_copy_warns_and_names_claude_code() {
     for stdout in install_claude_twice(&fx) {
         let line = stdout.lines().find(|l| l.contains(WARNING)).unwrap_or_else(|| panic!("no warning:\n{stdout}"));
         assert!(line.contains("Claude Code") && line.contains("4.7.1") && line.contains("9.9.9"), "{line}");
-        assert!(line.contains("npx impeccable update --user --providers=claude"), "{line}");
+        assert!(line.contains("npx @poisoniks/platypus update --user --providers=claude"), "{line}");
         assert!(!line.contains("4.3.1"), "named the Cursor copy: {line}");
     }
 }
@@ -109,7 +109,7 @@ fn update_user_with_providers_leaves_other_harnesses_alone() {
     // Codex's install and a stray `.codex/skills` copy: a Claude-only run has nothing to say about them.
     write_skill(&format!("{}/.agents/skills", fx.home), "4.3.1");
     write_skill(&format!("{}/.codex/skills", fx.home), "4.3.1");
-    let version = |skills: &str| std::fs::read_to_string(format!("{skills}/impeccable/SKILL.md")).unwrap();
+    let version = |skills: &str| std::fs::read_to_string(format!("{skills}/platypus/SKILL.md")).unwrap();
 
     let (code, stdout, stderr) = run(&fx, &["update", "--user", "--providers=claude", "-y", "--no-hooks"]);
     assert_eq!(code, 0, "update failed.\nstdout:\n{stdout}\nstderr:\n{stderr}");
@@ -123,7 +123,7 @@ fn update_user_with_providers_leaves_other_harnesses_alone() {
     assert!(stderr.contains("Unknown provider(s): nope"), "{stderr}");
 }
 
-// Update's prefix migration (`i-impeccable` to `impeccable`) deletes the
+// Update's prefix migration (`i-platypus` to `platypus`) deletes the
 // unprefixed copy before renaming, so it must stay inside the selected providers.
 #[test]
 fn scoped_update_leaves_an_excluded_prefixed_install_alone() {
@@ -131,15 +131,15 @@ fn scoped_update_leaves_an_excluded_prefixed_install_alone() {
     let (claude, cursor) = (format!("{}/.claude/skills", fx.home), format!("{}/.cursor/skills", fx.home));
     write_skill(&claude, "4.7.1");
     write_skill(&cursor, "4.7.1");
-    std::fs::create_dir_all(format!("{cursor}/i-impeccable")).unwrap();
-    std::fs::write(format!("{cursor}/i-impeccable/SKILL.md"), "---\nname: i-impeccable\nversion: 4.0.0\n---\n").unwrap();
+    std::fs::create_dir_all(format!("{cursor}/i-platypus")).unwrap();
+    std::fs::write(format!("{cursor}/i-platypus/SKILL.md"), "---\nname: i-platypus\nversion: 4.0.0\n---\n").unwrap();
 
     let (code, stdout, stderr) = run(&fx, &["update", "--user", "--providers=claude", "-y", "--no-hooks"]);
     assert_eq!(code, 0, "update failed.\nstdout:\n{stdout}\nstderr:\n{stderr}");
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}\n{stdout}"));
-    assert!(read(&format!("{cursor}/i-impeccable/SKILL.md")).contains("version: 4.0.0"), "Cursor's prefixed copy moved");
-    assert!(read(&format!("{cursor}/impeccable/SKILL.md")).contains("version: 4.7.1"), "Cursor's copy was replaced");
-    assert!(read(&format!("{claude}/impeccable/SKILL.md")).contains("version: 9.9.9"), "Claude copy was not updated");
+    assert!(read(&format!("{cursor}/i-platypus/SKILL.md")).contains("version: 4.0.0"), "Cursor's prefixed copy moved");
+    assert!(read(&format!("{cursor}/platypus/SKILL.md")).contains("version: 4.7.1"), "Cursor's copy was replaced");
+    assert!(read(&format!("{claude}/platypus/SKILL.md")).contains("version: 9.9.9"), "Claude copy was not updated");
 }
 
 // Catches the version line reading the first copy in any folder: Claude sits

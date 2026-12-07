@@ -427,7 +427,7 @@ pub(super) fn build_resource_records(
                 }
             }
             if render::is_rule_file(&path) {
-                let marker = format!("impeccable:{}", s.owner);
+                let marker = format!("platypus:{}", s.owner);
                 let start = format!("<!-- {marker} start -->");
                 let end = format!("<!-- {marker} end -->");
                 let extract = |bytes: &[u8]| {

@@ -1,12 +1,12 @@
 //! Provider (harness) directories, aliases, global-skill layouts, harness
 //! detection, and the install-tree scans. JS: skills.mjs top section plus
-//! `findProjectRoot` / `findInstalledProviders` / `findImpeccableProviders` /
+//! `findProjectRoot` / `findInstalledProviders` / `findPlatypusProviders` /
 //! `findLinkedProviders` / `resolveUpdateTarget` / `getSkillsVersion`.
 
 use crate::util::{self, jsp, Env};
 
 pub fn update_host(env: &Env) -> Option<String> {
-    env.get("IMPECCABLE_UPDATE_HOST")
+    env.get("PLATYPUS_UPDATE_HOST")
         .map(|h| h.trim_end_matches('/').to_string())
         .filter(|h| !h.is_empty())
 }
@@ -87,7 +87,7 @@ pub const PROVIDER_INPUT_ORDER: &[&str] = &[
 pub const DEFAULT_TARGETS: &[&str] = &[".claude", ".agents"];
 
 /// Every harness the skill installs into, as (provider dir, label, input name): the `PROVIDER_DISPLAY` rows, then
-/// the harnesses that read another provider's dir. For `impeccable harnesses --catalog` (REN-3043).
+/// the harnesses that read another provider's dir. For `platypus harnesses --catalog` (REN-3043).
 pub fn skill_harnesses() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     PROVIDER_DISPLAY.iter().copied().chain(SHARED_DIR_HARNESSES.iter().map(|(input, label, dir)| (*dir, *label, *input)))
 }
@@ -118,7 +118,7 @@ pub fn devin_global_config_dir(env: &Env, _cwd: &str, home: &str) -> String {
     jsp::join(&[home, ".config", "devin"])
 }
 
-pub use impeccable_context::hermes::hermes_global_home;
+pub use platypus_context::hermes::hermes_global_home;
 
 /// JS: dshGlobalHome(home): honor $DSH_HOME only when it sits under `home`
 /// (resolved against cwd like `path.resolve`), mirroring hermesGlobalHome.
@@ -201,7 +201,7 @@ impl Sys {
 
     /// JS: isHomeDir(root)
     pub fn is_home_dir(&self, root: &str) -> bool {
-        impeccable_context::util::is_home_dir(root, &self.home)
+        platypus_context::util::is_home_dir(root, &self.home)
     }
 
     /// JS: providerSkillsDirCandidates(root, provider, scope)
@@ -272,10 +272,10 @@ impl Sys {
         PROVIDER_DIRS.iter().find_map(|d| self.provider_skills_version(root, d, scope))
     }
 
-    /// The version of the impeccable skill in one provider's skills dir.
+    /// The version of the platypus skill in one provider's skills dir.
     pub fn provider_skills_version(&self, root: &str, provider: &str, scope: Option<Scope>) -> Option<String> {
         for skills_dir in self.provider_skills_dir_candidates(root, provider, scope) {
-            let skill_md = jsp::join(&[&skills_dir, "impeccable", "SKILL.md"]);
+            let skill_md = jsp::join(&[&skills_dir, "platypus", "SKILL.md"]);
             if !util::exists(&skill_md) {
                 continue;
             }
@@ -288,12 +288,12 @@ impl Sys {
     }
 
     /// JS: isAlreadyInstalled(root, scope): the first provider dir holding an
-    /// impeccable skill (canonical, prefixed, or legacy `teach-`).
+    /// platypus skill (canonical, prefixed, or legacy `teach-`).
     pub fn is_already_installed(&self, root: &str, scope: Option<Scope>) -> Option<&'static str> {
         for d in PROVIDER_DIRS {
             for skills_dir in self.existing_skills_dirs(root, d, scope) {
                 if let Some(entries) = util::read_dir_names(&skills_dir) {
-                    if entries.iter().any(|e| is_impeccable_skill_name(e)) {
+                    if entries.iter().any(|e| is_platypus_skill_name(e)) {
                         return Some(d);
                     }
                 }
@@ -302,24 +302,24 @@ impl Sys {
         None
     }
 
-    /// JS: migrateUnprefixImpeccable(root, scope), over `providers` only, so
+    /// JS: migrateUnprefixPlatypus(root, scope), over `providers` only, so
     /// a scoped update leaves the installs it excludes alone.
-    pub fn migrate_unprefix_impeccable(&self, root: &str, scope: Option<Scope>, providers: &[&str]) -> usize {
+    pub fn migrate_unprefix_platypus(&self, root: &str, scope: Option<Scope>, providers: &[&str]) -> usize {
         let mut migrated = 0;
         for d in providers {
             for skills_dir in self.existing_skills_dirs(root, d, scope) {
                 let Some(entries) = util::read_dir_names(&skills_dir) else { continue };
                 for name in entries {
-                    if name == "impeccable" || name == "teach-impeccable" {
+                    if name == "platypus" {
                         continue;
                     }
-                    if !name.ends_with("-impeccable") {
+                    if !name.ends_with("-platypus") {
                         continue;
                     }
                     if !is_real_skill_dir(&skills_dir, &name) {
                         continue;
                     }
-                    let dest = jsp::join(&[&skills_dir, "impeccable"]);
+                    let dest = jsp::join(&[&skills_dir, "platypus"]);
                     util::rm_rf(&dest);
                     if util::rename(&jsp::join(&[&skills_dir, &name]), &dest).is_ok() {
                         migrated += 1;
@@ -346,13 +346,13 @@ impl Sys {
         found
     }
 
-    /// JS: findImpeccableProviders(root, scope)
-    pub fn find_impeccable_providers(&self, root: &str, scope: Option<Scope>) -> Vec<&'static str> {
+    /// JS: findPlatypusProviders(root, scope)
+    pub fn find_platypus_providers(&self, root: &str, scope: Option<Scope>) -> Vec<&'static str> {
         let mut found = Vec::new();
         for d in PROVIDER_DIRS {
             for skills_dir in self.existing_skills_dirs(root, d, scope) {
                 let Some(entries) = util::read_dir_names(&skills_dir) else { continue };
-                if entries.iter().any(|e| is_impeccable_skill_name(e)) {
+                if entries.iter().any(|e| is_platypus_skill_name(e)) {
                     found.push(*d);
                     break;
                 }
@@ -369,7 +369,7 @@ impl Sys {
             .filter(|provider| {
                 self.provider_skills_dir_candidates(root, provider, scope)
                     .iter()
-                    .any(|skills_dir| util::is_symlink(&jsp::join(&[skills_dir, "impeccable"])))
+                    .any(|skills_dir| util::is_symlink(&jsp::join(&[skills_dir, "platypus"])))
             })
             .collect()
     }
@@ -497,9 +497,9 @@ impl Sys {
         let project_providers = if home_rooted {
             Vec::new()
         } else {
-            keep(self.find_impeccable_providers(project_root, Some(Scope::Project)))
+            keep(self.find_platypus_providers(project_root, Some(Scope::Project)))
         };
-        let user_providers = keep(self.find_impeccable_providers(&home, Some(Scope::User)));
+        let user_providers = keep(self.find_platypus_providers(&home, Some(Scope::User)));
         match explicit_scope {
             Some(Scope::User) => {
                 return if user_providers.is_empty() {
@@ -639,9 +639,9 @@ fn unique_paths(paths: Vec<String>) -> Vec<String> {
     out
 }
 
-/// `e === 'impeccable' || e.endsWith('-impeccable') || e === 'teach-impeccable' || e.endsWith('-teach-impeccable')`
-pub(crate) fn is_impeccable_skill_name(e: &str) -> bool {
-    e == "impeccable" || e.ends_with("-impeccable") || e == "teach-impeccable" || e.ends_with("-teach-impeccable")
+/// `e === 'platypus' || e.endsWith('-platypus')`
+pub(crate) fn is_platypus_skill_name(e: &str) -> bool {
+    e == "platypus" || e.ends_with("-platypus")
 }
 
 /// JS: isSkillDir(skillsDir, name)
@@ -989,13 +989,13 @@ mod tests {
 
     #[test]
     fn a_claude_copy_in_claude_config_dir_is_found_beside_the_home_one() {
-        // Catches (REN-2029): an older Impeccable in $CLAUDE_CONFIG_DIR/skills wins over a project
+        // Catches (REN-2029): an older Platypus in $CLAUDE_CONFIG_DIR/skills wins over a project
         // install while install's warning and `update --user` only look in ~/.claude/skills.
-        let tmp = std::env::temp_dir().join(format!("impeccable-ccd-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus-ccd-{}", std::process::id()));
         let (home, config) = (tmp.join("home"), tmp.join("claude-b"));
-        let skill = config.join("skills").join("impeccable");
+        let skill = config.join("skills").join("platypus");
         std::fs::create_dir_all(&skill).unwrap();
-        std::fs::write(skill.join("SKILL.md"), "---\nname: impeccable\nversion: 4.8.2\n---\n").unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: platypus\nversion: 4.8.2\n---\n").unwrap();
         let (home, config) = (home.to_string_lossy().to_string(), config.to_string_lossy().to_string());
         let mut env = Env::new();
         env.insert("CLAUDE_CONFIG_DIR".into(), config.clone());
@@ -1014,7 +1014,7 @@ mod tests {
 
     #[test]
     fn a_git_repo_in_home_is_not_the_project_root() {
-        let tmp = std::env::temp_dir().join(format!("impeccable-root-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus-root-{}", std::process::id()));
         let home = tmp.join("home");
         for d in [".git", "proj/sub", "repo/.git", "repo/src"] {
             std::fs::create_dir_all(home.join(d)).unwrap();

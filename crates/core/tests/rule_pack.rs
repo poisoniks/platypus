@@ -1,8 +1,8 @@
 //! Rule-pack registration and text hook tests.
 
-use impeccable_core::findings::{finding_for, Finding};
-use impeccable_core::registry::{get_antipattern, Antipattern};
-use impeccable_core::rule_pack::{install, RulePack, RulePackSet};
+use platypus_core::findings::{finding_for, Finding};
+use platypus_core::registry::{get_antipattern, Antipattern};
+use platypus_core::rule_pack::{install, RulePack, RulePackSet};
 
 const MARKER: &str = "TODO(pack)";
 

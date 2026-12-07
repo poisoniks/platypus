@@ -3,7 +3,7 @@
 //! from the tool result establishes a baseline, and only for the pure text
 //! detector. DOM and design-system findings can depend on other files.
 
-use impeccable_core::findings::Finding;
+use platypus_core::findings::Finding;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -228,7 +228,7 @@ pub fn classify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use impeccable_core::findings::finding;
+    use platypus_core::findings::finding;
 
     #[test]
     fn stop_baseline_suppresses_pre_existing_design_system_findings_when_recorded() {

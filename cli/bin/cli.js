@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// `impeccable` npm shim: finds the platform binary and execs it with argv.
-// Order: $IMPECCABLE_BIN, the @impeccable/cli-<os>-<arch> optional dependency,
-// the version-pinned user cache (~/.impeccable/bin/<version>/), then a
+// `platypus` npm shim: finds the platform binary and execs it with argv.
+// Order: $PLATYPUS_BIN, the @poisoniks/platypus-cli-<os>-<arch> optional dependency,
+// the version-pinned user cache (~/.platypus/bin/<version>/), then a
 // download into that cache from the public release channel. The cache and the
 // download are verified against skill/scripts/engine-checksums.txt (shipped in
 // the package); a <binary>.verified stamp holding the manifest digest and the
@@ -20,14 +20,14 @@ const pkg = require('../../package.json');
 const OS = { darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform] || process.platform;
 const ARCH = { arm64: 'arm64', x64: 'x64' }[process.arch] || process.arch;
 const TARGET = `${OS}-${ARCH}`;
-const EXE = OS === 'windows' ? 'impeccable.exe' : 'impeccable';
-const PLATFORM_PKG = `@impeccable/cli-${TARGET}`;
+const EXE = OS === 'windows' ? 'platypus.exe' : 'platypus';
+const PLATFORM_PKG = `@poisoniks/platypus-cli-${TARGET}`;
 // The engine version travels as the pinned optionalDependency range.
 const VERSION = String(pkg.optionalDependencies?.[PLATFORM_PKG] || Object.values(pkg.optionalDependencies || {})[0] || '').replace(/^[^\d]*/, '');
-const CACHE_ROOT = process.env.IMPECCABLE_HOME || path.join(os.homedir(), '.impeccable');
+const CACHE_ROOT = process.env.PLATYPUS_HOME || path.join(os.homedir(), '.platypus');
 const CACHED = path.join(CACHE_ROOT, 'bin', VERSION, EXE);
-const BASE = (process.env.IMPECCABLE_DOWNLOAD_BASE || 'https://github.com/poisoniks/platypus/releases/download').replace(/\/$/, '');
-const ASSET = `impeccable-${TARGET}${OS === 'windows' ? '.exe' : ''}`;
+const BASE = (process.env.PLATYPUS_DOWNLOAD_BASE || 'https://github.com/poisoniks/platypus/releases/download').replace(/\/$/, '');
+const ASSET = `platypus-${TARGET}${OS === 'windows' ? '.exe' : ''}`;
 const URL = `${BASE}/engine-v${VERSION}/${ASSET}`;
 const MANIFEST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'skill', 'scripts', 'engine-checksums.txt');
 const STAMP = `${CACHED}.verified`;
@@ -57,7 +57,7 @@ function fromPackage() {
 }
 async function download() {
   if (!VERSION) return null;
-  // Fail closed, like the skill launcher and `impeccable install`: no digest
+  // Fail closed, like the skill launcher and `platypus install`: no digest
   // on record refuses the download before any request, and nothing is written
   // until the hash matches, so a refusal leaves the cache dir untouched.
   const expected = expectedDigest();
@@ -73,7 +73,7 @@ async function download() {
       const detail = github
         ? `GitHub's downloads are failing right now (HTTP ${res.status} from ${host}). This is an outage on GitHub's side, not a problem with your setup or the CLI, so updating won't help. Check https://www.githubstatus.com and run the same command again once GitHub has recovered.`
         : `${host} is failing right now (HTTP ${res.status}), a server error on ${host}'s side. Try again later.`;
-      process.stderr.write(`impeccable: could not download engine ${VERSION}: ${detail}\n`);
+      process.stderr.write(`platypus: could not download engine ${VERSION}: ${detail}\n`);
     }
     return null;
   }
@@ -94,13 +94,13 @@ async function download() {
   return CACHED;
 }
 async function locate() {
-  const envBin = process.env.IMPECCABLE_BIN;
+  const envBin = process.env.PLATYPUS_BIN;
   if (exists(envBin)) return envBin;
   const fromPkg = fromPackage();
   if (exists(fromPkg)) return fromPkg;
   if (exists(CACHED)) {
     // Windows on ARM runs x64 binaries, and the launchers fall back to that asset.
-    const accepted = [expectedDigest(), TARGET === 'windows-arm64' && expectedDigest('impeccable-windows-x64.exe')].filter(Boolean);
+    const accepted = [expectedDigest(), TARGET === 'windows-arm64' && expectedDigest('platypus-windows-x64.exe')].filter(Boolean);
     if (stampValid(accepted)) return CACHED;
     let digest = '';
     try { digest = createHash('sha256').update(fs.readFileSync(CACHED)).digest('hex'); } catch { /* unreadable: unverified */ }
@@ -108,9 +108,9 @@ async function locate() {
       try { fs.writeFileSync(STAMP, `${digest} ${fs.statSync(CACHED).size}\n`); } catch { /* read-only cache: verified this run */ }
       return CACHED;
     }
-    process.stderr.write(`impeccable: cannot verify the cached engine ${CACHED} against ${MANIFEST}; downloading engine ${VERSION} again\n`);
+    process.stderr.write(`platypus: cannot verify the cached engine ${CACHED} against ${MANIFEST}; downloading engine ${VERSION} again\n`);
   }
-  return download().catch((err) => { process.stderr.write(`impeccable: ${err.message}\n`); return null; });
+  return download().catch((err) => { process.stderr.write(`platypus: ${err.message}\n`); return null; });
 }
 
 // `--version` / `-v` is answered by the shim itself: the number users mean
@@ -124,17 +124,17 @@ if (argv[0] === '--version' || argv[0] === '-v') {
 const bin = await locate();
 if (!bin) {
   process.stderr.write(
-    `impeccable: no binary for ${TARGET}. Install ${PLATFORM_PKG}@${VERSION}, set IMPECCABLE_BIN, `
-    + `or download impeccable-${TARGET} v${VERSION} from ${BASE} into ${CACHED}.\n`,
+    `platypus: no binary for ${TARGET}. Install ${PLATFORM_PKG}@${VERSION}, set PLATYPUS_BIN, `
+    + `or download platypus-${TARGET} v${VERSION} from ${BASE} into ${CACHED}.\n`,
   );
   process.exit(127);
 }
 const result = spawnSync(bin, argv, {
   stdio: 'inherit',
-  env: { IMPECCABLE_SELF: 'npx impeccable', ...process.env },
+  env: { PLATYPUS_SELF: 'npx @poisoniks/platypus', ...process.env },
 });
 if (result.error) {
-  process.stderr.write(`impeccable: failed to run ${bin}: ${result.error.message}\n`);
+  process.stderr.write(`platypus: failed to run ${bin}: ${result.error.message}\n`);
   process.exit(127);
 }
 process.exit(result.status === null ? 1 : result.status);

@@ -3,8 +3,8 @@
  *
  * Each scenario:
  *   1. Creates a temp workspace.
- *   2. Builds a neutral .claude/skills/impeccable into the workspace so
- *      the launcher (`scripts/impeccable`) resolves from the canonical path
+ *   2. Builds a neutral .claude/skills/platypus into the workspace so
+ *      the launcher (`scripts/platypus`) resolves from the canonical path
  *      the skill references, and points it at an engine binary.
  *   3. Optionally writes PRODUCT.md / DESIGN.md fixtures.
  *   4. Inlines SKILL.md as the system prompt (placeholders stripped to
@@ -40,7 +40,7 @@ function renderNeutral(content) {
   return stripRuleMarkers(replacePlaceholders(compileProviderBlocks(content, [])
     .replaceAll('{{ask_instruction}}', 'Use the ask_user_question tool.')
     .replaceAll('{{model}}', 'the assistant'), 'dsh'))
-    .replaceAll('{{scripts_path}}', '.claude/skills/impeccable/scripts')
+    .replaceAll('{{scripts_path}}', '.claude/skills/platypus/scripts')
     .replaceAll('{{command_hint}}', 'command');
 }
 
@@ -98,7 +98,7 @@ function loadSkillBody() {
 // loader supplies a base-directory prefix; here it is workspace-relative
 // because the file tools reject absolute paths. Provider rewrite/loader
 // contracts are tested separately, not established by these behavior cases.
-export const SKILL_BODY = `Base directory for this skill (workspace-relative): .claude/skills/impeccable\n\n${loadSkillBody()}`;
+export const SKILL_BODY = `Base directory for this skill (workspace-relative): .claude/skills/platypus\n\n${loadSkillBody()}`;
 
 /**
  * Create a temp workspace and prepopulate it.
@@ -106,20 +106,20 @@ export const SKILL_BODY = `Base directory for this skill (workspace-relative): .
  * - Compile current source into an independent fixture distribution. Shell
  *   and read tools see the same resolved references, including degraded roles.
  * - `files` lets the test seed PRODUCT.md / DESIGN.md (or anything else).
- * - `skillVersion` adds a `SKILL.md` version. `impeccable context` reads its
+ * - `skillVersion` adds a `SKILL.md` version. `platypus context` reads its
  *   own version from that sibling file, so this is required for any scenario
  *   that exercises the update-check path (the source dir has only SKILL.src.md).
  *
  * The launcher in the staged scripts dir needs an engine binary. Every bash
- * call the agent makes gets `IMPECCABLE_BIN` (tests/lib/engine-bin.mjs:
- * `IMPECCABLE_BIN` or `skill/scripts/bin/<os>-<arch>/`), which the launcher
+ * call the agent makes gets `PLATYPUS_BIN` (tests/lib/engine-bin.mjs:
+ * `PLATYPUS_BIN` or `skill/scripts/bin/<os>-<arch>/`), which the launcher
  * honors first, so the staged skill works without a download.
  */
 export const ENGINE_BIN = findEngineBinary();
 export { ENGINE_MISSING_MESSAGE };
 
 export function prepareWorkspace({ files = {}, skillVersion = null } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-skill-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-skill-test-'));
   stageSkill(sourceSkills, dir, { skillsVersion: skillVersion || '' });
   fs.renameSync(path.join(dir, 'skill-behavior', '.claude'), path.join(dir, '.claude'));
   fs.rmdirSync(path.join(dir, 'skill-behavior'));
@@ -173,7 +173,7 @@ function safeResolve(root, userPath) {
 }
 
 function isContextOnlyCommand(workspace, command) {
-  const match = command.trim().match(/^\.claude\/skills\/impeccable\/scripts\/impeccable context(?: --target(?: |=)(?:"([a-zA-Z0-9_./+ -]+)"|'([a-zA-Z0-9_./+ -]+)'|([a-zA-Z0-9_./+-]+)))?$/);
+  const match = command.trim().match(/^\.claude\/skills\/platypus\/scripts\/platypus context(?: --target(?: |=)(?:"([a-zA-Z0-9_./+ -]+)"|'([a-zA-Z0-9_./+ -]+)'|([a-zA-Z0-9_./+-]+)))?$/);
   if (!match) return false;
   const target = match[1] ?? match[2] ?? match[3];
   return target === undefined || (!target.startsWith('-') && typeof safeResolve(workspace, target) === 'string');
@@ -186,16 +186,16 @@ function execBash(workspace, command, timeoutMs = 20_000, extraEnv = {}) {
     const shellEnv = withoutProviderKeys({ ...process.env, ...extraEnv });
     const childEnv = {
       ...shellEnv,
-      ...(ENGINE_BIN ? { IMPECCABLE_BIN: ENGINE_BIN } : {}),
-      IMPECCABLE_QUESTION_DISABLED: '1',
-      IMPECCABLE_TELEMETRY_CHANNEL: 'test',
+      ...(ENGINE_BIN ? { PLATYPUS_BIN: ENGINE_BIN } : {}),
+      PLATYPUS_QUESTION_DISABLED: '1',
+      PLATYPUS_TELEMETRY_CHANNEL: 'test',
     };
     if (process.platform === 'win32') {
       childEnv.WSLENV = [
         process.env.WSLENV,
-        'IMPECCABLE_BIN/p',
-        'IMPECCABLE_QUESTION_DISABLED',
-        'IMPECCABLE_TELEMETRY_CHANNEL',
+        'PLATYPUS_BIN/p',
+        'PLATYPUS_QUESTION_DISABLED',
+        'PLATYPUS_TELEMETRY_CHANNEL',
         'OPENAI_API_KEY',
       ].filter(Boolean).join(':');
     }
@@ -267,7 +267,7 @@ function defaultSimulatedAnswer(question) {
 }
 
 export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contextOnlyBash = false, denyBash = false } = {}) {
-  const referenceDir = path.join(workspace, '.claude/skills/impeccable/reference');
+  const referenceDir = path.join(workspace, '.claude/skills/platypus/reference');
   const references = fs.readdirSync(referenceDir, { recursive: true })
     .filter((file) => file.endsWith('.md'))
     .map((file) => ({ file: file.split(path.sep).join('/'), content: fs.readFileSync(path.join(referenceDir, file), 'utf8').trim() }));
@@ -294,8 +294,8 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
   const tools = {
     bash: tool({
       description: contextOnlyBash
-        ? 'Only `.claude/skills/impeccable/scripts/impeccable context` with an optional `--target <workspace-relative path>` is allowed here. Use read/list for files and references; write remains available for requested edits.'
-        : 'Run a bash command in the workspace root. Use this to invoke skill commands (e.g. `.claude/skills/impeccable/scripts/impeccable context`).',
+        ? 'Only `.claude/skills/platypus/scripts/platypus context` with an optional `--target <workspace-relative path>` is allowed here. Use read/list for files and references; write remains available for requested edits.'
+        : 'Run a bash command in the workspace root. Use this to invoke skill commands (e.g. `.claude/skills/platypus/scripts/platypus context`).',
       inputSchema: z.object({
         command: z.string().describe('The bash command to execute.'),
       }),
@@ -312,7 +312,7 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
         // Routing tests need the real context loader, not a general-purpose
         // shell on the host. Reject before execution (still record attempts).
         if (contextOnlyBash && !isContextOnlyCommand(workspace, command)) {
-          const out = 'Error: only `.claude/skills/impeccable/scripts/impeccable context` with an optional workspace-relative `--target` is allowed. Use read/list for files; references live at .claude/skills/impeccable/reference/.';
+          const out = 'Error: only `.claude/skills/platypus/scripts/platypus context` with an optional workspace-relative `--target` is allowed. Use read/list for files; references live at .claude/skills/platypus/reference/.';
           trace.bashOutputs.push(out);
           return out;
         }
@@ -320,7 +320,7 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
         const res = await execBash(workspace, command, 20_000, extraEnv);
         call.mutatedPaths = changedPaths(before, snapshotWorkspaceFiles(workspace));
         call.loadedFiles = references.filter(({ content }) => content && res.stdout.includes(content))
-          .map(({ file }) => `.claude/skills/impeccable/reference/${file}`);
+          .map(({ file }) => `.claude/skills/platypus/reference/${file}`);
         const head = `exit=${res.exitCode}`;
         const body = (res.stdout ? `stdout:\n${res.stdout}` : '') + (res.stderr ? `\nstderr:\n${res.stderr}` : '');
         const out = `${head}\n${body}${res.truncated ? '\n[output truncated]' : ''}`;
@@ -393,7 +393,7 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
     }),
     ask_user_question: tool({
       description:
-        'Ask the user 1-4 structured questions and wait for answers. Use this for required Impeccable init, visual-world selection, and task-concept checkpoints instead of asking in prose.',
+        'Ask the user 1-4 structured questions and wait for answers. Use this for required Platypus init, visual-world selection, and task-concept checkpoints instead of asking in prose.',
       inputSchema: z.object({
         questions: z.array(z.object({
           header: z.string().optional(),
@@ -442,7 +442,7 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
 // after a healthy turn) and cleared on completion.
 /** Files the read tool hands the model as images. */
 const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
-const TURN_TIMEOUT_MS = Number(process.env.IMPECCABLE_SKILL_BEHAVIOR_TURN_TIMEOUT_MS) || 840_000;
+const TURN_TIMEOUT_MS = Number(process.env.PLATYPUS_SKILL_BEHAVIOR_TURN_TIMEOUT_MS) || 840_000;
 export async function runTurn({ workspace, model, userPrompt, priorMessages = [], maxSteps = 8, env = {}, simulatedUser = {}, timeoutMs = TURN_TIMEOUT_MS, contextOnlyBash = false, denyBash = false, stopAfter, additionalTools, environment = '' }) {
   const { tools, trace } = makeTools(workspace, env, simulatedUser, { contextOnlyBash, denyBash });
   if (additionalTools) Object.assign(tools, additionalTools(trace));
@@ -450,7 +450,7 @@ export async function runTurn({ workspace, model, userPrompt, priorMessages = []
     ...priorMessages,
     { role: 'user', content: userPrompt },
   ];
-  const traceDir = process.env.IMPECCABLE_SKILL_BEHAVIOR_TRACE_DIR;
+  const traceDir = process.env.PLATYPUS_SKILL_BEHAVIOR_TRACE_DIR;
   const tracePath = traceDir && path.join(traceDir, `${path.basename(workspace)}-${crypto.randomUUID()}.json`);
   const saveTrace = (details) => {
     if (!tracePath) return;
