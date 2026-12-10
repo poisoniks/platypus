@@ -122,9 +122,13 @@ export function normalize(text, { ws, home = os.homedir() }) {
   // Audit entries record the rendered message length, which includes that command's path.
   out = out.replace(/"chars":\s*\d+/g, '"chars": <N>');
   // The binary's own path: it may sit under $HOME or the repo.
+  const jsonEscaped = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '\\\\') : null);
+  const posixPath = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '/') : null);
   if (process.env.PLATYPUS_BIN) {
     const bin = process.env.PLATYPUS_BIN;
-    for (const form of [`'${bin}'`, `"${bin}"`, bin]) out = out.split(form).join('<PLATYPUS>');
+    for (const b of [bin, posixPath(bin), jsonEscaped(bin)].filter(Boolean)) {
+      for (const form of [`'${b}'`, `"${b}"`, b]) out = out.split(form).join('<PLATYPUS>');
+    }
   }
   let wsReal = null;
   try { wsReal = ws ? fs.realpathSync(ws) : null; } catch { /* staged dir already gone */ }
@@ -135,15 +139,14 @@ export function normalize(text, { ws, home = os.homedir() }) {
     const e = Array.from(Buffer.from(p.replace(/\\/g, '/'), 'utf8'), (b) => /[A-Za-z0-9\-._~/:]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join('');
     return e === p ? null : e;
   };
-  const jsonEscaped = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '\\\\') : null);
-  const posixPath = (p) => (p && p.includes('\\') ? p.replace(/\\/g, '/') : null);
   for (const [needle, tag] of [
     [jsonEscaped(wsReal), '<WS>'], [jsonEscaped(ws), '<WS>'], [wsReal, '<WS>'], [ws, '<WS>'], [posixPath(wsReal), '<WS>'], [posixPath(ws), '<WS>'], [encoded(wsReal), '<WS>'], [encoded(ws), '<WS>'],
     [jsonEscaped(REPO_ROOT), '<REPO>'], [REPO_ROOT, '<REPO>'], [posixPath(REPO_ROOT), '<REPO>'],
-    [jsonEscaped(home), '<HOME>'], [home, '<HOME>'], [posixPath(home), '<HOME>'],
   ]) {
     if (needle) out = maskPath(out, needle, tag);
   }
+  // Mask the Windows temp parent to `/tmp` BEFORE masking `home` (`C:\Users\...`),
+  // otherwise `<HOME>` replaces the prefix of `C:\Users\...\AppData\Local\Temp` first.
   if (process.platform === 'win32') {
     for (const parent of [wsReal && path.dirname(wsReal), ws && path.dirname(ws)]) {
       if (!parent) continue;
@@ -151,6 +154,11 @@ export function normalize(text, { ws, home = os.homedir() }) {
         if (needle) out = maskPath(out, needle, '/tmp');
       }
     }
+  }
+  for (const [needle, tag] of [
+    [jsonEscaped(home), '<HOME>'], [home, '<HOME>'], [posixPath(home), '<HOME>'],
+  ]) {
+    if (needle) out = maskPath(out, needle, tag);
   }
   // Self-referential command lines: the JS prints "node <scripts>/<verb>.mjs", the
   // binary prints "<bin> <verb>". Both collapse to "<PLATYPUS> <verb>".
