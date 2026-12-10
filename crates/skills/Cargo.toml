@@ -1,14 +1,14 @@
 [package]
-name = "impeccable-skills"
+name = "platypus-skills"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-impeccable-common = { path = "../common" }
-impeccable-context = { path = "../context" }
-impeccable-detect = { path = "../detect" }
+platypus-common = { path = "../common" }
+platypus-context = { path = "../context" }
+platypus-detect = { path = "../detect" }
 serde_json = { workspace = true }
 serde = { workspace = true }
 regex = { workspace = true }

@@ -10,16 +10,16 @@
 //! * 665c51b9 (#604): Windows hook migration dedupe (separator normalization)
 //!
 //! Where the JS asserted on `node ".../hook.mjs"` command forms, the
-//! launcher-era engine writes `"<skill>/scripts/impeccable" hook`; those
+//! launcher-era engine writes `"<skill>/scripts/platypus" hook`; those
 //! assertions are adapted to the launcher form the bundle ships today.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use impeccable_common::{jsp, Io};
-use impeccable_skills::bundle::{self, download_file_with, FetchResponse};
-use impeccable_skills::hook_manifest::merge_hook_manifests;
-use impeccable_skills::providers::{Scope, Sys};
+use platypus_common::{jsp, Io};
+use platypus_skills::bundle::{self, download_file_with, FetchResponse};
+use platypus_skills::hook_manifest::merge_hook_manifests;
+use platypus_skills::providers::{Scope, Sys};
 use serde_json::{json, Value};
 
 fn temp_root(name: &str) -> String {
@@ -27,7 +27,7 @@ fn temp_root(name: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("impeccable-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp root");
     // Like Node's `realpathSync`: no `\\?\` verbatim prefix on Windows, so the
     // `/`-joined paths these tests build under this root still resolve (the
@@ -50,15 +50,15 @@ fn read(path: &str) -> String {
 fn create_fake_universal_bundle(root: &str, providers: &[&str]) -> String {
     let bundle_root = format!("{root}/universal-bundle");
     for provider in providers {
-        let skill_dir = format!("{bundle_root}/{provider}/skills/impeccable");
+        let skill_dir = format!("{bundle_root}/{provider}/skills/platypus");
         write(
             &format!("{skill_dir}/SKILL.md"),
-            &format!("---\nname: impeccable\nversion: 9.9.9-local\n---\n\nLocal deterministic bundle for {provider}.\n"),
+            &format!("---\nname: platypus\nversion: 9.9.9-local\n---\n\nLocal deterministic bundle for {provider}.\n"),
         );
         write(&format!("{skill_dir}/scripts/context.mjs"), "console.log(\"local bundle context\");\n");
         // Real bundles ship the launcher; a user-scope Claude hook counts as
         // current only when the launcher it names exists.
-        write(&format!("{skill_dir}/scripts/impeccable"), "#!/bin/sh\n");
+        write(&format!("{skill_dir}/scripts/platypus"), "#!/bin/sh\n");
     }
     if providers.contains(&".claude") {
         write(
@@ -67,13 +67,13 @@ fn create_fake_universal_bundle(root: &str, providers: &[&str]) -> String {
                 "description": "fresh claude hook",
                 // Real bundles carry SessionStart (buildClaudeSettingsManifest,
                 // #811); a user hook without it is not current (#1307).
-                "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \".claude/skills/impeccable/scripts/hook.mjs\"" }] }], "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "node \".claude/skills/impeccable/scripts/hook.mjs\"" }] }], "Stop": [{ "hooks": [{ "type": "command", "command": "node \".claude/skills/impeccable/scripts/hook.mjs\"" }] }] },
+                "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }], "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }], "Stop": [{ "hooks": [{ "type": "command", "command": "\".claude/skills/platypus/scripts/platypus\" hook" }] }] },
             })
             .to_string(),
         );
         write(
-            &format!("{bundle_root}/.claude/agents/impeccable-finish-reviewer.md"),
-            "---\nname: impeccable-finish-reviewer\ndescription: Reviews a finished build.\n---\nClaude reviewer body.\n",
+            &format!("{bundle_root}/.claude/agents/platypus-finish-reviewer.md"),
+            "---\nname: platypus-finish-reviewer\ndescription: Reviews a finished build.\n---\nClaude reviewer body.\n",
         );
     }
     if providers.contains(&".cursor") {
@@ -81,54 +81,54 @@ fn create_fake_universal_bundle(root: &str, providers: &[&str]) -> String {
             &format!("{bundle_root}/.cursor/hooks.json"),
             &json!({
                 "version": 1,
-                "hooks": { "preToolUse": [{ "command": "node \".cursor/skills/impeccable/scripts/hook-before-edit.mjs\"" }] },
+                "hooks": { "postToolUse": [{ "command": "[ ! -f \".cursor/skills/platypus/scripts/platypus\" ] || \".cursor/skills/platypus/scripts/platypus\" hook", "matcher": "^Write$", "timeout": 5 }] },
             })
             .to_string(),
         );
         write(
-            &format!("{bundle_root}/.cursor/agents/impeccable-finish-reviewer.md"),
-            "---\nname: impeccable-finish-reviewer\ndescription: Reviews a finished build.\nmodel: inherit\nreadonly: true\nis_background: false\n---\nCursor reviewer body.\n",
+            &format!("{bundle_root}/.cursor/agents/platypus-finish-reviewer.md"),
+            "---\nname: platypus-finish-reviewer\ndescription: Reviews a finished build.\nmodel: inherit\nreadonly: true\nis_background: false\n---\nCursor reviewer body.\n",
         );
     }
     if providers.contains(&".agents") {
         write(
             &format!("{bundle_root}/.codex/hooks.json"),
             &json!({
-                "hooks": { "PostToolUse": [{ "matcher": "apply_patch", "hooks": [{ "type": "command", "command": "node \".codex/skills/impeccable/scripts/hook.mjs\"" }] }] },
+                "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": "[ ! -f \".agents/skills/platypus/scripts/platypus\" ] || \".agents/skills/platypus/scripts/platypus\" hook" }] }] },
             })
             .to_string(),
         );
     }
     if providers.contains(&".grok") {
         write(
-            &format!("{bundle_root}/.grok/hooks/impeccable.json"),
+            &format!("{bundle_root}/.grok/hooks/platypus.json"),
             &json!({
-                "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "node \".grok/skills/impeccable/scripts/hook.mjs\"" }] }] },
+                "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "\".grok/skills/platypus/scripts/platypus\" hook" }] }] },
             })
             .to_string(),
         );
     }
     if providers.contains(&".github") {
         write(
-            &format!("{bundle_root}/.github/hooks/impeccable.json"),
+            &format!("{bundle_root}/.github/hooks/platypus.json"),
             &json!({
                 "version": 1,
                 "hooks": { "postToolUse": [{
                     "type": "command",
                     "matcher": "edit|create|apply_patch",
-                    "bash": "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/impeccable/scripts/impeccable\" hook",
+                    "bash": "[ ! -f \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" ] || \"$(git rev-parse --show-toplevel)/.github/skills/platypus/scripts/platypus\" hook",
                     "timeoutSec": 5
                 }] },
             })
             .to_string(),
         );
         write(
-            &format!("{bundle_root}/.github/agents/impeccable-finish-reviewer.agent.md"),
-            "---\nname: impeccable-finish-reviewer\ndescription: Reviews a finished build.\n---\nCopilot reviewer body.\n",
+            &format!("{bundle_root}/.github/agents/platypus-finish-reviewer.agent.md"),
+            "---\nname: platypus-finish-reviewer\ndescription: Reviews a finished build.\n---\nCopilot reviewer body.\n",
         );
         write(
-            &format!("{bundle_root}/.github/agents/impeccable-asset-producer.agent.md"),
-            "---\nname: impeccable-asset-producer\ndescription: Produces assets.\n---\nCopilot producer body.\n",
+            &format!("{bundle_root}/.github/agents/platypus-asset-producer.agent.md"),
+            "---\nname: platypus-asset-producer\ndescription: Produces assets.\n---\nCopilot producer body.\n",
         );
     }
     bundle_root
@@ -143,7 +143,7 @@ struct Run {
 fn run_cli(args: &[&str], cwd: &str, env: &HashMap<String, String>) -> Run {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, captured) = Io::captured("", PathBuf::from(cwd), env.clone());
-    let code = impeccable_skills::run(&argv, &mut io);
+    let code = platypus_skills::run(&argv, &mut io);
     drop(io);
     let stdout = String::from_utf8_lossy(&captured.stdout.borrow()).into_owned();
     let stderr = String::from_utf8_lossy(&captured.stderr.borrow()).into_owned();
@@ -158,7 +158,7 @@ fn base_env(home: &str, tmp: &str, bundle: &str) -> HashMap<String, String> {
     env.insert("USERPROFILE".to_string(), home.to_string());
     env.insert("TMPDIR".to_string(), tmp.to_string());
     env.insert("TEMP".to_string(), tmp.to_string());
-    env.insert("IMPECCABLE_BUNDLE_PATH".to_string(), bundle.to_string());
+    env.insert("PLATYPUS_BUNDLE_PATH".to_string(), bundle.to_string());
     env
 }
 
@@ -320,9 +320,9 @@ fn local_bundle_uses_mkdtemp_staging_under_tmpdir() {
     let staging = bundle::download_and_extract_bundle(&sys).unwrap();
     assert!(staging.starts_with(&tmp), "{staging} not under {tmp}");
     let basename = staging.rsplit(['/', '\\']).next().unwrap();
-    assert!(basename.starts_with("impeccable-local-bundle-"), "{basename}");
+    assert!(basename.starts_with("platypus-local-bundle-"), "{basename}");
     // Random mkdtemp suffix, not the old `-<pid>-<millis>` form.
-    let suffix = &basename["impeccable-local-bundle-".len()..];
+    let suffix = &basename["platypus-local-bundle-".len()..];
     assert!(
         !suffix.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())),
         "staging dir still uses the pid-timestamp form: {basename}"
@@ -332,7 +332,7 @@ fn local_bundle_uses_mkdtemp_staging_under_tmpdir() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&staging).unwrap().permissions().mode() & 0o777, 0o700);
     }
-    assert!(std::path::Path::new(&format!("{staging}/.claude/skills/impeccable/SKILL.md")).exists());
+    assert!(std::path::Path::new(&format!("{staging}/.claude/skills/platypus/SKILL.md")).exists());
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -367,7 +367,7 @@ fn claude_project_and_user_scopes_use_claude_agents_dir() {
     std::fs::create_dir_all(&tmp).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     let bundle_dir = create_fake_universal_bundle(&root, &[".claude"]);
-    write(&format!("{home}/.claude/agents/impeccable-finish-reviewer.md"), "stale copy\n");
+    write(&format!("{home}/.claude/agents/platypus-finish-reviewer.md"), "stale copy\n");
 
     let env: HashMap<String, String> = HashMap::from([
         ("HOME".to_string(), home.clone()),
@@ -382,8 +382,8 @@ fn claude_project_and_user_scopes_use_claude_agents_dir() {
     assert_eq!(project_results.len(), 1);
     assert!(project_results[0].shadowed.is_empty());
     assert_eq!(user_results.len(), 1);
-    assert!(read(&format!("{tmp}/.claude/agents/impeccable-finish-reviewer.md")).contains("Claude reviewer body."));
-    assert!(read(&format!("{home}/.claude/agents/impeccable-finish-reviewer.md")).contains("Claude reviewer body."));
+    assert!(read(&format!("{tmp}/.claude/agents/platypus-finish-reviewer.md")).contains("Claude reviewer body."));
+    assert!(read(&format!("{home}/.claude/agents/platypus-finish-reviewer.md")).contains("Claude reviewer body."));
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -399,7 +399,7 @@ fn claude_install_and_update_backfill_bundled_agents() {
     std::fs::create_dir_all(format!("{tmp}/.git")).unwrap();
     let bundle_root = create_fake_universal_bundle(&tmp, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle_root);
-    let agent_path = format!("{tmp}/.claude/agents/impeccable-finish-reviewer.md");
+    let agent_path = format!("{tmp}/.claude/agents/platypus-finish-reviewer.md");
 
     let r = run_cli(&["install", "-y", "--no-hooks", "--providers=claude"], &tmp, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
@@ -429,17 +429,17 @@ fn dsh_install_and_update_use_relocated_home_without_touching_project_skills() {
     let bundle = create_fake_universal_bundle(&root, &[".dsh"]);
     let mut env = base_env(&home, &tmpdir, &bundle);
     env.insert("DSH_HOME".into(), dsh_home.clone());
-    let project_skill = jsp::join(&[&project, ".dsh", "skills", "impeccable", "SKILL.md"]);
+    let project_skill = jsp::join(&[&project, ".dsh", "skills", "platypus", "SKILL.md"]);
     write(&project_skill, "project skill must stay untouched");
-    let installed = jsp::join(&[&dsh_home, "skills", "impeccable", "SKILL.md"]);
-    let source = jsp::join(&[&bundle, ".dsh", "skills", "impeccable", "SKILL.md"]);
+    let installed = jsp::join(&[&dsh_home, "skills", "platypus", "SKILL.md"]);
+    let source = jsp::join(&[&bundle, ".dsh", "skills", "platypus", "SKILL.md"]);
 
     let r = run_cli(&["install", "-y", "--providers=deepseek-harness", "--scope=global"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert_eq!(read(&installed), read(&source));
     assert!(!std::path::Path::new(&jsp::join(&[&home, ".dsh"])).exists());
 
-    write(&source, "---\nname: impeccable\nversion: 9.9.10-local\n---\n\nUpdated DSH fixture.\n");
+    write(&source, "---\nname: platypus\nversion: 9.9.10-local\n---\n\nUpdated DSH fixture.\n");
     let r = run_cli(&["update", "-y", "--providers=dsh", "--scope=global"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert_eq!(read(&installed), read(&source));
@@ -469,7 +469,7 @@ fn check_accepts_current_copilot_user_agents_in_home_rooted_checkout() {
         &env,
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(std::path::Path::new(&format!("{home}/.copilot/agents/impeccable-finish-reviewer.agent.md")).exists());
+    assert!(std::path::Path::new(&format!("{home}/.copilot/agents/platypus-finish-reviewer.agent.md")).exists());
     assert!(!std::path::Path::new(&format!("{home}/.github/agents")).exists());
 
     let r = run_cli(&["check"], &home, &env);
@@ -530,7 +530,7 @@ fn check_ignores_leftover_pi_project_layout_in_home_rooted_tree() {
         &env,
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(std::path::Path::new(&format!("{home}/.pi/agent/skills/impeccable/SKILL.md")).exists());
+    assert!(std::path::Path::new(&format!("{home}/.pi/agent/skills/platypus/SKILL.md")).exists());
     write(
         &format!("{home}/.pi/skills/other/SKILL.md"),
         "---\nname: other\n---\nLeftover project-layout skill.\n",
@@ -563,8 +563,8 @@ fn check_sees_home_rooted_project_scope_pi_install() {
         &env,
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(std::path::Path::new(&format!("{home}/.pi/skills/impeccable/SKILL.md")).exists());
-    assert!(!std::path::Path::new(&format!("{home}/.pi/agent/skills/impeccable/SKILL.md")).exists());
+    assert!(std::path::Path::new(&format!("{home}/.pi/skills/platypus/SKILL.md")).exists());
+    assert!(!std::path::Path::new(&format!("{home}/.pi/agent/skills/platypus/SKILL.md")).exists());
     write(
         &format!("{home}/.pi/agent/skills/other/SKILL.md"),
         "---\nname: other\n---\nLeftover user-layout skill.\n",
@@ -578,7 +578,7 @@ fn check_sees_home_rooted_project_scope_pi_install() {
 }
 
 #[test]
-fn check_reports_stale_impeccable_in_home_rooted_tree() {
+fn check_reports_stale_platypus_in_home_rooted_tree() {
     let root = temp_root("check-824-stale");
     let home = format!("{root}/home");
     let tmpdir = format!("{root}/tmp");
@@ -596,8 +596,8 @@ fn check_reports_stale_impeccable_in_home_rooted_tree() {
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     write(
-        &format!("{home}/.claude/skills/impeccable/SKILL.md"),
-        "---\nname: impeccable\nversion: 0.0.0-stale\n---\n\nStale copy.\n",
+        &format!("{home}/.claude/skills/platypus/SKILL.md"),
+        "---\nname: platypus\nversion: 0.0.0-stale\n---\n\nStale copy.\n",
     );
 
     let r = run_cli(&["check"], &home, &env);
@@ -625,7 +625,7 @@ fn check_ignores_engine_binary_installed_beside_the_skill() {
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     // A real install fetches the engine here; the bundle never ships it.
-    write(&format!("{project}/.claude/skills/impeccable/scripts/bin/windows-x64/impeccable.exe"), "MZ");
+    write(&format!("{project}/.claude/skills/platypus/scripts/bin/windows-x64/platypus.exe"), "MZ");
 
     let r = run_cli(&["check"], &project, &env);
     assert!(r.stdout.contains("Skills are up to date"), "{}\n{}", r.stdout, r.stderr);
@@ -646,8 +646,8 @@ fn inferred_home_rooted_updates_refresh_stale_or_missing_copilot_user_agents() {
     std::fs::create_dir_all(format!("{home}/.git")).unwrap();
     let bundle_root = create_fake_universal_bundle(&home, &[".github"]);
     let env = base_env(&home, &tmpdir, &bundle_root);
-    let user_agent = format!("{home}/.copilot/agents/impeccable-finish-reviewer.agent.md");
-    let project_agent = format!("{home}/.github/agents/impeccable-finish-reviewer.agent.md");
+    let user_agent = format!("{home}/.copilot/agents/platypus-finish-reviewer.agent.md");
+    let project_agent = format!("{home}/.github/agents/platypus-finish-reviewer.agent.md");
 
     let r = run_cli(
         &["install", "-y", "--scope=global", "--no-hooks", "--providers=github"],
@@ -685,7 +685,7 @@ fn manifest_names_launcher(manifest: &str, home: &str, provider: &str) -> bool {
             _ => false,
         }
     }
-    let p = jsp::join(&[home, provider, "skills", "impeccable", "scripts", "impeccable"]);
+    let p = jsp::join(&[home, provider, "skills", "platypus", "scripts", "platypus"]);
     let escaped = p.replace('\\', "\\\\");
     // Claude's Windows form uses `/` separators (#1462).
     let forward = p.replace('\\', "/");
@@ -713,13 +713,13 @@ fn global_install_rewrites_grok_project_hooks_to_the_global_skill_path() {
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("Installed impeccable into: .claude, .agents, .cursor, .grok (global)"),
+        r.stdout.contains("Installed platypus into: .claude, .agents, .cursor, .grok (global)"),
         "{}",
         r.stdout
     );
     for provider in [".claude", ".agents", ".cursor", ".grok"] {
-        assert!(std::path::Path::new(&format!("{home}/{provider}/skills/impeccable/SKILL.md")).exists());
-        assert!(!std::path::Path::new(&format!("{tmp}/{provider}/skills/impeccable/SKILL.md")).exists());
+        assert!(std::path::Path::new(&format!("{home}/{provider}/skills/platypus/SKILL.md")).exists());
+        assert!(!std::path::Path::new(&format!("{tmp}/{provider}/skills/platypus/SKILL.md")).exists());
     }
     // Launcher-era adaptation: the JS asserted the rewritten hook.mjs path;
     // the engine writes the launcher form pointing at the same global root.
@@ -739,19 +739,19 @@ fn global_install_rewrites_grok_project_hooks_to_the_global_skill_path() {
             shown(&jsp::join(&[&home, ".claude", "settings.json"])),
             shown(&jsp::join(&[&home, ".codex", "hooks.json"])),
             shown(&jsp::join(&[&home, ".cursor", "hooks.json"])),
-            shown(&jsp::join(&[&home, ".grok", "hooks", "impeccable.json"])),
+            shown(&jsp::join(&[&home, ".grok", "hooks", "platypus.json"])),
         )),
         "{}",
         r.stdout
     );
-    let grok_manifest = format!("{home}/.grok/hooks/impeccable.json");
+    let grok_manifest = format!("{home}/.grok/hooks/platypus.json");
     let grok_hooks = read(&grok_manifest);
     assert!(
         manifest_names_launcher(&grok_manifest, &home, ".grok"),
         "grok hook not rewritten to the global skill path: {grok_hooks}"
     );
     assert!(
-        !grok_hooks.contains("\\\".grok/skills/impeccable/scripts/hook.mjs\\\"") && !grok_hooks.contains("hook.mjs"),
+        !grok_hooks.contains("\\\".grok/skills/platypus/scripts/hook.mjs\\\"") && !grok_hooks.contains("hook.mjs"),
         "grok hook still points at the project-relative bundle command: {grok_hooks}"
     );
     std::fs::remove_dir_all(&root).ok();
@@ -776,12 +776,12 @@ fn global_install_moves_project_hooks_home_without_duplicates() {
     std::fs::create_dir_all(format!("{other}/.git")).unwrap();
     let bundle_root = create_fake_universal_bundle(&project, &[".agents", ".cursor", ".grok", ".github"]);
     // The shipped manifests, so the home hooks count as wired.
-    for target in impeccable_context::hook_wiring::HOOK_MANIFEST_TARGETS {
-        let rel = match target.provider { ".agents" => ".codex/hooks.json", ".cursor" => ".cursor/hooks.json", ".grok" => ".grok/hooks/impeccable.json", _ => continue };
+    for target in platypus_context::hook_wiring::HOOK_MANIFEST_TARGETS {
+        let rel = match target.provider { ".agents" => ".codex/hooks.json", ".cursor" => ".cursor/hooks.json", ".grok" => ".grok/hooks/platypus.json", _ => continue };
         write(&format!("{bundle_root}/{rel}"), &(target.manifest)().to_string());
     }
     let env = base_env(&home, &tmpdir, &bundle_root);
-    let launcher = |p: &str| jsp::join(&[&home, p, "skills", "impeccable", "scripts", "impeccable"]);
+    let launcher = |p: &str| jsp::join(&[&home, p, "skills", "platypus", "scripts", "platypus"]);
     let leftovers = |dir: &str| {
         let cursor = launcher(".cursor");
         write(&format!("{dir}/.cursor/hooks.json"), &json!({ "version": 1, "hooks": { "postToolUse": [
@@ -796,7 +796,7 @@ fn global_install_moves_project_hooks_home_without_duplicates() {
 
     let r = run_cli(&args, &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    for (manifest, provider) in [("{home}/.codex/hooks.json", ".agents"), ("{home}/.cursor/hooks.json", ".cursor"), ("{home}/.grok/hooks/impeccable.json", ".grok")] {
+    for (manifest, provider) in [("{home}/.codex/hooks.json", ".agents"), ("{home}/.cursor/hooks.json", ".cursor"), ("{home}/.grok/hooks/platypus.json", ".grok")] {
         let manifest = manifest.replace("{home}", &home);
         assert!(manifest_names_launcher(&manifest, &home, provider), "{manifest}");
     }
@@ -806,8 +806,8 @@ fn global_install_moves_project_hooks_home_without_duplicates() {
     assert!(!std::path::Path::new(&format!("{project}/.grok")).exists());
     // Copilot's hook stays in the repo, naming the .github skill (each OS
     // spells the launcher path its own way, so compare with one separator).
-    let copilot = read(&format!("{project}/.github/hooks/impeccable.json")).replace("\\\\", "/").replace('\\', "/");
-    assert!(copilot.contains(".github/skills/impeccable/scripts/impeccable"), "{copilot}");
+    let copilot = read(&format!("{project}/.github/hooks/platypus.json")).replace("\\\\", "/").replace('\\', "/");
+    assert!(copilot.contains(".github/skills/platypus/scripts/platypus"), "{copilot}");
 
     // Same project again: everything is in place, nothing is rewritten.
     let home_codex = read(&format!("{home}/.codex/hooks.json"));
@@ -833,8 +833,8 @@ fn global_install_moves_project_hooks_home_without_duplicates() {
 /// is not an installed hook, so the home manifest is rewritten to the current
 /// launcher command, and the user's own entries in it stay.
 #[test]
-fn repeat_global_install_rewrites_a_legacy_home_hook() {
-    let root = temp_root("home-hooks-legacy-repeat");
+fn repeat_global_install_rewrites_retired_home_cursor_gate_and_preserves_impeccable() {
+    let root = temp_root("home-hooks-retired-repeat");
     let project = format!("{root}/project");
     let home = format!("{root}/home");
     let tmpdir = format!("{root}/tmp");
@@ -843,8 +843,8 @@ fn repeat_global_install_rewrites_a_legacy_home_hook() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     let bundle_root = create_fake_universal_bundle(&project, &[".agents", ".cursor", ".grok"]);
-    for target in impeccable_context::hook_wiring::HOOK_MANIFEST_TARGETS {
-        let rel = match target.provider { ".agents" => ".codex/hooks.json", ".cursor" => ".cursor/hooks.json", ".grok" => ".grok/hooks/impeccable.json", _ => continue };
+    for target in platypus_context::hook_wiring::HOOK_MANIFEST_TARGETS {
+        let rel = match target.provider { ".agents" => ".codex/hooks.json", ".cursor" => ".cursor/hooks.json", ".grok" => ".grok/hooks/platypus.json", _ => continue };
         write(&format!("{bundle_root}/{rel}"), &(target.manifest)().to_string());
     }
     let env = base_env(&home, &tmpdir, &bundle_root);
@@ -852,37 +852,25 @@ fn repeat_global_install_rewrites_a_legacy_home_hook() {
     let r = run_cli(&args, &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
 
-    // An older install's home manifests: legacy `.mjs` commands only.
-    let legacy = |p: &str, script: &str| format!("node '{}'", jsp::join(&[&home, p, "skills", "impeccable", "scripts", script]));
-    write(&format!("{home}/.codex/hooks.json"), &json!({ "hooks": {
-        "PostToolUse": [{ "matcher": "apply_patch", "hooks": [{ "type": "command", "command": legacy(".agents", "hook.mjs") }] }],
-        "SessionStart": [{ "hooks": [{ "type": "command", "command": "./hello.sh" }] }],
+    // Home Cursor manifest with a retired preToolUse launcher gate beside an Impeccable hook.
+    let gate = format!("[ ! -f '{}' ] || '{}' hook-before-edit", jsp::join(&[&home, ".cursor", "skills", "platypus", "scripts", "platypus"]), jsp::join(&[&home, ".cursor", "skills", "platypus", "scripts", "platypus"]));
+    write(&format!("{home}/.cursor/hooks.json"), &json!({ "version": 1, "hooks": {
+        "preToolUse": [{ "command": gate }, { "command": format!("'{}' hook", jsp::join(&[&home, ".cursor", "skills", "impeccable", "scripts", "impeccable"])) }],
     } }).to_string());
-    write(&format!("{home}/.cursor/hooks.json"), &json!({ "version": 1, "hooks": { "preToolUse": [{ "command": legacy(".cursor", "hook-before-edit.mjs") }] } }).to_string());
-    write(&format!("{home}/.grok/hooks/impeccable.json"), &json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": legacy(".grok", "hook.mjs") }] }] } }).to_string());
 
     let r = run_cli(&args, &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("Installed hooks into:"), "{}", r.stdout);
-    for (rel, provider) in [(".codex/hooks.json", ".agents"), (".cursor/hooks.json", ".cursor"), (".grok/hooks/impeccable.json", ".grok")] {
-        let manifest = format!("{home}/{rel}");
-        let text = read(&manifest);
-        assert!(!text.contains(".mjs"), "legacy home hook survived: {text}");
-        assert!(manifest_names_launcher(&manifest, &home, provider), "{text}");
-        assert!(impeccable_skills::hook_manifest::home_hook_is_current(&sys_for(&project, &env), &home, provider), "{text}");
-    }
-    let codex: Value = serde_json::from_str(&read(&format!("{home}/.codex/hooks.json"))).unwrap();
-    assert_eq!(codex["hooks"]["SessionStart"], json!([{ "hooks": [{ "type": "command", "command": "./hello.sh" }] }]));
+    let cursor_manifest = format!("{home}/.cursor/hooks.json");
+    let cursor_text = read(&cursor_manifest);
+    assert!(!cursor_text.contains("hook-before-edit"), "retired gate survived: {cursor_text}");
+    assert!(cursor_text.replace("\\\\", "/").replace('\\', "/").contains("skills/impeccable"), "impeccable hook lost: {cursor_text}");
+    assert!(manifest_names_launcher(&cursor_manifest, &home, ".cursor"), "{cursor_text}");
+    assert!(platypus_skills::hook_manifest::home_hook_is_current(&sys_for(&project, &env), &home, ".cursor"), "{cursor_text}");
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// A repeat Global install whose home hooks are already current, run in a
-/// project that still holds a legacy `.mjs` Codex manifest naming a project
-/// skill (PR #1378 review): the stale-manifest repair retargets it at the
-/// home skill, so it must run before the duplicate cleanup, as `update` does,
-/// or the project file is left as a second home hook.
 #[test]
-fn repeat_global_install_prunes_a_legacy_project_hook_it_repairs() {
+fn repeat_global_install_prunes_a_retired_project_cursor_gate_it_repairs() {
     let root = temp_root("home-hooks-repair-then-prune");
     let project = format!("{root}/project");
     let home = format!("{root}/home");
@@ -891,33 +879,31 @@ fn repeat_global_install_prunes_a_legacy_project_hook_it_repairs() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
-    let bundle_root = create_fake_universal_bundle(&project, &[".agents"]);
-    for target in impeccable_context::hook_wiring::HOOK_MANIFEST_TARGETS {
-        if target.provider == ".agents" {
-            write(&format!("{bundle_root}/.codex/hooks.json"), &(target.manifest)().to_string());
+    let bundle_root = create_fake_universal_bundle(&project, &[".cursor"]);
+    for target in platypus_context::hook_wiring::HOOK_MANIFEST_TARGETS {
+        if target.provider == ".cursor" {
+            write(&format!("{bundle_root}/.cursor/hooks.json"), &(target.manifest)().to_string());
         }
     }
     let env = base_env(&home, &tmpdir, &bundle_root);
-    let args = ["install", "-y", "--providers=codex", "--scope=global"];
+    let args = ["install", "-y", "--providers=cursor", "--scope=global"];
     let r = run_cli(&args, &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(manifest_names_launcher(&format!("{home}/.codex/hooks.json"), &home, ".agents"));
+    assert!(manifest_names_launcher(&format!("{home}/.cursor/hooks.json"), &home, ".cursor"));
 
-    // A v3-era project manifest: a dead `node .../hook.mjs` naming the
-    // project's own skill copy.
-    let legacy = format!("node '{}'", jsp::join(&[&project, ".agents", "skills", "impeccable", "scripts", "hook.mjs"]));
-    write(&format!("{project}/.codex/hooks.json"), &json!({ "hooks": {
-        "PostToolUse": [{ "matcher": "Edit|Write|apply_patch", "hooks": [{ "type": "command", "command": legacy }] }],
+    let retired = format!("[ ! -f '{}' ] || '{}' hook-before-edit", jsp::join(&[&project, ".cursor", "skills", "platypus", "scripts", "platypus"]), jsp::join(&[&project, ".cursor", "skills", "platypus", "scripts", "platypus"]));
+    write(&format!("{project}/.cursor/hooks.json"), &json!({ "version": 1, "hooks": {
+        "preToolUse": [{ "command": retired }],
     } }).to_string());
 
     let r = run_cli(&args, &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let project_codex = format!("{project}/.codex/hooks.json");
-    if std::path::Path::new(&project_codex).exists() {
-        let text = read(&project_codex);
-        assert!(!text.contains("impeccable"), "a second home hook was left in the project: {text}");
+    let project_cursor = format!("{project}/.cursor/hooks.json");
+    if std::path::Path::new(&project_cursor).exists() {
+        let text = read(&project_cursor);
+        assert!(!text.contains("platypus"), "a second home hook was left in the project: {text}");
     }
-    assert!(manifest_names_launcher(&format!("{home}/.codex/hooks.json"), &home, ".agents"));
+    assert!(manifest_names_launcher(&format!("{home}/.cursor/hooks.json"), &home, ".cursor"));
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -940,11 +926,11 @@ fn global_install_rewrites_github_project_hook_to_the_global_skill_path() {
         &env,
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let manifest = read(&format!("{project}/.github/hooks/impeccable.json"));
+    let manifest = read(&format!("{project}/.github/hooks/platypus.json"));
     let expected = if cfg!(windows) {
-        format!("{}/.github/skills/impeccable/scripts/impeccable", home.replace('\\', "/"))
+        format!("{}/.github/skills/platypus/scripts/platypus", home.replace('\\', "/"))
     } else {
-        "$HOME/.github/skills/impeccable/scripts/impeccable".to_string()
+        "$HOME/.github/skills/platypus/scripts/platypus".to_string()
     };
     assert!(
         manifest.contains(&expected),
@@ -979,9 +965,9 @@ fn windows_global_github_hook_uses_userprofile_when_shell_home_differs() {
         &env,
     );
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let manifest = read(&format!("{project}/.github/hooks/impeccable.json"));
+    let manifest = read(&format!("{project}/.github/hooks/platypus.json"));
     let expected = format!(
-        "{}/.github/skills/impeccable/scripts/impeccable",
+        "{}/.github/skills/platypus/scripts/platypus",
         home.replace('\\', "/")
     );
     assert!(manifest.contains(&expected), "global GitHub hook did not name USERPROFILE: {manifest}");
@@ -1001,17 +987,17 @@ fn user_scope_update_writes_claude_user_settings() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     write(
-        &format!("{home}/.claude/skills/impeccable/SKILL.md"),
-        "---\nname: impeccable\nversion: 1.0.0\n---\n",
+        &format!("{home}/.claude/skills/platypus/SKILL.md"),
+        "---\nname: platypus\nversion: 1.0.0\n---\n",
     );
     write(&format!("{home}/.claude/settings.json"), r#"{"model":"claude-sonnet-5"}"#);
     write(
         &format!("{home}/.claude/settings.local.json"),
-        r#"{"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"node \"~/.claude/skills/impeccable/scripts/hook.mjs\""}]}]}}"#,
+        r#"{"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"\"~/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
     write(
         &format!("{project}/.claude/settings.local.json"),
-        r#"{"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\""}]}]}}"#,
+        r#"{"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
     let bundle = create_fake_universal_bundle(&project, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
@@ -1050,15 +1036,15 @@ fn slash_norm(s: &str) -> String {
     out
 }
 
-/// The Impeccable entries of a Cursor manifest, by event, separators
+/// The Platypus entries of a Cursor manifest, by event, separators
 /// normalized.
-fn cursor_impeccable_events(manifest: &str) -> Vec<(String, String)> {
+fn cursor_platypus_events(manifest: &str) -> Vec<(String, String)> {
     let value: Value = serde_json::from_str(&read(manifest)).unwrap();
     let mut out = Vec::new();
     for (event, entries) in value["hooks"].as_object().unwrap() {
         for entry in entries.as_array().unwrap() {
             let command = slash_norm(entry["command"].as_str().unwrap_or_default());
-            if command.contains("skills/impeccable/scripts/") {
+            if command.contains("skills/platypus/scripts/") {
                 out.push((event.clone(), command));
             }
         }
@@ -1084,10 +1070,10 @@ fn user_scope_update_migrates_the_project_cursor_gate() {
         }
         std::fs::create_dir_all(format!("{project}/.git")).unwrap();
         write(
-            &format!("{home}/.cursor/skills/impeccable/SKILL.md"),
-            "---\nname: impeccable\nversion: 1.0.0\n---\n",
+            &format!("{home}/.cursor/skills/platypus/SKILL.md"),
+            "---\nname: platypus\nversion: 1.0.0\n---\n",
         );
-        let launcher = jsp::join(&[&home, ".cursor", "skills", "impeccable", "scripts", "impeccable"]);
+        let launcher = jsp::join(&[&home, ".cursor", "skills", "platypus", "scripts", "platypus"]);
         let gate = format!("[ ! -f '{launcher}' ] || '{launcher}' hook-before-edit");
         let project_manifest = format!("{project}/.cursor/hooks.json");
         write(
@@ -1118,7 +1104,7 @@ fn user_scope_update_migrates_the_project_cursor_gate() {
         let r = run_cli(&args, &project, &env);
         assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
 
-        let ours = cursor_impeccable_events(&project_manifest);
+        let ours = cursor_platypus_events(&project_manifest);
         let project_value: Value = serde_json::from_str(&read(&project_manifest)).unwrap();
         assert_eq!(project_value["hooks"]["preToolUse"], json!([{ "command": "./audit.sh", "matcher": "Shell" }]));
         if no_hooks {
@@ -1132,7 +1118,7 @@ fn user_scope_update_migrates_the_project_cursor_gate() {
             assert!(ours.is_empty(), "{}", read(&project_manifest));
         }
 
-        let home_ours = cursor_impeccable_events(&home_manifest);
+        let home_ours = cursor_platypus_events(&home_manifest);
         assert!(!home_ours.is_empty() && home_ours.iter().all(|(event, _)| event == "postToolUse"), "{}", read(&home_manifest));
         if home_foreign {
             let after: Value = serde_json::from_str(&read(&home_manifest)).unwrap();
@@ -1158,10 +1144,10 @@ fn user_scope_update_honors_the_projects_declined_hook_consent() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     write(
-        &format!("{home}/.cursor/skills/impeccable/SKILL.md"),
-        "---\nname: impeccable\nversion: 1.0.0\n---\n",
+        &format!("{home}/.cursor/skills/platypus/SKILL.md"),
+        "---\nname: platypus\nversion: 1.0.0\n---\n",
     );
-    impeccable_skills::hook_manifest::set_hook_consent(&project, "declined").unwrap();
+    platypus_skills::hook_manifest::set_hook_consent(&project, "declined").unwrap();
     let bundle = create_fake_universal_bundle(&project, &[".cursor"]);
     let env = base_env(&home, &tmpdir, &bundle);
 
@@ -1186,8 +1172,8 @@ fn user_scope_update_writes_the_cursor_hook_under_home() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     write(
-        &format!("{home}/.cursor/skills/impeccable/SKILL.md"),
-        "---\nname: impeccable\nversion: 1.0.0\n---\n",
+        &format!("{home}/.cursor/skills/platypus/SKILL.md"),
+        "---\nname: platypus\nversion: 1.0.0\n---\n",
     );
     let bundle = create_fake_universal_bundle(&project, &[".cursor"]);
     let env = base_env(&home, &tmpdir, &bundle);
@@ -1196,8 +1182,8 @@ fn user_scope_update_writes_the_cursor_hook_under_home() {
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
 
     let home_manifest = format!("{home}/.cursor/hooks.json");
-    let launcher = slash_norm(&jsp::join(&[&home, ".cursor", "skills", "impeccable", "scripts", "impeccable"]));
-    let ours = cursor_impeccable_events(&home_manifest);
+    let launcher = slash_norm(&jsp::join(&[&home, ".cursor", "skills", "platypus", "scripts", "platypus"]));
+    let ours = cursor_platypus_events(&home_manifest);
     assert!(!ours.is_empty(), "{}", read(&home_manifest));
     for (event, command) in &ours {
         assert_eq!(event, "postToolUse", "{}", read(&home_manifest));
@@ -1226,11 +1212,11 @@ fn existing_user_install_ignores_project_hook_when_user_hook_is_missing() {
     std::fs::remove_file(format!("{home}/.claude/settings.json")).unwrap();
     write(
         &format!("{home}/.claude/settings.local.json"),
-        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"~/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"~/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
     write(
         &format!("{project}/.claude/settings.local.json"),
-        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        r#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
 
     let second = run_cli(&args, &project, &env);
@@ -1261,14 +1247,14 @@ fn repeat_user_install_prunes_duplicate_project_hook_when_user_hook_exists() {
     let project_local = format!("{project}/.claude/settings.local.json");
     write(
         &project_local,
-        r#"{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        r#"{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
 
     let second = run_cli(&args, &project, &env);
     assert_eq!(second.code, 0, "{}\n{}", second.stdout, second.stderr);
     assert!(manifest_names_launcher(&format!("{home}/.claude/settings.json"), &home, ".claude"));
     let local = read(&project_local);
-    assert!(!local.contains("impeccable"), "duplicate project hook survived a repeat install: {local}");
+    assert!(!local.contains("platypus"), "duplicate project hook survived a repeat install: {local}");
     let local_json: Value = serde_json::from_str(&local).unwrap();
     assert_eq!(local_json["permissions"]["allow"][0], "Bash(ls)");
     std::fs::remove_dir_all(&root).ok();
@@ -1278,8 +1264,8 @@ fn repeat_user_install_prunes_duplicate_project_hook_when_user_hook_exists() {
 /// (a legacy `hook.mjs` entry), must be rewritten on a repeat install, and the
 /// project hook may be pruned only once the user hook is current.
 #[test]
-fn repeat_user_install_replaces_legacy_user_hook_before_pruning_project_hook() {
-    let root = temp_root("claude-user-hook-legacy");
+fn repeat_user_install_replaces_stale_user_hook_before_pruning_project_hook() {
+    let root = temp_root("claude-user-hook-stale");
     let project = format!("{root}/project");
     let home = format!("{root}/home");
     let tmpdir = format!("{root}/tmp");
@@ -1296,23 +1282,23 @@ fn repeat_user_install_replaces_legacy_user_hook_before_pruning_project_hook() {
     let user_settings = format!("{home}/.claude/settings.json");
     write(
         &user_settings,
-        r#"{"model":"claude-sonnet-5","hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"node \"~/.claude/skills/impeccable/scripts/hook.mjs\""}]}]}}"#,
+        r#"{"model":"claude-sonnet-5","hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"\"~/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
     let project_local = format!("{project}/.claude/settings.local.json");
     write(
         &project_local,
-        r#"{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        r#"{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#,
     );
 
     let second = run_cli(&args, &project, &env);
     assert_eq!(second.code, 0, "{}\n{}", second.stdout, second.stderr);
     let user = read(&user_settings);
     assert!(manifest_names_launcher(&user_settings, &home, ".claude"), "user hook was not made current: {user}");
-    assert!(!user.contains("hook.mjs"), "legacy user hook survived: {user}");
+    assert!(!user.contains("~/.claude/skills/"), "stale user hook survived: {user}");
     let user_json: Value = serde_json::from_str(&user).unwrap();
     assert_eq!(user_json["model"], "claude-sonnet-5");
     let local = read(&project_local);
-    assert!(!local.contains("impeccable"), "duplicate project hook survived: {local}");
+    assert!(!local.contains("platypus"), "duplicate project hook survived: {local}");
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1323,41 +1309,41 @@ fn user_hook_with_missing_launcher_is_not_current() {
     let root = temp_root("claude-user-hook-dangling");
     let home = format!("{root}/home");
     let settings = format!("{home}/.claude/settings.json");
-    let command = impeccable_skills::hook_manifest::user_claude_hook_command(&home, false).unwrap();
+    let command = platypus_skills::hook_manifest::user_claude_hook_command(&home, false).unwrap();
     write(
         &settings,
-        &impeccable_context::hook_wiring::claude_manifest_for_command(&command).to_string(),
+        &platypus_context::hook_wiring::claude_manifest_for_command(&command).to_string(),
     );
-    assert!(!impeccable_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
-    write(&format!("{home}/.claude/skills/impeccable/scripts/impeccable"), "#!/bin/sh\n");
-    assert!(impeccable_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
-    // A legacy entry beside the current one still needs a rewrite.
+    assert!(!platypus_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
+    write(&format!("{home}/.claude/skills/platypus/scripts/platypus"), "#!/bin/sh\n");
+    assert!(platypus_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
+    // A stale unexpanded entry beside the current one still needs a rewrite.
     write(
         &settings,
         &serde_json::json!({"hooks":{"PostToolUse":[
             {"hooks":[{"type":"command","command":command}]},
-            {"hooks":[{"type":"command","command":"node \"~/.claude/skills/impeccable/scripts/hook.mjs\""}]}
+            {"hooks":[{"type":"command","command":"\"~/.claude/skills/platypus/scripts/platypus\" hook"}]}
         ]}})
         .to_string(),
     );
-    assert!(!impeccable_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
+    assert!(!platypus_skills::hook_manifest::user_claude_hook_is_current_for(&home, false));
     std::fs::remove_dir_all(&root).ok();
 }
 
 // ─── Windows hook migration dedupe (665c51b9, #604)──────────────────────────
 
 #[test]
-fn merge_hook_manifests_replaces_legacy_windows_path_claude_hooks() {
-    let legacy_path = r"C:\Users\alice\.claude\skills\impeccable\scripts\hook.mjs";
-    let legacy_command = format!("[ ! -f \"{legacy_path}\" ] || node \"{legacy_path}\"");
-    let fresh_command = format!("node -e \"guard\" \"{legacy_path}\"");
+fn merge_hook_manifests_replaces_windows_backslash_path_claude_hooks() {
+    let old_path = r"C:\Users\alice\.claude\skills\platypus\scripts\platypus";
+    let old_command = format!("[ ! -f \"{old_path}\" ] || \"{old_path}\" hook");
+    let fresh_command = format!("[ ! -f \"{}\" ] || \"{}\" hook", old_path.replace('\\', "/"), old_path.replace('\\', "/"));
     let merged = merge_hook_manifests(
         &json!({
             "hooks": {
                 "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [
-                    { "type": "command", "command": legacy_command },
+                    { "type": "command", "command": old_command },
                 ] }],
-                "Stop": [{ "hooks": [{ "type": "command", "command": legacy_command }] }],
+                "Stop": [{ "hooks": [{ "type": "command", "command": old_command }] }],
             },
         }),
         &json!({
@@ -1392,17 +1378,17 @@ fn update_ends_with_the_doctor_report() {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
-    write(&format!("{project}/.claude/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+    write(&format!("{project}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     let product = "# Product\n\n## Register\n\nbrand\n";
     write(&format!("{project}/PRODUCT.md"), product);
     let bundle = create_fake_universal_bundle(&root, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
 
-    let next_step = "\nNext step: run /impeccable doctor in your coding agent. It checks this project's setup against the version you just installed and offers the fixes.\n";
+    let next_step = "\nNext step: run /platypus doctor in your coding agent. It checks this project's setup against the version you just installed and offers the fixes.\n";
     for (last_line, installed) in [("Done!", true), ("Nothing else to do.", false)] {
         let r = run_cli(&["update", "-y"], &project, &env);
         assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-        let (_, report) = r.stdout.split_once(&format!("{last_line}\n\nImpeccable doctor:")).unwrap_or_else(|| panic!("{}", r.stdout));
+        let (_, report) = r.stdout.split_once(&format!("{last_line}\n\nPlatypus doctor:")).unwrap_or_else(|| panic!("{}", r.stdout));
         assert!(report.contains("product-deprecated-register"), "{}", r.stdout);
         assert_eq!(r.stdout.ends_with(next_step), installed, "{}", r.stdout);
     }
@@ -1423,14 +1409,14 @@ fn update_doctor_report_checks_the_updated_harness_in_the_project() {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
-    write(&format!("{home}/.claude/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+    write(&format!("{home}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     write(&format!("{project}/PRODUCT.md"), "# Product\n\n## Register\n\nbrand\n");
     let bundle = create_fake_universal_bundle(&root, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
 
     let r = run_cli(&["update", "-y", "--user", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let (_, report) = r.stdout.split_once("Impeccable doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
+    let (_, report) = r.stdout.split_once("Platypus doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
     assert!(report.contains("hook-not-installed"), "{}", r.stdout);
     assert!(report.contains("product-deprecated-register"), "{}", r.stdout);
     std::fs::remove_dir_all(&root).ok();
@@ -1449,18 +1435,18 @@ fn update_doctor_report_merges_the_updated_harnesses() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     for provider in [".claude", ".cursor"] {
-        write(&format!("{project}/{provider}/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+        write(&format!("{project}/{provider}/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     }
     write(&format!("{project}/PRODUCT.md"), "# Product\n\n## Register\n\nbrand\n");
     let bundle = create_fake_universal_bundle(&root, &[".claude", ".cursor"]);
     let mut env = base_env(&home, &tmpdir, &bundle);
     // A provider id exported in the shell must not make every pass check the
     // same harness: each refreshed folder names its own.
-    env.insert("IMPECCABLE_PROVIDER_ID".to_string(), "claude-code".to_string());
+    env.insert("PLATYPUS_PROVIDER_ID".to_string(), "claude-code".to_string());
 
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let (_, report) = r.stdout.split_once("Impeccable doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
+    let (_, report) = r.stdout.split_once("Platypus doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
     assert!(report.contains("hook-not-installed  [.claude/settings.local.json]"), "{}", r.stdout);
     assert!(report.contains("hook-not-installed  [.cursor/hooks.json]"), "{}", r.stdout);
     assert_eq!(report.matches("product-deprecated-register").count(), 1, "{}", r.stdout);
@@ -1479,9 +1465,9 @@ fn codex_dir_project(name: &str, with_agents: bool, copy_under_home: bool) -> (S
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     let copy_root = if copy_under_home { &home } else { &project };
-    write(&format!("{copy_root}/.codex/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 3.9.1\n---\n");
+    write(&format!("{copy_root}/.codex/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 3.9.1\n---\n");
     if with_agents {
-        write(&format!("{project}/.agents/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+        write(&format!("{project}/.agents/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     }
     let bundle = create_fake_universal_bundle(&root, &[".agents", ".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
@@ -1493,11 +1479,11 @@ fn update_names_a_codex_skills_copy_it_cannot_find() {
     let (root, project, env) = codex_dir_project("update-codex-dir-only", false, false);
     let r = run_cli(&["update", "-y"], &project, &env);
     assert_eq!(r.code, 1, "{}\n{}", r.stdout, r.stderr);
-    let expected = "No impeccable skill folders found in this project or at the user level.\n\
-        Found an Impeccable skill at .codex/skills/impeccable, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx impeccable install --providers=codex` to install it there, then delete .codex/skills/impeccable.\n\
-        Run `npx impeccable install` to install first.\n";
+    let expected = "No platypus skill folders found in this project or at the user level.\n\
+        Found an Platypus skill at .codex/skills/platypus, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx @poisoniks/platypus install --providers=codex` to install it there, then delete .codex/skills/platypus.\n\
+        Run `npx @poisoniks/platypus install` to install first.\n";
     assert_eq!(r.stdout, expected);
-    assert!(read(&format!("{project}/.codex/skills/impeccable/SKILL.md")).contains("version: 3.9.1"));
+    assert!(read(&format!("{project}/.codex/skills/platypus/SKILL.md")).contains("version: 3.9.1"));
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1506,15 +1492,15 @@ fn update_names_a_codex_skills_copy_beside_the_agents_install() {
     let (root, project, env) = codex_dir_project("update-codex-dir-beside", true, false);
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    let note = "Found an Impeccable skill at .codex/skills/impeccable, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Delete .codex/skills/impeccable.\nDone!\n";
+    let note = "Found an Platypus skill at .codex/skills/platypus, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Delete .codex/skills/platypus.\nDone!\n";
     assert!(r.stdout.contains(note), "{}", r.stdout);
     assert!(r.stdout.contains("Updated 1 skill(s)"), "{}", r.stdout);
-    assert!(read(&format!("{project}/.codex/skills/impeccable/SKILL.md")).contains("version: 3.9.1"));
-    assert!(read(&format!("{project}/.agents/skills/impeccable/SKILL.md")).contains("9.9.9-local"));
+    assert!(read(&format!("{project}/.codex/skills/platypus/SKILL.md")).contains("version: 3.9.1"));
+    assert!(read(&format!("{project}/.agents/skills/platypus/SKILL.md")).contains("9.9.9-local"));
     // The up-to-date path says it too, before its closing line.
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("Delete .codex/skills/impeccable.\nNothing else to do.\n"), "{}", r.stdout);
+    assert!(r.stdout.contains("Delete .codex/skills/platypus.\nNothing else to do.\n"), "{}", r.stdout);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1525,29 +1511,29 @@ fn update_is_silent_about_a_codex_skills_link_onto_the_agents_install() {
     std::fs::remove_dir_all(format!("{project}/.codex/skills")).unwrap();
     std::os::unix::fs::symlink("../.agents/skills", format!("{project}/.codex/skills")).unwrap();
     // A second skill in the linked folder is that install's too, not a copy.
-    write(&format!("{project}/.agents/skills/teach-impeccable/SKILL.md"), "---\nname: teach-impeccable\nversion: 1.0.0\n---\n");
+    write(&format!("{project}/.agents/skills/teach-platypus/SKILL.md"), "---\nname: teach-platypus\nversion: 1.0.0\n---\n");
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("which update does not manage"), "{}", r.stdout);
     // A linked entry does not hide a real copy beside it.
     std::fs::remove_file(format!("{project}/.codex/skills")).unwrap();
     std::fs::create_dir_all(format!("{project}/.codex/skills")).unwrap();
-    std::os::unix::fs::symlink("../../.agents/skills/impeccable", format!("{project}/.codex/skills/impeccable")).unwrap();
-    write(&format!("{project}/.codex/skills/teach-impeccable/SKILL.md"), "---\nname: teach-impeccable\nversion: 3.9.1\n---\n");
+    std::os::unix::fs::symlink("../../.agents/skills/platypus", format!("{project}/.codex/skills/platypus")).unwrap();
+    write(&format!("{project}/.codex/skills/teach-platypus/SKILL.md"), "---\nname: teach-platypus\nversion: 3.9.1\n---\n");
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("Found an Impeccable skill at .codex/skills/teach-impeccable, which update does not manage"), "{}", r.stdout);
-    // `.agents` and `.codex` both linked onto one checkout (`impeccable link`)
+    assert!(r.stdout.contains("Found an Platypus skill at .codex/skills/teach-platypus, which update does not manage"), "{}", r.stdout);
+    // `.agents` and `.codex` both linked onto one checkout (`platypus link`)
     // while a copied `.claude` install keeps the update going: the `.codex`
     // link is the same install as the `.agents` one, not a copy.
-    let checkout = format!("{root}/checkout/impeccable");
-    write(&format!("{checkout}/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
-    std::fs::remove_dir_all(format!("{project}/.agents/skills/impeccable")).unwrap();
-    std::os::unix::fs::symlink(&checkout, format!("{project}/.agents/skills/impeccable")).unwrap();
+    let checkout = format!("{root}/checkout/platypus");
+    write(&format!("{checkout}/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
+    std::fs::remove_dir_all(format!("{project}/.agents/skills/platypus")).unwrap();
+    std::os::unix::fs::symlink(&checkout, format!("{project}/.agents/skills/platypus")).unwrap();
     std::fs::remove_dir_all(format!("{project}/.codex/skills")).unwrap();
     std::fs::create_dir_all(format!("{project}/.codex/skills")).unwrap();
-    std::os::unix::fs::symlink(&checkout, format!("{project}/.codex/skills/impeccable")).unwrap();
-    write(&format!("{project}/.claude/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+    std::os::unix::fs::symlink(&checkout, format!("{project}/.codex/skills/platypus")).unwrap();
+    write(&format!("{project}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("Continuing with copied installs in: .claude"), "{}", r.stdout);
@@ -1559,19 +1545,19 @@ fn update_is_silent_about_a_codex_skills_link_onto_the_agents_install() {
 fn update_falling_back_to_the_user_install_names_the_project_codex_copy() {
     let (root, project, env) = codex_dir_project("update-codex-dir-fallback", false, false);
     let home = format!("{root}/home");
-    write(&format!("{home}/.agents/skills/impeccable/SKILL.md"), "---\nname: impeccable\nversion: 1.0.0\n---\n");
+    write(&format!("{home}/.agents/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("Updating the user level install"), "{}", r.stdout);
-    let note = "Found an Impeccable skill at .codex/skills/impeccable, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx impeccable install --providers=codex` to install it there, then delete .codex/skills/impeccable.\nDone!\n";
+    let note = "Found an Platypus skill at .codex/skills/platypus, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx @poisoniks/platypus install --providers=codex` to install it there, then delete .codex/skills/platypus.\nDone!\n";
     assert!(r.stdout.contains(note), "{}", r.stdout);
-    assert!(read(&format!("{project}/.codex/skills/impeccable/SKILL.md")).contains("version: 3.9.1"));
-    assert!(read(&format!("{home}/.agents/skills/impeccable/SKILL.md")).contains("9.9.9-local"));
+    assert!(read(&format!("{project}/.codex/skills/platypus/SKILL.md")).contains("version: 3.9.1"));
+    assert!(read(&format!("{home}/.agents/skills/platypus/SKILL.md")).contains("9.9.9-local"));
     // A project entry linked onto the user install just updated is that install.
     #[cfg(unix)]
     {
-        std::fs::remove_dir_all(format!("{project}/.codex/skills/impeccable")).unwrap();
-        std::os::unix::fs::symlink(format!("{home}/.agents/skills/impeccable"), format!("{project}/.codex/skills/impeccable")).unwrap();
+        std::fs::remove_dir_all(format!("{project}/.codex/skills/platypus")).unwrap();
+        std::os::unix::fs::symlink(format!("{home}/.agents/skills/platypus"), format!("{project}/.codex/skills/platypus")).unwrap();
         let r = run_cli(&["update", "-y", "--no-hooks"], &project, &env);
         assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
         assert!(!r.stdout.contains("which update does not manage"), "{}", r.stdout);
@@ -1585,7 +1571,7 @@ fn update_user_names_a_codex_skills_copy_under_home() {
     let r = run_cli(&["update", "-y", "--user"], &project, &env);
     assert_eq!(r.code, 1, "{}\n{}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("Found an Impeccable skill at ~/.codex/skills/impeccable, which update does not manage: the user-level install Impeccable maintains is ~/.agents/skills/impeccable. Run `npx impeccable install --providers=codex --scope=global` to install it there, then delete ~/.codex/skills/impeccable so Codex loads one copy.\n"),
+        r.stdout.contains("Found an Platypus skill at ~/.codex/skills/platypus, which update does not manage: the user-level install Platypus maintains is ~/.agents/skills/platypus. Run `npx @poisoniks/platypus install --providers=codex --scope=global` to install it there, then delete ~/.codex/skills/platypus so Codex loads one copy.\n"),
         "{}",
         r.stdout
     );

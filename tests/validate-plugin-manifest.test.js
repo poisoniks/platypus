@@ -20,12 +20,12 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dir, '..');
 
 const GOOD_MANIFEST = {
-  name: 'impeccable',
+  name: 'platypus',
   description: 'Test plugin',
   version: '4.0.4',
   author: { name: 'Paul Bakaus' },
-  homepage: 'https://impeccable.style',
-  repository: 'https://github.com/pbakaus/impeccable',
+  homepage: 'https://example.com',
+  repository: 'https://github.com/poisoniks/platypus',
   skills: './skills/',
 };
 
@@ -54,7 +54,7 @@ function writeFixture(root, { manifest = GOOD_MANIFEST, sourceAgents = [], shipp
 describe('collectPluginManifestFindings', () => {
   let root;
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-manifest-'));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-manifest-'));
   });
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
@@ -112,20 +112,20 @@ describe('collectPluginManifestFindings', () => {
 
   test('a claude-name rename expects the emitted filename, not the source basename', () => {
     writeFixture(root, {
-      sourceAgents: [{ file: 'reviewer.md', frontmatter: 'claude-name: impeccable-reviewer' }],
-      shippedAgents: ['impeccable-reviewer.md'],
+      sourceAgents: [{ file: 'reviewer.md', frontmatter: 'claude-name: platypus-reviewer' }],
+      shippedAgents: ['platypus-reviewer.md'],
     });
     expect(collectPluginManifestFindings(root)).toEqual([]);
   });
 
   test('a claude-name rename that is not shipped is reported under the emitted filename', () => {
     writeFixture(root, {
-      sourceAgents: [{ file: 'reviewer.md', frontmatter: 'claude-name: impeccable-reviewer' }],
+      sourceAgents: [{ file: 'reviewer.md', frontmatter: 'claude-name: platypus-reviewer' }],
       shippedAgents: [],
     });
     const findings = collectPluginManifestFindings(root);
     expect(findings).toHaveLength(1);
-    expect(findings[0].relPath).toBe('plugin/agents/impeccable-reviewer.md');
+    expect(findings[0].relPath).toBe('plugin/agents/platypus-reviewer.md');
     expect(findings[0].reason).toMatch(/skill\/agents\/reviewer\.md/);
   });
 
@@ -180,7 +180,7 @@ describe('collectPluginManifestFindings', () => {
   });
 
   test('valid JSON that is not an object is a finding, not a thrown stack', () => {
-    for (const raw of ['null', '"impeccable"', '42', '["./agents/reviewer.md"]']) {
+    for (const raw of ['null', '"platypus"', '42', '["./agents/reviewer.md"]']) {
       writeFixture(root, { manifest: raw });
       const findings = collectPluginManifestFindings(root);
       expect(findings).toHaveLength(1);

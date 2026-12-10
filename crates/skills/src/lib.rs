@@ -1,23 +1,23 @@
-//! impeccable-skills: `impeccable help|install|link|update|check` and the
-//! legacy `impeccable skills <verb>` namespace, ported from
-//! `cli/bin/commands/skills.mjs` (plus the slice of `cli/lib/impeccable-config.mjs`
+//! platypus-skills: `platypus help|install|link|update|check` and the
+//! legacy `platypus skills <verb>` namespace, ported from
+//! `cli/bin/commands/skills.mjs` (plus the slice of `cli/lib/platypus-config.mjs`
 //! it imports).
 //!
 //! Deliberate departures from the original JS behavior:
 //!
 //! 1. After a skill directory is written (fresh install, refresh, update), if
-//!    its `scripts/VERSION` exists and `scripts/bin/<os>-<arch>/impeccable`
+//!    its `scripts/VERSION` exists and `scripts/bin/<os>-<arch>/platypus`
 //!    does not, the matching engine binary is downloaded from this repo's
-//!    `engine-v<version>` GitHub Release (`IMPECCABLE_DOWNLOAD_BASE` overrides
+//!    `engine-v<version>` GitHub Release (`PLATYPUS_DOWNLOAD_BASE` overrides
 //!    the base URL), verified against the skill dir's own
 //!    `scripts/engine-checksums.txt`, so the installed skill is
 //!    self-contained. See `engine_binary`.
 //! 2. Hook manifests are rewritten to invoke the launcher
-//!    (`"<skill>/scripts/impeccable" hook`, `impeccable.cmd` in the Codex
+//!    (`"<skill>/scripts/platypus" hook`, `platypus.cmd` in the Codex
 //!    `commandWindows` sibling) instead of `node "<skill>/scripts/hook.mjs"`.
-//!    The command forms match what `impeccable hooks on`
-//!    (`impeccable_hook::admin`) writes, and both paths recognize a manifest
-//!    entry as ours through `impeccable_context::hook_markers`, so the two
+//!    The command forms match what `platypus hooks on`
+//!    (`platypus_hook::admin`) writes, and both paths recognize a manifest
+//!    entry as ours through `platypus_context::hook_markers`, so the two
 //!    never drift on detection. See `hook_manifest`.
 //! 3. Remote skill ZIPs require an Ed25519 signature from a compiled-in key
 //!    before extraction. Failure is fatal even when an existing install is
@@ -36,10 +36,10 @@ pub mod prompt;
 pub mod providers;
 pub mod util;
 
-use impeccable_common::Io;
+use platypus_common::Io;
 
-// How a verb leaves: moved to impeccable-common with the prompts, so the account crate draws with them too.
-pub use impeccable_common::flow::{Flow, R};
+// How a verb leaves: moved to platypus-common with the prompts, so the account crate draws with them too.
+pub use platypus_common::flow::{Flow, R};
 
 /// JS: skills.mjs#run, wrapped in cli.js's `main().catch(...)`.
 pub fn run(args: &[String], io: &mut Io) -> i32 {

@@ -1,8 +1,8 @@
 name: release-engine
 # Builds the engine binary for every supported target and publishes them, with
 # sha256 sidecars, as the GitHub Release `engine-v<X>` on this repo. That
-# release is what the launcher (skill/scripts/impeccable), the npm shim
-# (cli/bin/cli.js), `impeccable install`, and `bun run fetch:engine` download.
+# release is what the launcher (skill/scripts/platypus), the npm shim
+# (cli/bin/cli.js), `platypus install`, and `bun run fetch:engine` download.
 #
 # Trigger: `bun run release:engine` (scripts/release.mjs) verifies
 # ENGINE_VERSION, the npm platform-package pins, and a clean tree, then
@@ -59,19 +59,19 @@ jobs:
         run: cargo install cross --locked
       - name: Build
         shell: bash
-        run: ${{ matrix.cross && 'cross' || 'cargo' }} build --release -p impeccable --target ${{ matrix.target }}
+        run: ${{ matrix.cross && 'cross' || 'cargo' }} build --release -p platypus --target ${{ matrix.target }}
       - name: Smoke the binary
         if: ${{ !matrix.cross }}
         shell: bash
         run: |
           set -e
-          want="impeccable-engine $(tr -d '[:space:]' < ENGINE_VERSION)"
-          got="$(target/${{ matrix.target }}/release/impeccable${{ runner.os == 'Windows' && '.exe' || '' }} engine-probe)"
+          want="platypus-engine $(tr -d '[:space:]' < ENGINE_VERSION)"
+          got="$(target/${{ matrix.target }}/release/platypus${{ runner.os == 'Windows' && '.exe' || '' }} engine-probe)"
           [ "$got" = "$want" ] || { echo "engine-probe printed '$got', want '$want'"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ format('impeccable-{0}', matrix.short) }}
-          path: target/${{ matrix.target }}/release/impeccable${{ runner.os == 'Windows' && '.exe' || '' }}
+          name: ${{ format('platypus-{0}', matrix.short) }}
+          path: target/${{ matrix.target }}/release/platypus${{ runner.os == 'Windows' && '.exe' || '' }}
           if-no-files-found: error
   publish:
     needs: [build]
@@ -82,16 +82,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: impeccable-*
+          pattern: platypus-*
           path: artifacts
       - name: Lay out release assets with checksums
         run: |
           set -e
           mkdir -p out
-          for d in artifacts/impeccable-*; do
-            short=$(basename "$d" | sed 's/^impeccable-//')
+          for d in artifacts/platypus-*; do
+            short=$(basename "$d" | sed 's/^platypus-//')
             f=$(ls "$d" | head -1)
-            case "$short" in windows-*) dest="out/impeccable-$short.exe" ;; *) dest="out/impeccable-$short" ;; esac
+            case "$short" in windows-*) dest="out/platypus-$short.exe" ;; *) dest="out/platypus-$short" ;; esac
             cp "$d/$f" "$dest"
             (cd out && sha256sum "$(basename "$dest")" > "$(basename "$dest").sha256")
           done

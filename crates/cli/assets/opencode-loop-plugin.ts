@@ -1,4 +1,4 @@
-// Impeccable Loop for opencode (REN-2057): registers Needs you cards and wakes an idle session when its answer lands.
+// Platypus Loop for opencode (REN-2057): registers Needs you cards and wakes an idle session when its answer lands.
 // opencode has no blocking stop hook, but a plugin can start a turn itself: on session.idle it runs Loop's helper in
 // the background, and when the helper says an answer is ready, promptAsync continues the same session.
 import { spawn } from "node:child_process";
@@ -21,7 +21,7 @@ const run = (kind: string, payload: object) => new Promise<string>((resolve) => 
   child.stdin.end(JSON.stringify(payload));
 });
 
-export const ImpeccableLoop = async ({ client, directory }: any) => {
+export const PlatypusLoop = async ({ client, directory }: any) => {
   const waiting = new Set<string>();
   return {
     event: async ({ event }: any) => {
@@ -41,11 +41,11 @@ export const ImpeccableLoop = async ({ client, directory }: any) => {
       }
     },
     "tool.execute.after": async (input: any, output: any) => {
-      const match = /^impeccable_((?:needs_you|loop)_(?:post|answer|withdraw))$/.exec(input.tool ?? "");
+      const match = /^platypus_((?:needs_you|loop)_(?:post|answer|withdraw))$/.exec(input.tool ?? "");
       if (!match) return;
       await run("register", {
         hook_event_name: "PostToolUse", session_id: sessionUUID(input.sessionID), cwd: directory,
-        tool_name: `mcp__impeccable__${match[1]}`, tool_response: { content: output?.content ?? [{ type: "text", text: String(output?.output ?? "") }] },
+        tool_name: `mcp__platypus__${match[1]}`, tool_response: { content: output?.content ?? [{ type: "text", text: String(output?.output ?? "") }] },
       });
     },
   };

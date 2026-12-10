@@ -1,4 +1,4 @@
-//! SARIF 2.1.0 for `impeccable detect --sarif`.
+//! SARIF 2.1.0 for `platypus detect --sarif`.
 //!
 //! One log on stdout. `driver.rules` lists every rule that produced a result,
 //! in catalog order, with the same metadata `--list-rules` prints. A clean
@@ -16,8 +16,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use impeccable_core::findings::Finding;
-use impeccable_core::registry::Antipattern;
+use platypus_core::findings::Finding;
+use platypus_core::registry::Antipattern;
 use serde_json::{json, Value};
 
 use crate::github_annotations::{annotation_file, workflow_command};
@@ -84,7 +84,7 @@ pub fn format_sarif(
         "runs": [{
             "tool": {
                 "driver": {
-                    "name": "impeccable",
+                    "name": "platypus",
                     "version": version,
                     "informationUri": INFORMATION_URI,
                     "rules": rules,
@@ -169,7 +169,7 @@ fn message_text(finding: &Finding) -> String {
         (true, true) => {
             if finding.name.is_empty() {
                 if finding.antipattern.is_empty() {
-                    "impeccable".to_string()
+                    "platypus".to_string()
                 } else {
                     finding.antipattern.clone()
                 }
@@ -292,8 +292,8 @@ fn encode_uri_reference(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use impeccable_core::findings::finding;
-    use impeccable_core::registry::all_antipatterns;
+    use platypus_core::findings::finding;
+    use platypus_core::registry::all_antipatterns;
 
     fn catalog() -> Vec<&'static Antipattern> {
         all_antipatterns().collect()
@@ -322,7 +322,7 @@ mod tests {
             .unwrap()
             .contains("sarif-schema-2.1.0"));
         let driver = &log["runs"][0]["tool"]["driver"];
-        assert_eq!(driver["name"], "impeccable");
+        assert_eq!(driver["name"], "platypus");
         assert_eq!(driver["version"], "9.9.9");
         assert_eq!(driver["informationUri"], "https://github.com/poisoniks/platypus");
         let rules = driver["rules"].as_array().unwrap();
@@ -369,7 +369,7 @@ mod tests {
             .as_array()
             .unwrap()
             .is_empty());
-        assert_eq!(log["runs"][0]["tool"]["driver"]["name"], "impeccable");
+        assert_eq!(log["runs"][0]["tool"]["driver"]["name"], "platypus");
     }
 
     #[test]

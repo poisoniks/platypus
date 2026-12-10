@@ -12,7 +12,7 @@
  *   node scripts/release-publish-engine.mjs checksums --engine X.Y.Z
  *
  * layout  lays the run's binaries out as release assets with .sha256 sidecars,
- *         as release-engine.yml does (impeccable-<os>-<arch>[.exe]).
+ *         as release-engine.yml does (platypus-<os>-<arch>[.exe]).
  * reuse   a rerun after the engine release exists: downloads its published
  *         assets into --out and verifies each against its sidecar, so the run
  *         goes on with the bits users already have and never re-signs or
@@ -22,7 +22,7 @@
  *         check-engine-release.mjs's exports: that script's own entry-point
  *         check compares a file:// URL with argv[1], which never matches on
  *         Windows, so running it there would exit 0 having done nothing.
- * npm     publishes the five @impeccable/cli-<os>-<arch>@<engine> packages
+ * npm     publishes the five @poisoniks/platypus-cli-<os>-<arch>@<engine> packages
  *         from those assets with npm trusted publishing (OIDC, provenance; no
  *         npm login). A version already on the registry is skipped.
  */
@@ -45,14 +45,14 @@ export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex'
 export const sidecar = (bytes, name) => `${sha256(bytes)}  ${name}\n`;
 
 /**
- * The run's artifacts (impeccable-<target>/<binary>, the Windows one already
+ * The run's artifacts (platypus-<target>/<binary>, the Windows one already
  * signed) laid out as release assets plus sidecars. Every target is required.
  */
 export function layout(artifactsDir, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   const written = [];
   for (const target of ENGINE_TARGETS) {
-    const dir = path.join(artifactsDir, `impeccable-${target}`);
+    const dir = path.join(artifactsDir, `platypus-${target}`);
     const file = path.join(dir, binaryName(target));
     if (!fs.existsSync(file)) throw new Error(`missing ${path.relative(artifactsDir, file)}: every target is published together`);
     const bytes = fs.readFileSync(file);
@@ -103,7 +103,7 @@ export async function publishPlatformPackages(engine, assetsDir, {
 } = {}) {
   verifyAssets(assetsDir);
   const license = fs.readFileSync(path.join(root, 'LICENSE'));
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-release-packages-'));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-release-packages-'));
   const results = [];
   try {
     for (const target of ENGINE_TARGETS) {

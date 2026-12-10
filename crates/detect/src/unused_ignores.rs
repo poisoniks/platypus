@@ -1,4 +1,4 @@
-//! Per-file glue for `impeccable detect --report-unused-ignores`.
+//! Per-file glue for `platypus detect --report-unused-ignores`.
 //!
 //! The engines run with inline ignores off, so their findings are the raw
 //! set. This module applies the file's waivers itself, the same ones
@@ -8,9 +8,9 @@
 //! `unused-ignore` is not a catalog rule. `--list-rules` does not show it,
 //! and it has no category: it exists only as a finding this flag adds.
 
-use impeccable_core::findings::Finding;
-use impeccable_core::inline_ignores::{apply_inline_ignores_reporting_unused, UnusedDirective};
-use impeccable_core::registry::{get_antipattern, ANTIPATTERNS};
+use platypus_core::findings::Finding;
+use platypus_core::inline_ignores::{apply_inline_ignores_reporting_unused, UnusedDirective};
+use platypus_core::registry::{get_antipattern, ANTIPATTERNS};
 
 use crate::design_system::DesignSystem;
 use crate::detect_text::{regex_engine_rule_ids, should_run_page_analyzers};
@@ -24,13 +24,13 @@ pub const UNUSED_IGNORE_NAME: &str = "Unused inline ignore";
 pub const NEEDS_INLINE_IGNORES: &str =
     "Error: --report-unused-ignores needs inline ignores enabled\n";
 
-/// `impeccable-<variant> <rule>`, the snippet a finding carries.
+/// `platypus-<variant> <rule>`, the snippet a finding carries.
 pub fn directive_snippet(variant: &str, rule: &str) -> String {
-    format!("impeccable-{variant} {rule}")
+    format!("platypus-{variant} {rule}")
 }
 
 fn description(variant: &str, rule: &str) -> String {
-    let keyword = format!("impeccable-{variant}");
+    let keyword = format!("platypus-{variant}");
     let scope = match variant {
         "disable" => "in this file",
         "disable-line" => "on this line",
@@ -87,7 +87,7 @@ impl ScanEngine {
 /// unused. That rules out these cases a report would get wrong:
 ///
 /// - ids no loaded rule answers to. A comment such as
-///   `impeccable-disable overused-font because brand` parses `because` and
+///   `platypus-disable overused-font because brand` parses `because` and
 ///   `brand` as ids, and prose that merely quotes a directive parses the
 ///   words after it. Telling a user to delete those is noise.
 /// - built-in rules the engine that scanned the file never runs. The regex
@@ -171,7 +171,7 @@ pub fn partition_unused_ignores(findings: Vec<Finding>) -> (Vec<Finding>, Vec<Fi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use impeccable_core::findings::finding;
+    use platypus_core::findings::finding;
 
     const CSS: ScanEngine = ScanEngine::Regex {
         page_analyzers: false,
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn merge_drops_the_live_waiver_and_reports_the_stale_rule() {
-        let content = ".brand { font-family: Inter } /* impeccable-disable-line overused-font, bounce-easing */\n";
+        let content = ".brand { font-family: Inter } /* platypus-disable-line overused-font, bounce-easing */\n";
         let raw = vec![finding(
             "overused-font",
             "brand.css",
@@ -205,7 +205,7 @@ mod tests {
         assert!(merged[0].advisory.is_none());
         assert_eq!(merged[0].category, None);
         assert_eq!(merged[0].line, 1.0);
-        assert_eq!(merged[0].snippet, "impeccable-disable-line bounce-easing");
+        assert_eq!(merged[0].snippet, "platypus-disable-line bounce-easing");
         assert!(merged[0].description.contains("bounce-easing"));
         assert!(!merged[0].description.contains("overused-font"));
         let json = serde_json::to_string(&merged[0]).unwrap();
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_star_that_waived_a_finding_stays_quiet() {
-        let content = "<!-- impeccable-disable * -->\n<div></div>\n";
+        let content = "<!-- platypus-disable * -->\n<div></div>\n";
         let raw = vec![finding("side-tab", "page.html", "border-left", 0.0)];
         let merged = merge_unused_ignores("page.html", raw, content, PAGE, None);
         assert!(merged.is_empty());
@@ -223,33 +223,33 @@ mod tests {
 
     #[test]
     fn words_that_are_not_rule_ids_are_never_reported() {
-        let content = "/* impeccable-disable overused-font because brand */\n.a { color: red }\n";
+        let content = "/* platypus-disable overused-font because brand */\n.a { color: red }\n";
         let merged = merge_unused_ignores("a.css", Vec::new(), content, CSS, None);
         let snippets: Vec<&str> = merged.iter().map(|f| f.snippet.as_str()).collect();
-        assert_eq!(snippets, vec!["impeccable-disable overused-font"]);
+        assert_eq!(snippets, vec!["platypus-disable overused-font"]);
     }
 
     #[test]
     fn design_system_waivers_wait_for_a_loaded_design_system() {
-        let content = "<p>x</p> <!-- impeccable-disable-line design-system-font -->\n";
+        let content = "<p>x</p> <!-- platypus-disable-line design-system-font -->\n";
         assert!(merge_unused_ignores("p.html", Vec::new(), content, PAGE, None).is_empty());
         let ds = design_system(true, true);
         let merged = merge_unused_ignores("p.html", Vec::new(), content, PAGE, Some(&ds));
         assert_eq!(merged.len(), 1);
         assert_eq!(
             merged[0].snippet,
-            "impeccable-disable-line design-system-font"
+            "platypus-disable-line design-system-font"
         );
     }
 
     #[test]
     fn a_design_system_without_fonts_leaves_font_waivers_alone() {
         let content =
-            "/* impeccable-disable design-system-font, design-system-color */\n.a { margin: 0 }\n";
+            "/* platypus-disable design-system-font, design-system-color */\n.a { margin: 0 }\n";
         let colors_only = design_system(false, true);
         let merged = merge_unused_ignores("a.css", Vec::new(), content, CSS, Some(&colors_only));
         let snippets: Vec<&str> = merged.iter().map(|f| f.snippet.as_str()).collect();
-        assert_eq!(snippets, vec!["impeccable-disable design-system-color"]);
+        assert_eq!(snippets, vec!["platypus-disable design-system-color"]);
         // A design system that did not load is the same as none.
         let absent = DesignSystem {
             present: false,
@@ -261,10 +261,10 @@ mod tests {
     #[test]
     fn a_regex_scan_leaves_element_rule_waivers_alone() {
         let content =
-            "/* impeccable-disable low-contrast, tiny-text, bounce-easing */\n.a { margin: 0 }\n";
+            "/* platypus-disable low-contrast, tiny-text, bounce-easing */\n.a { margin: 0 }\n";
         let merged = merge_unused_ignores("a.css", Vec::new(), content, CSS, None);
         let snippets: Vec<&str> = merged.iter().map(|f| f.snippet.as_str()).collect();
-        assert_eq!(snippets, vec!["impeccable-disable bounce-easing"]);
+        assert_eq!(snippets, vec!["platypus-disable bounce-easing"]);
     }
 
     #[test]

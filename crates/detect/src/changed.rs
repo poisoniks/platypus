@@ -1,4 +1,4 @@
-//! `impeccable detect --changed`: the UI files git reports as changed in the
+//! `platypus detect --changed`: the UI files git reports as changed in the
 //! working tree, so an agent with no design hook can run the detector over
 //! its own work without listing the files from memory.
 //!
@@ -30,7 +30,7 @@ fn git(cwd: &str, args: &[&str]) -> Option<Vec<u8>> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    impeccable_common::proc::hide_window(&mut cmd);
+    platypus_common::proc::hide_window(&mut cmd);
     let out = cmd.output().ok()?;
     out.status.success().then_some(out.stdout)
 }

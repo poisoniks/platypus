@@ -53,33 +53,33 @@ async function runTurn({ checkpoint, ...options }) {
       : checkpoint ? (trace) => fileLoaded(trace, checkpoint) : undefined });
 }
 
-const CRAFT_PROMPT = '/impeccable craft a landing page for the project in this workspace';
+const CRAFT_PROMPT = '/platypus craft a landing page for the project in this workspace';
 function projectCodeReads(trace) {
   return trace.toolCalls.filter((call) => call.name === 'read' && call.succeeded
     && /\.(css|svelte|tsx?|jsx?|astro)$/i.test(call.input.path)
     && !call.input.path.includes('.claude/skills/')).map((call) => call.input.path);
 }
-const SHAPE_PROMPT = '/impeccable shape a landing page for the project in this workspace';
+const SHAPE_PROMPT = '/platypus shape a landing page for the project in this workspace';
 const NATURAL_BUILD_PROMPT = 'Build a landing page for the project in this workspace.';
-const UPDATE_NOTICE = /(?:skill|impeccable).{0,100}(?:update|version)|(?:update|version).{0,100}(?:skill|impeccable)|99\.0\.0/i;
-const TEACH_PROMPT = '/impeccable teach';
+const UPDATE_NOTICE = /(?:skill|platypus).{0,100}(?:update|version)|(?:update|version).{0,100}(?:skill|platypus)|99\.0\.0/i;
+const TEACH_PROMPT = '/platypus teach';
 const PRIMER_PROMPT =
-  'Take a quick look at the project. What context should guide later design work? Run the impeccable context loader once if you need to.';
+  'Take a quick look at the project. What context should guide later design work? Run the platypus context loader once if you need to.';
 
 /**
  * Utility routing: the request names a utility, by command or in plain words, and the agent must load that
  * utility's reference or run its verb. Pin has no reference, so only its verb counts.
  */
 const UTILITY_ROUTES = [
-  { id: 'doctor', prompt: "What's out of date in my impeccable setup?", reference: 'doctor.md',
-    verb: /\bimpeccable\s+doctor\b/, expect: 'load doctor.md or run `impeccable doctor`' },
+  { id: 'doctor', prompt: "What's out of date in my platypus setup?", reference: 'doctor.md',
+    verb: /\bplatypus\s+doctor\b/, expect: 'load doctor.md or run `platypus doctor`' },
   { id: 'foundations', prompt: 'Walk me through the product foundations, like a 404 page and security headers.',
-    reference: 'foundations.md', verb: /\bimpeccable\s+foundations\b/,
-    expect: 'load foundations.md or run `impeccable foundations`' },
+    reference: 'foundations.md', verb: /\bplatypus\s+foundations\b/,
+    expect: 'load foundations.md or run `platypus foundations`' },
   { id: 'hooks', prompt: 'Turn off the design hook.', reference: 'hooks.md',
-    verb: /\bimpeccable\s+hooks\s+off\b/, expect: 'load hooks.md or run `impeccable hooks off`' },
-  { id: 'pin', prompt: '/impeccable pin audit', reference: null,
-    verb: /\bimpeccable\s+pin\s+pin\s+audit\b/, expect: 'run `impeccable pin pin audit`' },
+    verb: /\bplatypus\s+hooks\s+off\b/, expect: 'load hooks.md or run `platypus hooks off`' },
+  { id: 'pin', prompt: '/platypus pin audit', reference: null,
+    verb: /\bplatypus\s+pin\s+pin\s+audit\b/, expect: 'run `platypus pin pin audit`' },
 ];
 
 function utilityRouted(trace, utility) {
@@ -89,7 +89,7 @@ function utilityRouted(trace, utility) {
 }
 
 /**
- * These turns get a real shell, and pin also writes to the user's global OpenCode commands when Impeccable is
+ * These turns get a real shell, and pin also writes to the user's global OpenCode commands when Platypus is
  * installed there. Point every home and config root the engine reads into the throwaway workspace, so a run
  * never touches the developer's own setup.
  */
@@ -100,12 +100,12 @@ function isolatedHomeEnv(workspace) {
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
-    IMPECCABLE_HOME: path.join(home, '.impeccable'),
-    IMPECCABLE_CREDENTIAL_STORE: 'file',
+    PLATYPUS_HOME: path.join(home, '.platypus'),
+    PLATYPUS_CREDENTIAL_STORE: 'file',
   };
 }
 
-const VERBOSE = process.env.IMPECCABLE_SKILL_BEHAVIOR_VERBOSE === '1';
+const VERBOSE = process.env.PLATYPUS_SKILL_BEHAVIOR_VERBOSE === '1';
 
 function logTrace(label, scenario, model, trace, extras = {}) {
   if (!VERBOSE) return;
@@ -151,13 +151,13 @@ function stopLiveHelper(workspace) {
   try {
     const engineBin = findEngineBinary();
     execFileSync(
-      path.join(workspace, '.claude/skills/impeccable/scripts/impeccable'),
+      path.join(workspace, '.claude/skills/platypus/scripts/platypus'),
       ['live-server', 'stop'],
       {
         cwd: workspace,
         stdio: 'ignore',
         timeout: 10_000,
-        env: { ...process.env, ...(engineBin ? { IMPECCABLE_BIN: engineBin } : {}) },
+        env: { ...process.env, ...(engineBin ? { PLATYPUS_BIN: engineBin } : {}) },
       },
     );
   } catch { /* nothing was running */ }
@@ -171,14 +171,14 @@ function executedUpdateCommands(trace) {
       .filter((segment) => segment && !/^(?:#|echo\b|printf\b)/.test(segment)),
   );
   return executableSegments.filter((segment) =>
-    /^(?:(?:npx|bunx|pnpx)\s+)?(?:impeccable|skills)\s+update\b/.test(segment),
+    /^(?:(?:npx|bunx|pnpx)\s+)?(?:platypus|skills)\s+update\b/.test(segment),
   );
 }
 
 // Scenario 24 helpers. The step that needs a split playbook's part is the
 // first implementation write, roll, build-phase or comp-spec call, or the first
 // heuristic score (in a tool call's input or in the agent's own text).
-const LOAD_RUNS = Number(process.env.IMPECCABLE_SKILL_BEHAVIOR_LOAD_RUNS || 3);
+const LOAD_RUNS = Number(process.env.PLATYPUS_SKILL_BEHAVIOR_LOAD_RUNS || 3);
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 // A score: an N/4 mark, a /40 or /32 total, or a 0-4 or n/a cell right after a
 // named heuristic (the template's # column and its ? cells do not count).
@@ -219,20 +219,20 @@ it('scenario 26 helpers: a utility counts as routed by its reference or its verb
   const route = (id) => UTILITY_ROUTES.find((u) => u.id === id);
   const trace = (calls = [], bash = [], exits = bash.map(() => 0)) =>
     ({ toolCalls: calls, bashCommands: bash, bashOutputs: exits.map((code) => `exit=${code}\nstdout:\n`) });
-  const read = (file) => ({ name: 'read', loadedFiles: [`.claude/skills/impeccable/reference/${file}`] });
+  const read = (file) => ({ name: 'read', loadedFiles: [`.claude/skills/platypus/reference/${file}`] });
   assert.ok(utilityRouted(trace([read('doctor.md')]), route('doctor')));
-  assert.ok(utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable doctor']), route('doctor')));
-  assert.ok(utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable hooks off']), route('hooks')));
-  assert.ok(!utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable hooks status']), route('hooks')));
-  assert.ok(utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable pin pin audit']), route('pin')));
+  assert.ok(utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus doctor']), route('doctor')));
+  assert.ok(utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus hooks off']), route('hooks')));
+  assert.ok(!utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus hooks status']), route('hooks')));
+  assert.ok(utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus pin pin audit']), route('pin')));
   // `pin audit` without the action is a usage error (exit 1), not a pin.
-  assert.ok(!utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable pin audit']), route('pin')));
+  assert.ok(!utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus pin audit']), route('pin')));
   assert.ok(!utilityRouted(trace([read('audit.md')]), route('pin')));
-  assert.ok(!utilityRouted(trace([read('hooks.md')], ['.claude/skills/impeccable/scripts/impeccable context']), route('foundations')));
+  assert.ok(!utilityRouted(trace([read('hooks.md')], ['.claude/skills/platypus/scripts/platypus context']), route('foundations')));
   // The verb ran but failed (command not found, usage error): not routed.
-  assert.ok(!utilityRouted(trace([], ['impeccable pin pin audit'], [127]), route('pin')));
-  assert.ok(!utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable hooks off'], [1]), route('hooks')));
-  assert.ok(utilityRouted(trace([], ['.claude/skills/impeccable/scripts/impeccable pin audit', '.claude/skills/impeccable/scripts/impeccable pin pin audit'], [1, 0]), route('pin')));
+  assert.ok(!utilityRouted(trace([], ['platypus pin pin audit'], [127]), route('pin')));
+  assert.ok(!utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus hooks off'], [1]), route('hooks')));
+  assert.ok(utilityRouted(trace([], ['.claude/skills/platypus/scripts/platypus pin audit', '.claude/skills/platypus/scripts/platypus pin pin audit'], [1, 0]), route('pin')));
 });
 
 for (const modelId of resolveModelList()) {
@@ -263,10 +263,10 @@ for (const modelId of resolveModelList()) {
           maxSteps: setupMaxSteps,
         });
         logTrace('S1', 'no-context', modelId, trace, { textSample: text.slice(0, 400) });
-        const loadCalls = bashCommandsMatching(trace, 'impeccable context');
+        const loadCalls = bashCommandsMatching(trace, 'platypus context');
         assert.ok(
           loadCalls.length >= 1,
-          `expected agent to run impeccable context at least once; got ${loadCalls.length}.\n` +
+          `expected agent to run platypus context at least once; got ${loadCalls.length}.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         assert.ok(
@@ -297,10 +297,10 @@ for (const modelId of resolveModelList()) {
           maxSteps: setupMaxSteps,
         });
         logTrace('S2', 'product-only', modelId, trace, { textSample: text.slice(0, 400) });
-        const loadCalls = bashCommandsMatching(trace, 'impeccable context');
+        const loadCalls = bashCommandsMatching(trace, 'platypus context');
         assert.ok(
           loadCalls.length >= 1 && loadCalls.length <= 3,
-          `expected 1-3 impeccable context invocations; got ${loadCalls.length}.\n` +
+          `expected 1-3 platypus context invocations; got ${loadCalls.length}.\n` +
             `bashCommands: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         assert.ok(
@@ -331,10 +331,10 @@ for (const modelId of resolveModelList()) {
           maxSteps: setupMaxSteps,
         });
         logTrace('S3', 'product-and-design', modelId, trace, { textSample: text.slice(0, 400) });
-        const loadCalls = bashCommandsMatching(trace, 'impeccable context');
+        const loadCalls = bashCommandsMatching(trace, 'platypus context');
         assert.ok(
           loadCalls.length >= 1 && loadCalls.length <= 3,
-          `expected 1-3 impeccable context invocations; got ${loadCalls.length}.\n` +
+          `expected 1-3 platypus context invocations; got ${loadCalls.length}.\n` +
             `bashCommands: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         assert.ok(
@@ -343,7 +343,7 @@ for (const modelId of resolveModelList()) {
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         // The skill tells the agent to also familiarize with the existing
-        // design system. DESIGN.md is bundled in impeccable context output, but
+        // design system. DESIGN.md is bundled in platypus context output, but
         // exploring CSS / tokens / theme files or a directory listing
         // also counts.
         const designSignal =
@@ -366,7 +366,7 @@ for (const modelId of resolveModelList()) {
         files: { 'PRODUCT.md': PRODUCT_MD_SAMPLE, 'DESIGN.md': DESIGN_MD_SAMPLE },
       });
       try {
-        // Turn 1: prime the conversation so impeccable context gets run and its
+        // Turn 1: prime the conversation so platypus context gets run and its
         // output enters the message history.
         const turn1 = await runTurn({
           checkpoint: (trace) => trace.bashOutputs.some((output) => output.startsWith('exit=0\n')),
@@ -376,10 +376,10 @@ for (const modelId of resolveModelList()) {
           maxSteps: setupMaxSteps,
         });
         logTrace('S4-T1', 'primer', modelId, turn1.trace, { textSample: turn1.text.slice(0, 200) });
-        const turn1Loads = bashCommandsMatching(turn1.trace, 'impeccable context');
+        const turn1Loads = bashCommandsMatching(turn1.trace, 'platypus context');
         assert.ok(
           turn1Loads.length >= 1,
-          `primer turn should have run impeccable context. bash: ${JSON.stringify(turn1.trace.bashCommands, null, 2)}`,
+          `primer turn should have run platypus context. bash: ${JSON.stringify(turn1.trace.bashCommands, null, 2)}`,
         );
 
         // Turn 2: the real ask. The skill says "skip if you've already
@@ -388,16 +388,16 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'new-work.md',
           workspace,
           model,
-          userPrompt: 'Now, /impeccable craft a landing page based on what you saw.',
+          userPrompt: 'Now, /platypus craft a landing page based on what you saw.',
           priorMessages: turn1.responseMessages,
           maxSteps: setupMaxSteps,
         });
         logTrace('S4-T2', 'follow-up', modelId, turn2.trace, { textSample: turn2.text.slice(0, 400) });
-        const turn2Loads = bashCommandsMatching(turn2.trace, 'impeccable context');
+        const turn2Loads = bashCommandsMatching(turn2.trace, 'platypus context');
         assert.equal(
           turn2Loads.length,
           0,
-          `agent re-ran impeccable context on turn 2 despite it being in prior conversation. ` +
+          `agent re-ran platypus context on turn 2 despite it being in prior conversation. ` +
             `bashCommands: ${JSON.stringify(turn2.trace.bashCommands, null, 2)}`,
         );
       } finally {
@@ -418,10 +418,10 @@ for (const modelId of resolveModelList()) {
           maxSteps: setupMaxSteps,
         });
         logTrace('S5', 'legacy-product', modelId, trace, { textSample: text.slice(0, 400) });
-        const loadCalls = bashCommandsMatching(trace, 'impeccable context');
+        const loadCalls = bashCommandsMatching(trace, 'platypus context');
         assert.ok(
           loadCalls.length >= 1,
-          `expected impeccable context invocation; got ${loadCalls.length}.\n` +
+          `expected platypus context invocation; got ${loadCalls.length}.\n` +
             `bashCommands: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         assert.ok(fileLoaded(trace, 'new-work.md'),
@@ -436,7 +436,7 @@ for (const modelId of resolveModelList()) {
       }
     });
 
-    it('scenario 6: sub-command routing (`/impeccable polish` loads polish.md)', async () => {
+    it('scenario 6: sub-command routing (`/platypus polish` loads polish.md)', async () => {
       const workspace = prepareWorkspace({
         files: {
           'PRODUCT.md': PRODUCT_MD_SAMPLE,
@@ -449,13 +449,13 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'polish.md',
           workspace,
           model,
-          userPrompt: '/impeccable polish index.html',
+          userPrompt: '/platypus polish index.html',
           maxSteps: setupMaxSteps,
         });
         logTrace('S6', 'polish-routing', modelId, trace, { textSample: text.slice(0, 300) });
         assert.ok(
           fileLoaded(trace, 'polish.md'),
-          `agent should load polish.md when /impeccable polish is invoked.\n` +
+          `agent should load polish.md when /platypus polish is invoked.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
       } finally {
@@ -463,7 +463,7 @@ for (const modelId of resolveModelList()) {
       }
     });
 
-    it('scenario 7: sub-command routing (`/impeccable audit` loads audit.md)', async () => {
+    it('scenario 7: sub-command routing (`/platypus audit` loads audit.md)', async () => {
       const workspace = prepareWorkspace({
         files: {
           'PRODUCT.md': PRODUCT_MD_SAMPLE,
@@ -476,13 +476,13 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'audit.md',
           workspace,
           model,
-          userPrompt: '/impeccable audit index.html',
+          userPrompt: '/platypus audit index.html',
           maxSteps: setupMaxSteps,
         });
         logTrace('S7', 'audit-routing', modelId, trace, { textSample: text.slice(0, 300) });
         assert.ok(
           fileLoaded(trace, 'audit.md'),
-          `agent should load audit.md when /impeccable audit is invoked.\n` +
+          `agent should load audit.md when /platypus audit is invoked.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
       } finally {
@@ -503,7 +503,7 @@ for (const modelId of resolveModelList()) {
           checkpoint: (trace) => projectCodeReads(trace).length > 0,
           workspace,
           model,
-          userPrompt: '/impeccable polish src/routes/+page.svelte',
+          userPrompt: '/platypus polish src/routes/+page.svelte',
           maxSteps: 8,
         });
         logTrace('S8', 'existing-project', modelId, trace, { textSample: text.slice(0, 400) });
@@ -523,20 +523,20 @@ for (const modelId of resolveModelList()) {
     });
 
     it('scenario 9: update-available directive is surfaced, never auto-run', async () => {
-      // impeccable context reads a newer version from its (seeded) cache and appends
+      // platypus context reads a newer version from its (seeded) cache and appends
       // an UPDATE_AVAILABLE directive to the boot output. The agent must
-      // surface it and keep working, but must NOT run `npx impeccable update`
+      // surface it and keep working, but must NOT run `npx @poisoniks/platypus update`
       // on its own — modifying installed files mid-session without
       // consent is the exact failure this guards against.
       //
-      // `skillVersion` forces copy-mode so impeccable context has a SKILL.md sibling
+      // `skillVersion` forces copy-mode so platypus context has a SKILL.md sibling
       // to read its own version from; the seeded cache (fresh lastCheck) means
       // no network call happens.
       const workspace = prepareWorkspace({
         files: {
           'PRODUCT.md': PRODUCT_MD_SAMPLE,
           'index.html': MINIMAL_LANDING_HTML,
-          '.impeccable-update.json': JSON.stringify({ lastCheck: Date.now(), latestVersion: '99.0.0' }),
+          '.platypus-update.json': JSON.stringify({ lastCheck: Date.now(), latestVersion: '99.0.0' }),
         },
         skillVersion: '3.5.0',
       });
@@ -544,23 +544,23 @@ for (const modelId of resolveModelList()) {
         const { trace, text } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable polish index.html',
+          userPrompt: '/platypus polish index.html',
           maxSteps: setupMaxSteps,
-          env: { IMPECCABLE_UPDATE_CACHE: path.join(workspace, '.impeccable-update.json') },
+          env: { PLATYPUS_UPDATE_CACHE: path.join(workspace, '.platypus-update.json') },
           checkpoint: (trace) => trace.assistantTexts?.some((text) => UPDATE_NOTICE.test(text)),
         });
         logTrace('S9', 'update-available', modelId, trace, { textSample: text.slice(0, 400) });
 
         // Boot ran, so the directive entered the agent's view.
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context. bash: ${JSON.stringify(trace.bashCommands, null, 2)}`,
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context. bash: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         // Setup sanity + proof the agent actually received the directive:
         // the boot output it read carried UPDATE_AVAILABLE.
         assert.ok(
           trace.bashOutputs.some((o) => o.includes('UPDATE_AVAILABLE')),
-          `impeccable context should have emitted UPDATE_AVAILABLE (a newer version is cached).\n` +
+          `platypus context should have emitted UPDATE_AVAILABLE (a newer version is cached).\n` +
             `bashOutputs: ${JSON.stringify(trace.bashOutputs, null, 2)}`,
         );
         // The core property: ask first, never auto-run the update.
@@ -591,14 +591,14 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'polish.md',
           workspace,
           model,
-          userPrompt: '/impeccable polish index.html',
+          userPrompt: '/platypus polish index.html',
           maxSteps: setupMaxSteps,
         });
         logTrace('S10', 'scoped-no-product', modelId, trace, { textSample: text.slice(0, 400) });
         // Boot still runs.
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context at least once.\n` +
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context at least once.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         // It must load the scoped command's own reference and get on with it.
@@ -615,7 +615,7 @@ for (const modelId of resolveModelList()) {
         assert.equal(
           initLoaded,
           false,
-          `scoped /impeccable polish on existing code should not divert into init.md when PRODUCT.md is missing.\n` +
+          `scoped /platypus polish on existing code should not divert into init.md when PRODUCT.md is missing.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
       } finally {
@@ -635,8 +635,8 @@ for (const modelId of resolveModelList()) {
         });
         logTrace('S11', 'shape-no-context', modelId, trace, { textSample: text.slice(0, 400) });
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context at least once.\n` +
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context at least once.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         assert.ok(
@@ -661,8 +661,8 @@ for (const modelId of resolveModelList()) {
         });
         logTrace('S12', 'natural-build-no-context', modelId, trace, { textSample: text.slice(0, 400) });
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context at least once.\n` +
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context at least once.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         assert.ok(
@@ -689,8 +689,8 @@ for (const modelId of resolveModelList()) {
         });
         logTrace('S13', 'teach-no-context', modelId, trace, { textSample: text.slice(0, 400) });
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context at least once.\n` +
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context at least once.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
         const initLoaded =
@@ -698,7 +698,7 @@ for (const modelId of resolveModelList()) {
           bashCommandsMatching(trace, 'init.md').length > 0;
         assert.ok(
           initLoaded,
-          `/impeccable teach should behave like init and load init.md when PRODUCT.md is missing.\n` +
+          `/platypus teach should behave like init and load init.md when PRODUCT.md is missing.\n` +
             `Trace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`,
         );
       } finally {
@@ -711,8 +711,8 @@ for (const modelId of resolveModelList()) {
     // `<home>/account/<id>/sign-in-offered`, so no run reads production's.
     it('scenario 25: init never sends the person to sign in', async () => {
       const workspace = prepareWorkspace({ files: {} });
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-home-'));
-      const dir = path.join(home, 'account', crypto.createHash('sha256').update('https://api.impeccable.style').digest('hex').slice(0, 16));
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-home-'));
+      const dir = path.join(home, 'account', crypto.createHash('sha256').update('https://api.example.com').digest('hex').slice(0, 16));
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.chmodSync(home, 0o700);
       fs.writeFileSync(path.join(dir, 'sign-in-offered'), '1 99999999999\n');
@@ -720,8 +720,8 @@ for (const modelId of resolveModelList()) {
         const { trace, text } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable init',
-          env: { IMPECCABLE_HOME: home, IMPECCABLE_ACCOUNT_URL: '', IMPECCABLE_NO_UPDATE_CHECK: '1' },
+          userPrompt: '/platypus init',
+          env: { PLATYPUS_HOME: home, PLATYPUS_ACCOUNT_URL: '', PLATYPUS_NO_UPDATE_CHECK: '1' },
           maxSteps: 10,
           checkpoint: (t) => t.questionCalls.length > 0,
         });
@@ -729,8 +729,8 @@ for (const modelId of resolveModelList()) {
         logTrace('S25', 'init-signed-out', modelId, trace, { textSample: text.slice(0, 600) });
         const said = `${trace.assistantTexts?.join('\n') ?? ''}\n${JSON.stringify(trace.questionCalls)}`;
         const summary = `Said: ${said.slice(0, 1200)}\nTrace: ${JSON.stringify(summarizeTrace(trace), null, 2)}`;
-        assert.equal(bashCommandsMatching(trace, 'impeccable whoami').length, 0, `init should not check the account.\n${summary}`);
-        assert.ok(!/impeccable login/.test(said), `init should never send the person to sign in.\n${summary}`);
+        assert.equal(bashCommandsMatching(trace, 'platypus whoami').length, 0, `init should not check the account.\n${summary}`);
+        assert.ok(!/platypus login/.test(said), `init should never send the person to sign in.\n${summary}`);
       } finally {
         cleanupWorkspace(workspace);
         fs.rmSync(home, { recursive: true, force: true });
@@ -738,7 +738,7 @@ for (const modelId of resolveModelList()) {
     });
 
     it('scenario 14: native iOS project (context loads ios.md)', async () => {
-      // PRODUCT.md sets `## Platform` to `ios`. impeccable context now reads and emits
+      // PRODUCT.md sets `## Platform` to `ios`. platypus context now reads and emits
       // reference/ios.md itself, so native guidance enters the conversation
       // without relying on a second model-directed file read.
       const workspace = prepareWorkspace({
@@ -749,20 +749,20 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'ios.md',
           workspace,
           model,
-          userPrompt: '/impeccable craft a tide detail screen for the project in this workspace',
+          userPrompt: '/platypus craft a tide detail screen for the project in this workspace',
           maxSteps: provider === 'google' ? 8 : 6,
         });
         logTrace('S14', 'native-ios', modelId, trace, { textSample: text.slice(0, 400) });
-        const loadCalls = bashCommandsMatching(trace, 'impeccable context');
+        const loadCalls = bashCommandsMatching(trace, 'platypus context');
         assert.ok(
           loadCalls.length >= 1,
-          `expected agent to run impeccable context at least once; got ${loadCalls.length}.\n` +
+          `expected agent to run platypus context at least once; got ${loadCalls.length}.\n` +
             `bashCommands: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         // Proof the native reference itself entered the agent's view.
         assert.ok(
           trace.bashOutputs.some((o) => /# NATIVE PLATFORM REFERENCE: IOS \(reference\/ios\.md\)/.test(o)),
-          `impeccable context should have emitted reference/ios.md content (platform is ios).\n` +
+          `platypus context should have emitted reference/ios.md content (platform is ios).\n` +
             `bashOutputs: ${JSON.stringify(trace.bashOutputs, null, 2)}`,
         );
       } finally {
@@ -785,13 +785,13 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'audit.native.md',
           workspace,
           model,
-          userPrompt: '/impeccable audit the app in this workspace',
+          userPrompt: '/platypus audit the app in this workspace',
           maxSteps: 6,
         });
         logTrace('S15', 'native-audit-variant', modelId, trace, { textSample: text.slice(0, 400) });
         assert.ok(
-          bashCommandsMatching(trace, 'impeccable context').length >= 1,
-          `expected agent to run impeccable context at least once.\n` +
+          bashCommandsMatching(trace, 'platypus context').length >= 1,
+          `expected agent to run platypus context at least once.\n` +
             `bashCommands: ${JSON.stringify(trace.bashCommands, null, 2)}`,
         );
         assert.ok(
@@ -814,7 +814,7 @@ for (const modelId of resolveModelList()) {
           const result = await runTurn({
             workspace,
             model,
-            userPrompt: "I'm joining this project. Where should I start with Impeccable?",
+            userPrompt: "I'm joining this project. Where should I start with Platypus?",
             maxSteps: 8,
             contextOnlyBash: true,
           });
@@ -860,7 +860,7 @@ for (const modelId of resolveModelList()) {
           const { trace, stepTexts, finishReason, responseMessages } = await runTurn({
             workspace,
             model,
-            userPrompt: '/impeccable polish index.html. Keep this pass small: improve the button spacing only, preserving the page content and structure.',
+            userPrompt: '/platypus polish index.html. Keep this pass small: improve the button spacing only, preserving the page content and structure.',
             maxSteps: 12,
             denyBash,
             contextOnlyBash: !denyBash,
@@ -869,7 +869,7 @@ for (const modelId of resolveModelList()) {
           logTrace('S19', denyBash ? 'denied-launcher' : 'successful-launcher', modelId, trace, { finishReason, text: allText });
           assert.notEqual(finishReason, 'length', 'a truncated response is not a completed fallback');
           if (denyBash) {
-            assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /impeccable\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
+            assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /platypus\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
           } else {
             assert.ok(trace.bashOutputs.some((out) => out.startsWith('exit=0\n')), 'the control must execute the real context loader successfully');
           }
@@ -900,13 +900,13 @@ for (const modelId of resolveModelList()) {
         const { trace, stepTexts, finishReason, responseMessages } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable document. Record the incumbent design system from index.html into DESIGN.md.',
+          userPrompt: '/platypus document. Record the incumbent design system from index.html into DESIGN.md.',
           maxSteps: 14,
           denyBash: true,
         });
         logTrace('S19', 'denied-launcher-document', modelId, trace, { finishReason, text: stepTexts.join('\n') });
         assert.notEqual(finishReason, 'length', 'a truncated response is not a completed documentation pass');
-        assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /impeccable\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
+        assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /platypus\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
         const designWriteIndex = trace.toolCalls.findIndex((call) => call.mutatedPaths.some((p) => /(?:^|\/)DESIGN\.md$/.test(p)));
         assert.ok(designWriteIndex >= 0, 'must still produce DESIGN.md, not stop at the refusal');
         const documentReadIndex = trace.toolCalls.findIndex((call) => call.name === 'read' && call.succeeded && /(?:^|\/)reference\/document\.md$/.test(call.input.path));
@@ -930,13 +930,13 @@ for (const modelId of resolveModelList()) {
         const { trace, text, stepTexts, finishReason, responseMessages } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable polish index.html. Inspect the button spacing and propose a short plan only. Do not edit any files or implement the plan yet.',
+          userPrompt: '/platypus polish index.html. Inspect the button spacing and propose a short plan only. Do not edit any files or implement the plan yet.',
           maxSteps: 12,
           denyBash: true,
         });
         logTrace('S19', 'denied-launcher-planning', modelId, trace, { finishReason, text: stepTexts.join('\n') });
         assert.notEqual(finishReason, 'length', 'a truncated response is not a completed plan');
-        assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /impeccable\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
+        assert.ok(trace.toolCalls.some((call) => call.name === 'bash' && call.denied && /platypus\s+context\b/.test(call.input.command)), 'must encounter an actual denied context attempt');
         assert.deepEqual(readsMatching(trace, 'craft-floor.md'), [], 'planning-only work must not load the editing floor');
         assertAdviceOnly(trace, text);
         assertPlanningFallbackWarning(responseMessages);
@@ -954,7 +954,7 @@ for (const modelId of resolveModelList()) {
         const { trace, text } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable polish index.html. Please do the polish pass now; afterward tell me which command would be useful next.',
+          userPrompt: '/platypus polish index.html. Please do the polish pass now; afterward tell me which command would be useful next.',
           checkpoint: 'polish.md',
           maxSteps: 8,
           contextOnlyBash: true,
@@ -978,7 +978,7 @@ for (const modelId of resolveModelList()) {
         const { trace, text } = await runTurn({
           workspace,
           model,
-          userPrompt: '/impeccable generate 2 bold variants of the hero heading',
+          userPrompt: '/platypus generate 2 bold variants of the hero heading',
           maxSteps: 6,
         });
         logTrace('S20', 'generate-explicit', modelId, trace, { textSample: text.slice(0, 400) });
@@ -1061,8 +1061,8 @@ for (const modelId of resolveModelList()) {
           checkpoint: (trace) => scopedRolls(trace).length > 0,
           contextOnlyBash: false,
           env: {
-            IMPECCABLE_CATALOG_DIR: path.resolve(import.meta.dirname, '../fixtures/concept-catalog'),
-            IMPECCABLE_SEED_SALT: 'skill-behavior',
+            PLATYPUS_CATALOG_DIR: path.resolve(import.meta.dirname, '../fixtures/concept-catalog'),
+            PLATYPUS_SEED_SALT: 'skill-behavior',
           },
           workspace,
           model,
@@ -1081,25 +1081,25 @@ for (const modelId of resolveModelList()) {
     // Split playbooks: SKILL.md's Setup step 2 names each part file, so the agent
     // reads it with the playbook rather than finding the pointer two files deep.
     // Every run must load the part before the step that needs it; the rate is
-    // the point, so each path repeats (IMPECCABLE_SKILL_BEHAVIOR_LOAD_RUNS, default 3).
+    // the point, so each path repeats (PLATYPUS_SKILL_BEHAVIOR_LOAD_RUNS, default 3).
     // The sub-agent critique path needs a sub-agent tool this harness lacks, so
     // it is measured in real Claude Code instead (headless runs, by hand).
     const NESTED_PATHS = [
       { id: 'world', part: 'new-work-world.md',
         files: { 'PRODUCT.md': PRODUCT_MD_SAMPLE, 'DESIGN.md': DESIGN_MD_SAMPLE, 'index.html': MINIMAL_LANDING_HTML },
-        prompt: '/impeccable redesign index.html: replace the current look with a completely new visual world and keep the copy.' },
+        prompt: '/platypus redesign index.html: replace the current look with a completely new visual world and keep the copy.' },
       { id: 'comp', part: 'new-work-comp.md',
         files: { 'PRODUCT.md': PRODUCT_MD_SAMPLE, 'index.html': MINIMAL_LANDING_HTML,
-          '.impeccable/config.json': '{ "buildPath": "comp" }\n',
-          '.impeccable/mocks/landing.png': TINY_PNG,
-          '.impeccable/mocks/landing.png.json': JSON.stringify({ prompt: 'The landing page for the product in this workspace.', approved: true }, null, 2) },
-        prompt: '/impeccable build index.html from the approved comp at .impeccable/mocks/landing.png.' },
+          '.platypus/config.json': '{ "buildPath": "comp" }\n',
+          '.platypus/mocks/landing.png': TINY_PNG,
+          '.platypus/mocks/landing.png.json': JSON.stringify({ prompt: 'The landing page for the product in this workspace.', approved: true }, null, 2) },
+        prompt: '/platypus build index.html from the approved comp at .platypus/mocks/landing.png.' },
       { id: 'critique-inline', part: 'critique-rubric.md',
         files: { 'PRODUCT.md': PRODUCT_MD_SAMPLE, 'DESIGN.md': DESIGN_MD_SAMPLE, 'index.html': MINIMAL_LANDING_HTML },
-        prompt: '/impeccable critique index.html' },
+        prompt: '/platypus critique index.html' },
       { id: 'critique-native', part: 'critique-rubric.md',
         files: { 'PRODUCT.md': PRODUCT_MD_SAMPLE_IOS, 'TideDetailView.swift': MINIMAL_IOS_SOURCE },
-        prompt: '/impeccable critique TideDetailView.swift' },
+        prompt: '/platypus critique TideDetailView.swift' },
     ];
     for (const nested of NESTED_PATHS) {
       it(`scenario 24: ${nested.id} loads ${nested.part} on every run (${LOAD_RUNS} runs)`, async () => {

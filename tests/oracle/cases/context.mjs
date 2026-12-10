@@ -17,7 +17,7 @@
  *   ctx-legacy        unstamped PRODUCT.md with ## Register, DESIGN.json sidecar v1, bad config, orphan brief
  *   ctx-csp-*          one per detect-csp shape (append-arrays, append-string, middleware, meta, none)
  *   ctx-signals        git-initialised in setup() with fixed author/committer dates
- *   ctx-pin            .claude/.agents/.cursor skills dirs with impeccable installed
+ *   ctx-pin            .claude/.agents/.cursor skills dirs with platypus installed
  *
  * Only offline, deterministic paths are exercised: no roll API, no OpenAI, no
  * browser, no listening server. Env vars that would change behaviour on the
@@ -45,30 +45,30 @@ const REPO = '<REPO>';
 const BASE_ENV = {
   OPENAI_API_KEY: null,
   CODEX_HOME: null,
-  IMPECCABLE_CONTEXT_DIR: null,
-  IMPECCABLE_CATALOG_DIR: null,
-  IMPECCABLE_API_URL: null,
-  IMPECCABLE_STALENESS_CACHE: null,
-  IMPECCABLE_UPDATE_CACHE: null,
-  IMPECCABLE_NO_STALENESS_CHECK: null,
-  IMPECCABLE_HOOK_DISABLED: null,
-  IMPECCABLE_PROVIDER_ID: null,
+  PLATYPUS_CONTEXT_DIR: null,
+  PLATYPUS_CATALOG_DIR: null,
+  PLATYPUS_API_URL: null,
+  PLATYPUS_STALENESS_CACHE: null,
+  PLATYPUS_UPDATE_CACHE: null,
+  PLATYPUS_NO_STALENESS_CHECK: null,
+  PLATYPUS_HOOK_DISABLED: null,
+  PLATYPUS_PROVIDER_ID: null,
   OPENCODE_CONFIG_DIR: null,
   XDG_CONFIG_HOME: null,
-  IMPECCABLE_PALETTE_SEED: null,
-  IMPECCABLE_CONCEPT_SEED: null,
-  IMPECCABLE_COMPOSITIONS: null,
-  IMPECCABLE_POLISH_ALIGN: null,
-  IMPECCABLE_IMAGE_GEN_FAKE: null,
-  IMPECCABLE_QUESTION_DISABLED: null,
-  IMPECCABLE_QUESTION_FORCE: null,
-  IMPECCABLE_CRITIQUE_META: null,
+  PLATYPUS_PALETTE_SEED: null,
+  PLATYPUS_CONCEPT_SEED: null,
+  PLATYPUS_COMPOSITIONS: null,
+  PLATYPUS_POLISH_ALIGN: null,
+  PLATYPUS_IMAGE_GEN_FAKE: null,
+  PLATYPUS_QUESTION_DISABLED: null,
+  PLATYPUS_QUESTION_FORCE: null,
+  PLATYPUS_CRITIQUE_META: null,
   CI: null,
   SSH_CONNECTION: null,
 };
 const env = (extra = {}) => ({ ...BASE_ENV, ...extra });
 
-const IMPECCABLE_FILES = ['.impeccable/**', 'PRODUCT.md', 'DESIGN.md', 'DESIGN.json', '.impeccable-live.json'];
+const PLATYPUS_FILES = ['.platypus/**', 'PRODUCT.md', 'DESIGN.md', 'DESIGN.json', '.platypus-live.json'];
 
 // ---- setup helpers ---------------------------------------------------------
 
@@ -91,12 +91,12 @@ const claudeStopHook = (ws, rel) => write(
   ws,
   path.join(rel, '.claude/settings.local.json'),
   JSON.stringify({
-    hooks: { Stop: [{ hooks: [{ command: '.claude/skills/impeccable/scripts/impeccable hook' }] }] },
+    hooks: { Stop: [{ hooks: [{ command: '.claude/skills/platypus/scripts/platypus hook' }] }] },
   }) + '\n',
 );
 
 // The design hook's session cache with one session last updated at `at`.
-const hookCache = (ws, at) => write(ws, '.impeccable/hook.cache.json', JSON.stringify({ version: 1, sessions: { s: { updatedAt: at, files: {} } } }) + '\n');
+const hookCache = (ws, at) => write(ws, '.platypus/hook.cache.json', JSON.stringify({ version: 1, sessions: { s: { updatedAt: at, files: {} } } }) + '\n');
 
 // A user-scope Codex Stop hook as `update --user` writes it into
 // `<dir>/hooks.json` (the absolute launcher, guarded).
@@ -104,7 +104,7 @@ const codexUserHook = (ws, dir) => write(
   ws,
   path.join(dir, 'hooks.json'),
   JSON.stringify({
-    hooks: { Stop: [{ hooks: [{ type: 'command', command: `[ ! -f '/u/.agents/skills/impeccable/scripts/impeccable' ] || '/u/.agents/skills/impeccable/scripts/impeccable' hook` }] }] },
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: `[ ! -f '/u/.agents/skills/platypus/scripts/platypus' ] || '/u/.agents/skills/platypus/scripts/platypus' hook` }] }] },
   }, null, 2) + '\n',
 );
 
@@ -113,18 +113,18 @@ const codexUserHook = (ws, dir) => write(
 const T_OLD = new Date('2026-01-01T00:00:00Z');
 const T_NEW = new Date('2026-06-01T00:00:00Z');
 const touch = (abs, when) => { if (fs.existsSync(abs)) fs.utimesSync(abs, when, when); };
-const sidecarNewer = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_OLD); touch(path.join(ws, '.impeccable/design.json'), T_NEW); };
-const sidecarOlder = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, 'DESIGN.json'), T_OLD); touch(path.join(ws, '.impeccable/design.json'), T_OLD); };
+const sidecarNewer = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_OLD); touch(path.join(ws, '.platypus/design.json'), T_NEW); };
+const sidecarOlder = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, 'DESIGN.json'), T_OLD); touch(path.join(ws, '.platypus/design.json'), T_OLD); };
 
-// ctx-legacy carries `.impeccable-live.json` (gitignored in this repo, so it
+// ctx-legacy carries `.platypus-live.json` (gitignored in this repo, so it
 // is written at stage time) and a DESIGN.md newer than its legacy sidecar.
 const cursorGateSetup = (ws) => {
-  write(ws, '.cursor/skills/impeccable/scripts/impeccable', '#!/bin/sh\n');
-  write(ws, '.cursor/hooks.json', JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: '[ ! -f ".cursor/skills/impeccable/scripts/impeccable" ] || ".cursor/skills/impeccable/scripts/impeccable" hook-before-edit', timeout: 5 }] } }, null, 2) + '\n');
+  write(ws, '.cursor/skills/platypus/scripts/platypus', '#!/bin/sh\n');
+  write(ws, '.cursor/hooks.json', JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: '[ ! -f ".cursor/skills/platypus/scripts/platypus" ] || ".cursor/skills/platypus/scripts/platypus" hook-before-edit', timeout: 5 }] } }, null, 2) + '\n');
 };
 
 const legacySetup = (ws) => {
-  write(ws, '.impeccable-live.json', JSON.stringify({ port: 4310, sessions: [] }, null, 2) + '\n');
+  write(ws, '.platypus-live.json', JSON.stringify({ port: 4310, sessions: [] }, null, 2) + '\n');
   sidecarOlder(ws);
 };
 
@@ -192,8 +192,8 @@ const CATALOG = `${REPO}/tests/fixtures/concept-catalog`;
 // Seed cases point the skill dir at a fixture so goldens do not churn every
 // time the real mode prose in skill/reference/ changes.
 const MODE_RULES_SKILL = `${REPO}/tests/fixtures/mode-rules-skill`;
-const seedEnv = (extra = {}) => env({ IMPECCABLE_SKILL_DIR: MODE_RULES_SKILL, IMPECCABLE_CATALOG_DIR: CATALOG, IMPECCABLE_API_URL: 'http://127.0.0.1:9/api', IMPECCABLE_API_TIMEOUT: '300', ...extra });
-const degradedEnv = (extra = {}) => env({ IMPECCABLE_SKILL_DIR: MODE_RULES_SKILL, IMPECCABLE_CATALOG_DIR: `${WS}/no-such-catalog`, IMPECCABLE_API_URL: 'http://127.0.0.1:9/api', IMPECCABLE_API_TIMEOUT: '300', DO_NOT_TRACK: null, IMPECCABLE_NO_TELEMETRY: null, ...extra });
+const seedEnv = (extra = {}) => env({ PLATYPUS_SKILL_DIR: MODE_RULES_SKILL, PLATYPUS_CATALOG_DIR: CATALOG, PLATYPUS_API_URL: 'http://127.0.0.1:9/api', PLATYPUS_API_TIMEOUT: '300', ...extra });
+const degradedEnv = (extra = {}) => env({ PLATYPUS_SKILL_DIR: MODE_RULES_SKILL, PLATYPUS_CATALOG_DIR: `${WS}/no-such-catalog`, PLATYPUS_API_URL: 'http://127.0.0.1:9/api', PLATYPUS_API_TIMEOUT: '300', DO_NOT_TRACK: null, PLATYPUS_NO_TELEMETRY: null, ...extra });
 
 // Two dealt catalog worlds as concept-seed records them in roll.json.
 const WORLDS = [
@@ -206,7 +206,7 @@ const DIRECTION_NO_COMPS = {
   title: 'Choose the visual world',
   options: [
     { id: 'assigned', kind: 'assigned', label: 'Ledger', kicker: 'THE ROLL', thesis: 'One.' },
-    { id: 'model-pick', kind: 'pick', label: 'Folio', kicker: 'IMPECCABLE’S PICK', thesis: 'Two.' },
+    { id: 'model-pick', kind: 'pick', label: 'Folio', kicker: 'PLATYPUS’S PICK', thesis: 'Two.' },
     { id: 'challenger-a', kind: 'challenger', catalogId: 'fixture-press', label: 'Rail', verdict: 'competitive', thesis: 'Three.', hero: 'https://x/a-hero.webp' },
     { id: 'challenger-b', kind: 'challenger', catalogId: 'fixture-signal', label: 'Field', verdict: 'declined', thesis: 'Four.', hero: 'https://x/b-hero.webp' },
   ],
@@ -218,8 +218,8 @@ const DIRECTION_NO_COMPS = {
 // The same round with every owed comp declared (the declined challenger owes none).
 const DIRECTION_WITH_COMPS = {
   ...DIRECTION_NO_COMPS,
-  options: DIRECTION_NO_COMPS.options.map((o) => (o.verdict === 'declined' ? o : { ...o, comp: `.impeccable/mocks/decision/${o.id}.png` })),
-  canonCard: { ...DIRECTION_NO_COMPS.canonCard, comp: '.impeccable/mocks/decision/canon.png' },
+  options: DIRECTION_NO_COMPS.options.map((o) => (o.verdict === 'declined' ? o : { ...o, comp: `.platypus/mocks/decision/${o.id}.png` })),
+  canonCard: { ...DIRECTION_NO_COMPS.canonCard, comp: '.platypus/mocks/decision/canon.png' },
 };
 // A surface round on an established world: three dealt structures as full cards, comp-led with image generation, no canon, no comps.
 const SURFACE_NO_COMPS = {
@@ -238,7 +238,7 @@ const cases = [
   // ======================================================================
   // context
   // ======================================================================
-  { id: 'context-empty', verb: 'context', workspace: 'ctx-empty', env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-empty', verb: 'context', workspace: 'ctx-empty', env: env(), files: PLATYPUS_FILES },
   // The stable path for a user who never opts in (REN-2841, recorded against
   // main's binary before channels): the same UPDATE_AVAILABLE text, and no beta
   // cache file, directive or request. One case has a newer stable cached; one
@@ -252,27 +252,27 @@ const cases = [
     verb: 'context',
     workspace: 'ctx-empty',
     setup: (ws) => {
-      write(ws, 'skill/SKILL.md', '---\nname: impeccable\nversion: 4.14.0\n---\n# Impeccable\n');
-      write(ws, '.oracle-home/.impeccable/config.json', '{"telemetry": true}\n');
+      write(ws, 'skill/SKILL.md', '---\nname: platypus\nversion: 4.14.0\n---\n# Platypus\n');
+      write(ws, '.oracle-home/.platypus/config.json', '{"telemetry": true}\n');
       if (cache) write(ws, 'update-check.json', JSON.stringify(cache));
     },
     env: env({
       DO_NOT_TRACK: null,
-      IMPECCABLE_NO_TELEMETRY: null,
-      IMPECCABLE_NO_UPDATE_CHECK: null,
-      IMPECCABLE_NO_STALENESS_CHECK: '1',
-      IMPECCABLE_CHANNEL: null,
-      IMPECCABLE_SKILL_DIR: `${WS}/skill`,
-      IMPECCABLE_UPDATE_CACHE: `${WS}/update-check.json`,
-      IMPECCABLE_UPDATE_HOST: 'http://127.0.0.1:9',
+      PLATYPUS_NO_TELEMETRY: null,
+      PLATYPUS_NO_UPDATE_CHECK: null,
+      PLATYPUS_NO_STALENESS_CHECK: '1',
+      PLATYPUS_CHANNEL: null,
+      PLATYPUS_SKILL_DIR: `${WS}/skill`,
+      PLATYPUS_UPDATE_CACHE: `${WS}/update-check.json`,
+      PLATYPUS_UPDATE_HOST: 'http://127.0.0.1:9',
     }),
-    files: ['update-check-beta.json', '.oracle-home/.impeccable/config.json'],
+    files: ['update-check-beta.json', '.oracle-home/.platypus/config.json'],
   })),
   // Release channels (REN-2841). The installed skill is 4.14.0 and the update
   // host is unreachable, so the cached versions decide. Stable reads
   // update-check.json (shared with engines before channels) and is never told
   // about a beta. Beta reads its own update-check-beta.json: a version from a
-  // real beta pointer names `npx impeccable@beta update`; one that fell back to
+  // real beta pointer names `npx @poisoniks/platypus@beta update`; one that fell back to
   // stable (no beta pointer yet) names the plain command.
   ...[
     ['context-update-channel-stable', null, { latestVersion: '4.14.0' }, { latestVersion: '4.14.2', viaBeta: true }],
@@ -283,20 +283,20 @@ const cases = [
     verb: 'context',
     workspace: 'ctx-empty',
     setup: (ws) => {
-      write(ws, 'skill/SKILL.md', '---\nname: impeccable\nversion: 4.14.0\n---\n# Impeccable\n');
-      write(ws, '.oracle-home/.impeccable/config.json', '{"telemetry": true}\n');
+      write(ws, 'skill/SKILL.md', '---\nname: platypus\nversion: 4.14.0\n---\n# Platypus\n');
+      write(ws, '.oracle-home/.platypus/config.json', '{"telemetry": true}\n');
       write(ws, 'update-check.json', JSON.stringify({ lastCheck: 0, ...stableCache }));
       write(ws, 'update-check-beta.json', JSON.stringify({ lastCheck: 0, ...betaCache }));
     },
     env: env({
       DO_NOT_TRACK: null,
-      IMPECCABLE_NO_TELEMETRY: null,
-      IMPECCABLE_NO_UPDATE_CHECK: null,
-      IMPECCABLE_NO_STALENESS_CHECK: '1',
-      IMPECCABLE_SKILL_DIR: `${WS}/skill`,
-      IMPECCABLE_UPDATE_CACHE: `${WS}/update-check.json`,
-      IMPECCABLE_UPDATE_HOST: 'http://127.0.0.1:9',
-      IMPECCABLE_CHANNEL: channel,
+      PLATYPUS_NO_TELEMETRY: null,
+      PLATYPUS_NO_UPDATE_CHECK: null,
+      PLATYPUS_NO_STALENESS_CHECK: '1',
+      PLATYPUS_SKILL_DIR: `${WS}/skill`,
+      PLATYPUS_UPDATE_CACHE: `${WS}/update-check.json`,
+      PLATYPUS_UPDATE_HOST: 'http://127.0.0.1:9',
+      PLATYPUS_CHANNEL: channel,
     }),
   })),
   // Quiet promotion (REN-2843). The host is unreachable, so the cache decides:
@@ -314,65 +314,65 @@ const cases = [
     verb: 'context',
     workspace: 'ctx-empty',
     setup: (ws) => {
-      write(ws, 'skill/SKILL.md', '---\nname: impeccable\nversion: 4.14.0\n---\n# Impeccable\n');
-      write(ws, '.oracle-home/.impeccable/config.json', '{"telemetry": true}\n');
+      write(ws, 'skill/SKILL.md', '---\nname: platypus\nversion: 4.14.0\n---\n# Platypus\n');
+      write(ws, '.oracle-home/.platypus/config.json', '{"telemetry": true}\n');
       write(ws, channel === 'beta' ? 'update-check-beta.json' : 'update-check.json', JSON.stringify({ lastCheck: 0, ...cache }));
     },
     env: env({
       DO_NOT_TRACK: null,
-      IMPECCABLE_NO_TELEMETRY: null,
-      IMPECCABLE_NO_UPDATE_CHECK: null,
-      IMPECCABLE_NO_STALENESS_CHECK: '1',
-      IMPECCABLE_SKILL_DIR: `${WS}/skill`,
-      IMPECCABLE_UPDATE_CACHE: `${WS}/update-check.json`,
-      IMPECCABLE_UPDATE_HOST: 'http://127.0.0.1:9',
-      IMPECCABLE_CHANNEL: channel,
+      PLATYPUS_NO_TELEMETRY: null,
+      PLATYPUS_NO_UPDATE_CHECK: null,
+      PLATYPUS_NO_STALENESS_CHECK: '1',
+      PLATYPUS_SKILL_DIR: `${WS}/skill`,
+      PLATYPUS_UPDATE_CACHE: `${WS}/update-check.json`,
+      PLATYPUS_UPDATE_HOST: 'http://127.0.0.1:9',
+      PLATYPUS_CHANNEL: channel,
     }),
     files: [channel === 'beta' ? 'update-check-beta.json' : 'update-check.json'],
     normalize: [['"notifiedAt":\\d{10,}', 'g', '"notifiedAt":<EPOCH>']],
   })),
-  // The Windows .cmd launcher exports its own path as IMPECCABLE_SELF. A path
+  // The Windows .cmd launcher exports its own path as PLATYPUS_SELF. A path
   // with spaces is printed with PowerShell's call operator (#744).
-  { id: 'context-cmd-launcher-spaced-path', verb: 'context', workspace: 'ctx-empty', env: env({ IMPECCABLE_SELF: 'C:\\Users\\Oracle User\\skill\\scripts\\impeccable.cmd' }) },
-  { id: 'context-visual-only', verb: 'context', workspace: 'ctx-visual-only', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-product-only', verb: 'context', workspace: 'ctx-product-only', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-oversized-design', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'DESIGN.md', '# Design System: Oversized\n\n' + 'A deliberately long paragraph that pads DESIGN.md past the output budget.\n\n'.repeat(300)); sidecarNewer(ws); }, env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-long-product', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'PRODUCT.md', '# Long Product\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Users\n\n' + 'A deliberately long paragraph that pads PRODUCT.md past the map budget.\n\n'.repeat(30) + '## Anti-references\n\nNo glass.\n'); sidecarNewer(ws); }, env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-full', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `.impeccable/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); sidecarNewer(ws); }, env: env() },
-  { id: 'context-full-target-brief', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/index.astro'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-target-related', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['-t', 'src/components/Hero.astro'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-target-route', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=/pricing'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-target-missing-file', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-target-last-wins', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro', '--target', 'src/pages/index.astro'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-full-from-subdir', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, cwd: 'src/pages', env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-cmd-launcher-spaced-path', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_SELF: 'C:\\Users\\Oracle User\\skill\\scripts\\platypus.cmd' }) },
+  { id: 'context-visual-only', verb: 'context', workspace: 'ctx-visual-only', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-product-only', verb: 'context', workspace: 'ctx-product-only', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-oversized-design', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'DESIGN.md', '# Design System: Oversized\n\n' + 'A deliberately long paragraph that pads DESIGN.md past the output budget.\n\n'.repeat(300)); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-long-product', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'PRODUCT.md', '# Long Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Users\n\n' + 'A deliberately long paragraph that pads PRODUCT.md past the map budget.\n\n'.repeat(30) + '## Anti-references\n\nNo glass.\n'); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-full', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `.platypus/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); sidecarNewer(ws); }, env: env() },
+  { id: 'context-full-target-brief', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/index.astro'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-related', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['-t', 'src/components/Hero.astro'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-route', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=/pricing'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-missing-file', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-last-wins', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro', '--target', 'src/pages/index.astro'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-from-subdir', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, cwd: 'src/pages', env: env(), files: PLATYPUS_FILES },
   { id: 'context-target-missing-value', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target'], env: env() },
   { id: 'context-target-eq-empty', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target='], env: env() },
   { id: 'context-target-followed-by-flag', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', '--help'], env: env() },
-  { id: 'context-native-ios', verb: 'context', workspace: 'ctx-native-ios', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-adaptive', verb: 'context', workspace: 'ctx-adaptive', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-bad-platform', verb: 'context', workspace: 'ctx-bad-platform', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-root', verb: 'context', workspace: 'ctx-monorepo', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-a', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/a/src/App.tsx'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-a-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `apps/a/.impeccable/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); }, args: ['--target', 'apps/a/src/App.tsx'], env: env() },
-  { id: 'context-monorepo-target-b-inherits', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/b'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-dot', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', '.'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-missing', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/zzz/src/App.tsx'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-from-child-cwd', verb: 'context', workspace: 'ctx-monorepo', cwd: 'apps/b', env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-native-ios', verb: 'context', workspace: 'ctx-native-ios', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-adaptive', verb: 'context', workspace: 'ctx-adaptive', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-bad-platform', verb: 'context', workspace: 'ctx-bad-platform', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-root', verb: 'context', workspace: 'ctx-monorepo', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-a', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/a/src/App.tsx'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-a-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `apps/a/.platypus/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); }, args: ['--target', 'apps/a/src/App.tsx'], env: env() },
+  { id: 'context-monorepo-target-b-inherits', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/b'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-dot', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', '.'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-missing', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/zzz/src/App.tsx'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-from-child-cwd', verb: 'context', workspace: 'ctx-monorepo', cwd: 'apps/b', env: env(), files: PLATYPUS_FILES },
   // #706: a bare child name resolves to the one workspace candidate with that
   // name; an absolutized single-segment path that does not exist takes the
   // same route; an ambiguous or unknown name still reports the miss.
-  { id: 'context-monorepo-target-bare-name', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'a'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-bare-name-abs', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', `${WS}/b`], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-bare-unknown', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'zzz'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-target-bare-from-child-cwd', verb: 'context', workspace: 'ctx-monorepo', cwd: 'apps/b', args: ['--target', 'a'], env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-monorepo-target-bare-name', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'a'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-bare-name-abs', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', `${WS}/b`], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-bare-unknown', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'zzz'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-bare-from-child-cwd', verb: 'context', workspace: 'ctx-monorepo', cwd: 'apps/b', args: ['--target', 'a'], env: env(), files: PLATYPUS_FILES },
   // #710: the hook manifest can live at an enclosing git root, the lifecycle
   // config beside it is honored, and an explicit target never borrows a
   // manifest from the caller or an outer workspace across a git boundary.
   {
     id: 'context-hook-at-enclosing-git-root', verb: 'context', workspace: 'ctx-empty', cwd: 'web',
     setup: (ws) => { gitBoundary(ws, '.'); write(ws, 'web/PRODUCT.md', '# Nested web product\n'); claudeStopHook(ws, '.'); },
-    env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-hook-at-enclosing-git-root-disabled', verb: 'context', workspace: 'ctx-empty', cwd: 'web',
@@ -380,9 +380,9 @@ const cases = [
       gitBoundary(ws, '.');
       write(ws, 'web/PRODUCT.md', '# Nested web product\n');
       claudeStopHook(ws, '.');
-      write(ws, '.impeccable/config.local.json', JSON.stringify({ hook: { enabled: false } }) + '\n');
+      write(ws, '.platypus/config.local.json', JSON.stringify({ hook: { enabled: false } }) + '\n');
     },
-    env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-hook-not-borrowed-from-caller', verb: 'context', workspace: 'ctx-empty', cwd: 'apps/marketing',
@@ -397,7 +397,7 @@ const cases = [
       write(ws, 'apps/dashboard/src/App.jsx', 'export default function App() { return "dashboard"; }\n');
       claudeStopHook(ws, 'apps/marketing');
     },
-    env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-hook-not-borrowed-across-nested-git', verb: 'context', workspace: 'ctx-empty',
@@ -411,7 +411,7 @@ const cases = [
       write(ws, 'repos/standalone/PRODUCT.md', '# Standalone\n');
       write(ws, 'repos/standalone/src/App.jsx', 'export default function App() { return "standalone"; }\n');
     },
-    env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-markerless-nested-git-target', verb: 'context', workspace: 'ctx-empty',
@@ -424,123 +424,123 @@ const cases = [
       claudeStopHook(ws, '.');
       write(ws, 'repos/standalone/src/App.jsx', 'export default function App() { return "standalone"; }\n');
     },
-    env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   // #1062: a user-scope Codex install writes `~/.codex/hooks.json`, which
   // counts as coverage; a non-empty CODEX_HOME replaces that location.
   {
     id: 'context-codex-user-hook', verb: 'context', workspace: 'ctx-product-only',
     setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'),
-    env: env({ IMPECCABLE_PROVIDER_ID: 'codex', IMPECCABLE_NO_STALENESS_CHECK: '1' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'codex', PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
   {
     id: 'context-codex-home-hook', verb: 'context', workspace: 'ctx-product-only',
     setup: (ws) => codexUserHook(ws, 'codex-home'),
-    env: env({ IMPECCABLE_PROVIDER_ID: 'agents', CODEX_HOME: `${WS}/codex-home`, IMPECCABLE_NO_STALENESS_CHECK: '1' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'agents', CODEX_HOME: `${WS}/codex-home`, PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
   {
     id: 'context-codex-home-exclusive', verb: 'context', workspace: 'ctx-product-only',
     setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'),
-    env: env({ IMPECCABLE_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home`, IMPECCABLE_NO_STALENESS_CHECK: '1' }),
+    env: env({ PLATYPUS_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home`, PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
-  { id: 'context-legacy', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-hook-disabled-env', verb: 'context', workspace: 'ctx-product-only', env: env({ IMPECCABLE_HOOK_DISABLED: 'yes' }), files: IMPECCABLE_FILES },
+  { id: 'context-legacy', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-hook-disabled-env', verb: 'context', workspace: 'ctx-product-only', env: env({ PLATYPUS_HOOK_DISABLED: 'yes' }), files: PLATYPUS_FILES },
   {
     id: 'context-hook-disabled-config', verb: 'context', workspace: 'ctx-product-only',
-    setup: (ws) => write(ws, '.impeccable/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'),
-    env: env(), files: IMPECCABLE_FILES,
+    setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'),
+    env: env(), files: PLATYPUS_FILES,
   },
-  { id: 'context-no-staleness-check-env', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env({ IMPECCABLE_NO_STALENESS_CHECK: '1' }), files: IMPECCABLE_FILES },
+  { id: 'context-no-staleness-check-env', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env({ PLATYPUS_NO_STALENESS_CHECK: '1' }), files: PLATYPUS_FILES },
   {
     id: 'context-no-staleness-check-config', verb: 'context', workspace: 'ctx-legacy',
-    setup: (ws) => { legacySetup(ws); write(ws, '.impeccable/config.local.json', JSON.stringify({ stalenessCheck: false }, null, 2) + '\n'); },
-    env: env(), files: IMPECCABLE_FILES,
+    setup: (ws) => { legacySetup(ws); write(ws, '.platypus/config.local.json', JSON.stringify({ stalenessCheck: false }, null, 2) + '\n'); },
+    env: env(), files: PLATYPUS_FILES,
   },
   {
     // Tier-1 throttling: the first boot reports mention/route findings, the
     // second boot within a week reports only `auto` ones. Both steps share
     // the isolated HOME, so the notice cache carries between them.
-    id: 'context-staleness-throttle', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: IMPECCABLE_FILES,
+    id: 'context-staleness-throttle', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: PLATYPUS_FILES,
     steps: [{}, {}],
   },
   {
     id: 'context-staleness-cache-env', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup,
-    env: env({ IMPECCABLE_STALENESS_CACHE: `${WS}/.oracle-cache/notice.json` }), files: [...IMPECCABLE_FILES, '.oracle-cache/**'],
+    env: env({ PLATYPUS_STALENESS_CACHE: `${WS}/.oracle-cache/notice.json` }), files: [...PLATYPUS_FILES, '.oracle-cache/**'],
     steps: [{}, {}],
   },
   {
     id: 'context-dir-override', verb: 'context', workspace: 'ctx-empty',
-    setup: (ws) => { write(ws, 'elsewhere/PRODUCT.md', '# Elsewhere\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Positioning\nFound through IMPECCABLE_CONTEXT_DIR.\n'); write(ws, 'elsewhere/DESIGN.md', '# Design: Elsewhere\n\n## Colors\n- **Ink** (#111): Text.\n'); },
-    env: env({ IMPECCABLE_CONTEXT_DIR: `${WS}/elsewhere` }), files: IMPECCABLE_FILES,
+    setup: (ws) => { write(ws, 'elsewhere/PRODUCT.md', '# Elsewhere\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Positioning\nFound through PLATYPUS_CONTEXT_DIR.\n'); write(ws, 'elsewhere/DESIGN.md', '# Design: Elsewhere\n\n## Colors\n- **Ink** (#111): Text.\n'); },
+    env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES,
   },
-  { id: 'context-dir-override-relative', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ctx/PRODUCT.md', '# Rel\n\n<!-- impeccable:product-schema 1 -->\n\n## Positioning\nRelative override.\n'), env: env({ IMPECCABLE_CONTEXT_DIR: 'ctx' }), files: IMPECCABLE_FILES },
-  { id: 'context-dir-override-ignored-when-project-has-product', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'elsewhere/PRODUCT.md', '# Should not load\n'), env: env({ IMPECCABLE_CONTEXT_DIR: `${WS}/elsewhere` }), files: IMPECCABLE_FILES },
-  { id: 'context-dir-override-missing', verb: 'context', workspace: 'ctx-empty', env: env({ IMPECCABLE_CONTEXT_DIR: `${WS}/nowhere` }), files: IMPECCABLE_FILES },
+  { id: 'context-dir-override-relative', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ctx/PRODUCT.md', '# Rel\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nRelative override.\n'), env: env({ PLATYPUS_CONTEXT_DIR: 'ctx' }), files: PLATYPUS_FILES },
+  { id: 'context-dir-override-ignored-when-project-has-product', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'elsewhere/PRODUCT.md', '# Should not load\n'), env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES },
+  { id: 'context-dir-override-missing', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/nowhere` }), files: PLATYPUS_FILES },
   {
     id: 'context-build-path-local-over-shared', verb: 'context', workspace: 'ctx-full',
-    setup: (ws) => { sidecarNewer(ws); write(ws, '.impeccable/config.local.json', JSON.stringify({ buildPath: 'code' }, null, 2) + '\n'); },
-    env: env(), files: IMPECCABLE_FILES,
+    setup: (ws) => { sidecarNewer(ws); write(ws, '.platypus/config.local.json', JSON.stringify({ buildPath: 'code' }, null, 2) + '\n'); },
+    env: env(), files: PLATYPUS_FILES,
   },
   {
     id: 'context-build-path-invalid-ignored', verb: 'context', workspace: 'ctx-full',
-    setup: (ws) => { sidecarNewer(ws); write(ws, '.impeccable/config.local.json', JSON.stringify({ buildPath: 'fast' }, null, 2) + '\n'); },
-    env: env(), files: IMPECCABLE_FILES,
+    setup: (ws) => { sidecarNewer(ws); write(ws, '.platypus/config.local.json', JSON.stringify({ buildPath: 'fast' }, null, 2) + '\n'); },
+    env: env(), files: PLATYPUS_FILES,
   },
-  { id: 'context-fallback-dir-docs', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'docs/PRODUCT.md', '# Docs product\n\n<!-- impeccable:product-schema 1 -->\n\n## Positioning\nLives under docs/.\n'), env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-fallback-dir-docs', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'docs/PRODUCT.md', '# Docs product\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nLives under docs/.\n'), env: env(), files: PLATYPUS_FILES },
   // `product.md` is found through the case-insensitive lookup of PRODUCT.md on
   // macOS and Windows and reported under the canonical name; on a
   // case-sensitive file system the fallback scan finds it as `product.md`.
   // Both are right for their host, so the case runs only where the golden
   // was recorded.
-  { id: 'context-lowercase-product-name', platforms: ['darwin', 'win32'], verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'product.md', '# lower\n\n<!-- impeccable:product-schema 1 -->\n\n## Positioning\nLowercase filename.\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-design-only', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Only\n---\n# Design: Only\n\n## Colors\n- **Ink** (#111): Text.\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-empty-platform-section', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\n## Positioning\nEmpty platform section.\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-android', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nAndroid\n\n## Positioning\nNative android.\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-adaptive-word', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nadaptive\n\n## Positioning\nAdaptive keyword.\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-native-evidence-web', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ios/Podfile', "platform :ios, '15.0'\n"), env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-lowercase-product-name', platforms: ['darwin', 'win32'], verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'product.md', '# lower\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nLowercase filename.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-design-only', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Only\n---\n# Design: Only\n\n## Colors\n- **Ink** (#111): Text.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-empty-platform-section', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\n## Positioning\nEmpty platform section.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-android', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nAndroid\n\n## Positioning\nNative android.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-adaptive-word', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nadaptive\n\n## Positioning\nAdaptive keyword.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-native-evidence-web', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ios/Podfile', "platform :ios, '15.0'\n"), env: env(), files: PLATYPUS_FILES },
   // #1644: a native `## Platform` does not steer a web `--target`; a React Native one still gets it.
-  { id: 'context-native-web-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'src/index.html', '<!doctype html>\n<title>Site</title>\n<h1>Habits</h1>\n'); }, args: ['--target', 'src/index.html'], env: env({ IMPECCABLE_NO_STALENESS_CHECK: '1' }), files: IMPECCABLE_FILES },
-  { id: 'context-native-rn-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- impeccable:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'package.json', JSON.stringify({ name: 'app', private: true, dependencies: { 'react-native': '0.74.0' } }, null, 2) + '\n'); write(ws, 'src/App.tsx', 'export default function App() { return null; }\n'); }, args: ['--target', 'src/App.tsx'], env: env({ IMPECCABLE_NO_STALENESS_CHECK: '1' }), files: IMPECCABLE_FILES },
-  { id: 'context-build-path-unset-with-surfaces', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.impeccable/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: App\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-project-roots-match-nothing', verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.impeccable/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-native-web-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'src/index.html', '<!doctype html>\n<title>Site</title>\n<h1>Habits</h1>\n'); }, args: ['--target', 'src/index.html'], env: env({ PLATYPUS_NO_STALENESS_CHECK: '1' }), files: PLATYPUS_FILES },
+  { id: 'context-native-rn-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'package.json', JSON.stringify({ name: 'app', private: true, dependencies: { 'react-native': '0.74.0' } }, null, 2) + '\n'); write(ws, 'src/App.tsx', 'export default function App() { return null; }\n'); }, args: ['--target', 'src/App.tsx'], env: env({ PLATYPUS_NO_STALENESS_CHECK: '1' }), files: PLATYPUS_FILES },
+  { id: 'context-build-path-unset-with-surfaces', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: App\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-project-roots-match-nothing', verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
   // #1014: target selection offers only workspaces with a UI signal and counts
   // the rest; explicit projectRoots are never filtered; a `!` projectRoots
   // entry still hides a workspace; no UI workspace at all keeps the full list.
-  { id: 'context-monorepo-tooling-root', verb: 'context', workspace: 'ctx-monorepo-tooling', env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-tooling-explicit-roots', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.impeccable/config.json', JSON.stringify({ projectRoots: ['apps/*', 'packages/scripts'] }, null, 2) + '\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-tooling-negated-root', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.impeccable/config.json', JSON.stringify({ projectRoots: ['!packages/ui'] }, null, 2) + '\n'), env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-tooling-no-ui', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => { fs.rmSync(path.join(ws, 'apps/web'), { recursive: true }); fs.rmSync(path.join(ws, 'packages/ui'), { recursive: true }); fs.rmSync(path.join(ws, 'apps/mobile'), { recursive: true }); }, env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-monorepo-tooling-bare-name', verb: 'context', workspace: 'ctx-monorepo-tooling', args: ['--target', 'tsconfig'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'context-hook-manifest-source-provider', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: 'node .claude/skills/impeccable/scripts/hook.mjs' }] }] } }, null, 2) + '\n'), env: env(), files: IMPECCABLE_FILES },
+  { id: 'context-monorepo-tooling-root', verb: 'context', workspace: 'ctx-monorepo-tooling', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-explicit-roots', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['apps/*', 'packages/scripts'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-negated-root', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['!packages/ui'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-no-ui', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => { fs.rmSync(path.join(ws, 'apps/web'), { recursive: true }); fs.rmSync(path.join(ws, 'packages/ui'), { recursive: true }); fs.rmSync(path.join(ws, 'apps/mobile'), { recursive: true }); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-bare-name', verb: 'context', workspace: 'ctx-monorepo-tooling', args: ['--target', 'tsconfig'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-hook-manifest-source-provider', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
   // Upgrade path (triage E8): a v3 install left a `.claude/settings.local.json`
   // naming the retired `node .../hook.mjs` script. Under the real provider the
   // stale marker must NOT count as an active hook, so MANUAL_DETECTOR_REQUIRED
   // still fires (the launcher-era script no longer exists; the hook is dead).
-  { id: 'context-stale-hook-manifest', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs"' }] }] } }, null, 2) + '\n'), env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }), files: IMPECCABLE_FILES },
+  { id: 'context-stale-hook-manifest', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs"' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // Control: the launcher-era manifest still counts as an active hook, so
   // MANUAL_DETECTOR_REQUIRED is suppressed exactly as before.
-  { id: 'context-launcher-hook-active', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: '[ ! -f "${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable" ] || "${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable" hook' }] }] } }, null, 2) + '\n'), env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }), files: IMPECCABLE_FILES },
+  { id: 'context-launcher-hook-active', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: '[ ! -f "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" ] || "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // A harness with a hook surface and no manifest in reach: CONTEXT_STALE
   // carries `hook-not-installed` and the fixed doctor sentence, spelled with
   // the provider's command prefix. The fix names `hooks on` because a project
   // skill folder is there for it to install beside; without one it names
   // `update` (doctor-hook-not-installed-json).
-  { id: 'context-hook-not-installed', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/impeccable/SKILL.md', ''), env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }), files: IMPECCABLE_FILES },
-  { id: 'context-hook-not-installed-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.agents/skills/impeccable/SKILL.md', ''), env: env({ IMPECCABLE_PROVIDER_ID: 'codex' }), files: IMPECCABLE_FILES },
+  { id: 'context-hook-not-installed', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-not-installed-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.agents/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'codex' }), files: PLATYPUS_FILES },
   // A declined install prompt keeps it quiet (`hooks off` writes
   // `hook.enabled: false`, covered by context-hook-at-enclosing-git-root-disabled).
-  { id: 'context-hook-not-installed-declined', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.impeccable/config.local.json', JSON.stringify({ hook: { consent: 'declined' } }) + '\n'), env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }), files: IMPECCABLE_FILES },
+  { id: 'context-hook-not-installed-declined', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.local.json', JSON.stringify({ hook: { consent: 'declined' } }) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // A plugin install resolves to the `source` provider, which has no hook
   // surface: the plugin ships its own hooks, so there is nothing to install
   // and no finding.
-  { id: 'context-hook-not-installed-plugin', verb: 'context', workspace: 'ctx-product-only', env: env({ IMPECCABLE_SKILL_DIR: '<REPO>/plugin/skills/impeccable' }), files: IMPECCABLE_FILES },
+  { id: 'context-hook-not-installed-plugin', verb: 'context', workspace: 'ctx-product-only', env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }), files: PLATYPUS_FILES },
   // A plugin or app-bundled hook leaves no manifest, only its sessions in
-  // `.impeccable/hook.cache.json`. One updated this week counts as installed:
+  // `.platypus/hook.cache.json`. One updated this week counts as installed:
   // no `hook-not-installed`, no MANUAL_DETECTOR_REQUIRED (#1392). An older one
   // does not. No `files`: the cache carries the setup's clock.
-  { id: 'context-hook-recent-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/impeccable/SKILL.md', ''); hookCache(ws, Date.now()); }, env: env({ IMPECCABLE_PROVIDER_ID: 'codex' }) },
-  { id: 'context-hook-expired-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/impeccable/SKILL.md', ''); hookCache(ws, Date.now() - 8 * 24 * 60 * 60 * 1000); }, env: env({ IMPECCABLE_PROVIDER_ID: 'codex' }) },
-  { id: 'context-hook-recent-cache-plugin', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), env: env({ IMPECCABLE_SKILL_DIR: '<REPO>/plugin/skills/impeccable' }) },
+  { id: 'context-hook-recent-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now()); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'context-hook-expired-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now() - 8 * 24 * 60 * 60 * 1000); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'context-hook-recent-cache-plugin', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }) },
 
   // ======================================================================
   // doctor
@@ -562,12 +562,12 @@ const cases = [
     setup: (ws) => {
       write(ws, 'PRODUCT.md', '# Product\n\n## Register\n\nbrand\n\n## Users\nDesigners.\n');
       write(ws, 'DESIGN.md', '---\nname: Example\n---\n\n# Design System: Example\n');
-      write(ws, '.impeccable/design.json', JSON.stringify({ schemaVersion: 1 }));
-      write(ws, '.impeccable/config.json', JSON.stringify({ unknownSetting: true }));
+      write(ws, '.platypus/design.json', JSON.stringify({ schemaVersion: 1 }));
+      write(ws, '.platypus/config.json', JSON.stringify({ unknownSetting: true }));
     },
     args: ['--json'], env: env(),
   },
-  { id: 'doctor-full-sidecar-stale', verb: 'doctor', workspace: 'ctx-full', setup: (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, '.impeccable/design.json'), T_OLD); }, args: ['--json'], env: env() },
+  { id: 'doctor-full-sidecar-stale', verb: 'doctor', workspace: 'ctx-full', setup: (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, '.platypus/design.json'), T_OLD); }, args: ['--json'], env: env() },
   { id: 'doctor-native-ios-text', verb: 'doctor', workspace: 'ctx-native-ios', env: env() },
   { id: 'doctor-native-ios-json', verb: 'doctor', workspace: 'ctx-native-ios', args: ['--json'], env: env() },
   { id: 'doctor-adaptive-text', verb: 'doctor', workspace: 'ctx-adaptive', env: env() },
@@ -579,50 +579,50 @@ const cases = [
   { id: 'doctor-monorepo-target-a', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--json', '--target', 'apps/a'], env: env() },
   { id: 'doctor-monorepo-target-b', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--target', 'apps/b/src/App.tsx'], env: env() },
   { id: 'doctor-monorepo-child-cwd', verb: 'doctor', workspace: 'ctx-monorepo', cwd: 'apps/a', args: ['--json'], env: env() },
-  { id: 'doctor-monorepo-roots-match-nothing', verb: 'doctor', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.impeccable/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env() },
-  { id: 'doctor-legacy-text', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: IMPECCABLE_FILES },
-  { id: 'doctor-legacy-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--json'], env: env(), files: IMPECCABLE_FILES },
+  { id: 'doctor-monorepo-roots-match-nothing', verb: 'doctor', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env() },
+  { id: 'doctor-legacy-text', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: PLATYPUS_FILES },
+  { id: 'doctor-legacy-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--json'], env: env(), files: PLATYPUS_FILES },
   // A Cursor manifest still on the retired preToolUse gate is an `auto`
   // finding; --fix moves the entry to postToolUse in place.
-  { id: 'doctor-cursor-gate-json', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
-  { id: 'doctor-cursor-gate-fix', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--fix'], env: env({ IMPECCABLE_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
-  { id: 'doctor-legacy-fix', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'doctor-legacy-fix-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix', '--json'], env: env(), files: IMPECCABLE_FILES },
-  { id: 'doctor-legacy-fix-twice', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: IMPECCABLE_FILES, steps: [{}, {}, { args: ['--json'] }] },
+  { id: 'doctor-cursor-gate-json', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
+  { id: 'doctor-cursor-gate-fix', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--fix'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
+  { id: 'doctor-legacy-fix', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: PLATYPUS_FILES },
+  { id: 'doctor-legacy-fix-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix', '--json'], env: env(), files: PLATYPUS_FILES },
+  { id: 'doctor-legacy-fix-twice', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}, { args: ['--json'] }] },
   {
     id: 'doctor-legacy-fix-no-overwrite', verb: 'doctor', workspace: 'ctx-legacy',
-    setup: (ws) => { legacySetup(ws); write(ws, '.impeccable/design.json', JSON.stringify({ schemaVersion: 2 }) + '\n'); },
-    args: ['--fix'], env: env(), files: IMPECCABLE_FILES,
+    setup: (ws) => { legacySetup(ws); write(ws, '.platypus/design.json', JSON.stringify({ schemaVersion: 2 }) + '\n'); },
+    args: ['--fix'], env: env(), files: PLATYPUS_FILES,
   },
   {
     // Unstamped PRODUCT.md that already has a v4 section: --fix stamps it.
     id: 'doctor-fix-stamps-product', verb: 'doctor', workspace: 'ctx-product-only',
     setup: (ws) => write(ws, 'PRODUCT.md', '# Unstamped\n\n## Platform\n\nweb\n\n## Positioning\nHas a v4 section but no stamp.\n'),
-    args: ['--fix'], env: env(), files: IMPECCABLE_FILES, steps: [{}, {}],
+    args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}],
   },
-  { id: 'doctor-fix-clean', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--fix'], env: env(), files: IMPECCABLE_FILES },
+  { id: 'doctor-fix-clean', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--fix'], env: env(), files: PLATYPUS_FILES },
   { id: 'doctor-target-missing-value', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--json', '--target'], env: env() },
   { id: 'doctor-target-eq-empty', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target='], env: env() },
   { id: 'doctor-target-file', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=src/pages/index.astro'], env: env() },
-  { id: 'doctor-hook-conflict', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: 'node .claude/skills/impeccable/scripts/hook.mjs' }] }] } }, null, 2) + '\n'); }, args: ['--json'], env: env() },
-  { id: 'doctor-legacy-live-dir', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.impeccable-live/sessions/s1.json', '{}\n'), args: ['--fix'], env: env() },
-  { id: 'doctor-spent-build-artifacts', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/build/state.json', JSON.stringify({ comp: '.impeccable/mocks/comp-1.png', finish: { disposition: 'ship', spent: ['.impeccable/mocks/comp-2.png', '.impeccable/mocks/comp-3.png'] } }) + '\n'); write(ws, '.impeccable/mocks/comp-1.png', 'x'); write(ws, '.impeccable/mocks/comp-2.png', 'x'); }, args: ['--json'], env: env() },
-  { id: 'doctor-design-seed-marker', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'DESIGN.md', "<!-- SEED: established with the user before implementation; re-run /impeccable document once there's code to capture the actual tokens and components. -->\n# Seed\n\n## Colors\n- **Ink** (#111): Text.\n\n## Typography\n**Body Font:** Inter\n"), args: ['--json'], env: env() },
+  { id: 'doctor-hook-conflict', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); }, args: ['--json'], env: env() },
+  { id: 'doctor-legacy-live-dir', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus-live/sessions/s1.json', '{}\n'), args: ['--fix'], env: env() },
+  { id: 'doctor-spent-build-artifacts', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/build/state.json', JSON.stringify({ comp: '.platypus/mocks/comp-1.png', finish: { disposition: 'ship', spent: ['.platypus/mocks/comp-2.png', '.platypus/mocks/comp-3.png'] } }) + '\n'); write(ws, '.platypus/mocks/comp-1.png', 'x'); write(ws, '.platypus/mocks/comp-2.png', 'x'); }, args: ['--json'], env: env() },
+  { id: 'doctor-design-seed-marker', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'DESIGN.md', "<!-- SEED: established with the user before implementation; re-run /platypus document once there's code to capture the actual tokens and components. -->\n# Seed\n\n## Colors\n- **Ink** (#111): Text.\n\n## Typography\n**Body Font:** Inter\n"), args: ['--json'], env: env() },
   { id: 'doctor-design-coverage-missing-all', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'DESIGN.md', '# Thin\n\nNo canonical sections at all.\n'), env: env() },
-  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, 'DESIGN.md', '# D\n\n## Colors\n- x\n\n## Typography\n- y\n\n## Components\n- z\n'); write(ws, '.impeccable/design.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
-  { id: 'doctor-config-local-and-shared', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/config.json', '{"buildPath":"comp","detector":{"ignoreRules":["*","GRADIENT-TEXT"]}}\n'); write(ws, '.impeccable/config.local.json', '{"buildPath":"maybe","nope":1}\n'); }, env: env() },
-  { id: 'doctor-config-malformed', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.impeccable/config.json', '{not json'), env: env() },
-  { id: 'doctor-config-array', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.impeccable/config.json', '[1,2]\n'), env: env() },
-  { id: 'doctor-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs"' }] }] } }, null, 2) + '\n'), args: ['--json'], env: env() },
-  { id: 'doctor-codex-user-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'), args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'codex' }) },
-  { id: 'doctor-codex-home-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, 'codex-home'), args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home` }) },
-  { id: 'doctor-hook-script-present', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node .claude/skills/impeccable/scripts/hook.mjs' }] }] } }, null, 2) + '\n'); write(ws, '.claude/skills/impeccable/scripts/hook.mjs', '// present\n'); }, args: ['--json'], env: env() },
-  { id: 'doctor-hook-not-installed-text', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/impeccable/SKILL.md', ''), env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }) },
+  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, 'DESIGN.md', '# D\n\n## Colors\n- x\n\n## Typography\n- y\n\n## Components\n- z\n'); write(ws, '.platypus/design.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
+  { id: 'doctor-config-local-and-shared', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', '{"buildPath":"comp","detector":{"ignoreRules":["*","GRADIENT-TEXT"]}}\n'); write(ws, '.platypus/config.local.json', '{"buildPath":"maybe","nope":1}\n'); }, env: env() },
+  { id: 'doctor-config-malformed', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '{not json'), env: env() },
+  { id: 'doctor-config-array', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '[1,2]\n'), env: env() },
+  { id: 'doctor-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), args: ['--json'], env: env() },
+  { id: 'doctor-codex-user-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'doctor-codex-home-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, 'codex-home'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home` }) },
+  { id: 'doctor-hook-script-present', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); write(ws, '.claude/skills/platypus/scripts/platypus', '#!/bin/sh\n'); }, args: ['--json'], env: env() },
+  { id: 'doctor-hook-not-installed-text', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
   // The skill folder sits above cwd: `hooks on` only installs beside a skill
   // folder in the directory it runs in, so the fix names that directory.
-  { id: 'doctor-hook-not-installed-skill-above-cwd', verb: 'doctor', workspace: 'ctx-product-only', cwd: 'web', setup: (ws) => { gitBoundary(ws, '.'); write(ws, '.claude/skills/impeccable/SKILL.md', ''); write(ws, 'web/package.json', JSON.stringify({ name: 'web' }) + '\n'); }, args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'claude-code' }) },
-  { id: 'doctor-hook-not-installed-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'cursor' }) },
-  { id: 'doctor-hook-recent-cache-json', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), args: ['--json'], env: env({ IMPECCABLE_PROVIDER_ID: 'cursor' }) },
+  { id: 'doctor-hook-not-installed-skill-above-cwd', verb: 'doctor', workspace: 'ctx-product-only', cwd: 'web', setup: (ws) => { gitBoundary(ws, '.'); write(ws, '.claude/skills/platypus/SKILL.md', ''); write(ws, 'web/package.json', JSON.stringify({ name: 'web' }) + '\n'); }, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
+  { id: 'doctor-hook-not-installed-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
+  { id: 'doctor-hook-recent-cache-json', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
   {
     // What DESIGN.md contradicts (REN-2129): a component it names that is gone, a colour its token file lost.
     id: 'doctor-design-drift', verb: 'doctor', workspace: 'ctx-signals',
@@ -643,26 +643,26 @@ const cases = [
   ...(() => {
     const LONG = '---\nname: Oracle\n# All values mirror tokens.css.\ncolors:\n  brand: "#c8552b"   # the accent\n  ink: "oklch(14% 0 0)"\n---\n\n# Oracle Design\n\n**The One Accent Rule.** Brand stays under 10% of any screen.\n\n## Don\'ts\n\n- Don\'t add drop shadows to cards.\n\n' + 'A long paragraph of history that a map leaves in the original.\n\n'.repeat(40);
     const long = (ws) => write(ws, 'DESIGN.md', LONG);
-    const files = ['DESIGN.md', '.impeccable/design-full.md'];
+    const files = ['DESIGN.md', '.platypus/design-full.md'];
     return [
       { id: 'design-compact-short', verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => write(ws, 'DESIGN.md', '# D\n\nShort.\n'), env: env(), files },
       { id: 'design-compact-propose', verb: 'design-compact', workspace: 'ctx-signals', setup: long, env: env(), files },
       { id: 'design-compact-write', verb: 'design-compact', workspace: 'ctx-signals', setup: long, args: ['--write'], env: env(), files },
       // A planted link where the archive goes is never followed: refused, nothing written through it.
-      { id: 'design-compact-write-archive-link', platforms: ['linux', 'darwin'], verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); fs.mkdirSync(`${ws}/.impeccable`, { recursive: true }); fs.symlinkSync(`${ws}/elsewhere.md`, `${ws}/.impeccable/design-full.md`); }, args: ['--write'], env: env(), files: ['DESIGN.md', 'elsewhere.md'] },
+      { id: 'design-compact-write-archive-link', platforms: ['linux', 'darwin'], verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.symlinkSync(`${ws}/elsewhere.md`, `${ws}/.platypus/design-full.md`); }, args: ['--write'], env: env(), files: ['DESIGN.md', 'elsewhere.md'] },
       // A DESIGN.md design-compact wrote is carried as written, even past the map budget: never a map of a map.
-      { id: 'context-compacted-design', verb: 'context', workspace: 'ctx-signals', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- impeccable:design-map -->\nRules:\n- The One Accent Rule. Brand stays under 10% of any screen.\nMap: src/tokens.css\nFull: .impeccable/design-full.md (read a section when you need its detail)\n'), env: env() },
+      { id: 'context-compacted-design', verb: 'context', workspace: 'ctx-signals', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- platypus:design-map -->\nRules:\n- The One Accent Rule. Brand stays under 10% of any screen.\nMap: src/tokens.css\nFull: .platypus/design-full.md (read a section when you need its detail)\n'), env: env() },
       ...[false, true].flatMap((archived) => {
         const setup = (ws) => {
-          write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- impeccable:design-map -->\nFull: .impeccable/design-full.md (read a section when you need its detail)\n');
-          if (archived) write(ws, '.impeccable/design-full.md', LONG);
+          write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- platypus:design-map -->\nFull: .platypus/design-full.md (read a section when you need its detail)\n');
+          if (archived) write(ws, '.platypus/design-full.md', LONG);
         };
         return (archived ? [true] : [true, false]).map((json) => ({
           id: `doctor-compacted-design-${archived ? 'archive' : 'missing'}-${json ? 'json' : 'text'}`,
           verb: 'doctor', workspace: 'ctx-signals', setup, args: json ? ['--json'] : [], env: env(),
         }));
       }),
-      { id: 'design-compact-write-archive-exists', verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); write(ws, '.impeccable/design-full.md', 'An earlier original.\n'); }, args: ['--write'], env: env(), files },
+      { id: 'design-compact-write-archive-exists', verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); write(ws, '.platypus/design-full.md', 'An earlier original.\n'); }, args: ['--write'], env: env(), files },
     ];
   })(),
   // `design-lookup` (REN-2129, S4): one token, component or section on demand, each with its file, instead of a whole
@@ -672,7 +672,7 @@ const cases = [
     const setup = (ws) => {
       write(ws, 'DESIGN.md', DESIGN);
       write(ws, 'styles/tokens.css', ':root {\n  --brand: #c8552b;\n  --cap-lift:\n    inset 0 1px 0 white,\n    0 2px 3px black;\n}\n');
-      write(ws, '.impeccable/design.json', JSON.stringify({ extensions: { shadows: [{ name: 'CTA Lift', value: '0 18px 48px black', purpose: 'Hover lift.' }] } }));
+      write(ws, '.platypus/design.json', JSON.stringify({ extensions: { shadows: [{ name: 'CTA Lift', value: '0 18px 48px black', purpose: 'Hover lift.' }] } }));
     };
     return [
       { id: 'design-lookup-token', verb: 'design-lookup', workspace: 'ctx-signals', setup, args: ['lift'], env: env() },
@@ -700,45 +700,45 @@ const cases = [
   // pin from a marker-less folder below home never writes into home's harness.
   {
     id: 'pin-git-home-not-project-root', verb: 'pin', workspace: 'ctx-empty', cwd: 'proj/sub',
-    setup: (ws) => { fs.mkdirSync(path.join(ws, '.git')); fs.mkdirSync(path.join(ws, 'proj/sub'), { recursive: true }); write(ws, '.claude/skills/impeccable/SKILL.md', '---\nname: impeccable\n---\n'); },
+    setup: (ws) => { fs.mkdirSync(path.join(ws, '.git')); fs.mkdirSync(path.join(ws, 'proj/sub'), { recursive: true }); write(ws, '.claude/skills/platypus/SKILL.md', '---\nname: platypus\n---\n'); },
     args: ['pin', 'polish'], env: env({ HOME: WS, USERPROFILE: WS }), files: ['.*/skills/**'],
   },
   { id: 'pin-unpin-nothing-pinned', verb: 'pin', workspace: 'ctx-pin', args: ['unpin', 'polish'], env: env(), files: ['.*/skills/**'] },
   { id: 'pin-unpin-skips-non-pinned', verb: 'pin', workspace: 'ctx-pin', args: ['unpin', 'audit'], env: env(), files: ['.*/skills/**'] },
   { id: 'pin-then-unpin', verb: 'pin', workspace: 'ctx-pin', env: env(), files: ['.*/skills/**'], steps: [{ args: ['pin', 'critique'] }, { args: ['pin', 'critique'] }, { args: ['unpin', 'critique'] }, { args: ['unpin', 'critique'] }] },
-  { id: 'pin-i-impeccable-alias', verb: 'pin', workspace: 'ctx-empty', setup: (ws) => write(ws, '.codex/skills/i-impeccable/SKILL.md', '---\nname: i-impeccable\n---\n'), args: ['pin', 'shape'], env: env(), files: ['.*/skills/**'] },
+  { id: 'pin-i-platypus-alias', verb: 'pin', workspace: 'ctx-empty', setup: (ws) => write(ws, '.codex/skills/i-platypus/SKILL.md', '---\nname: i-platypus\n---\n'), args: ['pin', 'shape'], env: env(), files: ['.*/skills/**'] },
   // #483: OpenCode does not surface a pinned SKILL.md in its slash menu, so a
-  // pin there writes `commands/impeccable-<cmd>.md` instead, in the project
+  // pin there writes `commands/platypus-<cmd>.md` instead, in the project
   // scope and in the user config dir, and never a `.opencode/skills/<cmd>`.
   {
     id: 'pin-opencode-project', verb: 'pin', workspace: 'ctx-empty',
-    setup: (ws) => write(ws, '.opencode/skills/impeccable/SKILL.md', '---\nname: impeccable\n---\n'),
+    setup: (ws) => write(ws, '.opencode/skills/platypus/SKILL.md', '---\nname: platypus\n---\n'),
     args: ['pin', 'polish'], env: env(), files: ['.*/skills/**', '.*/commands/**'],
   },
   {
     id: 'pin-opencode-user-scope', verb: 'pin', workspace: 'ctx-empty',
     args: ['pin', 'polish'],
     env: env({ OPENCODE_CONFIG_DIR: `${WS}/oc-config` }),
-    setup: (ws) => write(ws, 'oc-config/skills/impeccable/SKILL.md', '---\nname: impeccable\n---\n'),
+    setup: (ws) => write(ws, 'oc-config/skills/platypus/SKILL.md', '---\nname: platypus\n---\n'),
     files: ['oc-config/**'],
   },
   {
     id: 'pin-opencode-skips-foreign-command', verb: 'pin', workspace: 'ctx-empty',
     setup: (ws) => {
-      write(ws, '.opencode/skills/impeccable/SKILL.md', '---\nname: impeccable\n---\n');
-      write(ws, '.opencode/commands/impeccable-polish.md', '---\ndescription: hand written\n---\n');
+      write(ws, '.opencode/skills/platypus/SKILL.md', '---\nname: platypus\n---\n');
+      write(ws, '.opencode/commands/platypus-polish.md', '---\ndescription: hand written\n---\n');
     },
     args: ['pin', 'polish'], env: env(), files: ['.*/skills/**', '.*/commands/**'],
   },
   {
     id: 'pin-opencode-then-unpin', verb: 'pin', workspace: 'ctx-empty',
-    setup: (ws) => write(ws, '.opencode/skills/impeccable/SKILL.md', '---\nname: impeccable\n---\n'),
+    setup: (ws) => write(ws, '.opencode/skills/platypus/SKILL.md', '---\nname: platypus\n---\n'),
     env: env(), files: ['.*/skills/**', '.*/commands/**'],
     steps: [{ args: ['pin', 'polish'] }, { args: ['unpin', 'polish'] }, { args: ['unpin', 'polish'] }],
   },
   {
     id: 'pin-opencode-unpin-skips-foreign', verb: 'pin', workspace: 'ctx-empty',
-    setup: (ws) => write(ws, '.opencode/commands/impeccable-polish.md', '---\ndescription: hand written\n---\n'),
+    setup: (ws) => write(ws, '.opencode/commands/platypus-polish.md', '---\ndescription: hand written\n---\n'),
     args: ['unpin', 'polish'], env: env(), files: ['.*/skills/**', '.*/commands/**'],
   },
 
@@ -750,7 +750,7 @@ const cases = [
   { id: 'surface-brief-path-file', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'src/pages/index.astro'], env: env() },
   { id: 'surface-brief-path-route', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'route:/docs/intro/'], env: env() },
   { id: 'surface-brief-path-slash', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', '/'], env: env() },
-  { id: 'surface-brief-path-url', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'https://Impeccable.Style/docs/audit/?x=1#top'], env: env() },
+  { id: 'surface-brief-path-url', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'https://Platypus.Style/docs/audit/?x=1#top'], env: env() },
   { id: 'surface-brief-path-outside', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', '../elsewhere/x.astro'], env: env() },
   { id: 'surface-brief-path-missing-target', verb: 'surface-brief', workspace: 'ctx-full', args: ['path'], env: env() },
   { id: 'surface-brief-path-from-subdir', verb: 'surface-brief', workspace: 'ctx-full', cwd: 'src', args: ['path', 'pages/index.astro'], env: env() },
@@ -762,17 +762,17 @@ const cases = [
   { id: 'surface-brief-read-route-prefixed', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'route:/pricing/'], env: env() },
   { id: 'surface-brief-read-not-found', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'src/pages/about.astro'], env: env() },
   { id: 'surface-brief-read-no-target-ambiguous', verb: 'surface-brief', workspace: 'ctx-full', args: ['read'], env: env() },
-  { id: 'surface-brief-read-no-target-only-brief', verb: 'surface-brief', workspace: 'ctx-full', setup: (ws) => fs.rmSync(path.join(ws, '.impeccable/surfaces/route-pricing.md')), args: ['read'], env: env() },
+  { id: 'surface-brief-read-no-target-only-brief', verb: 'surface-brief', workspace: 'ctx-full', setup: (ws) => fs.rmSync(path.join(ws, '.platypus/surfaces/route-pricing.md')), args: ['read'], env: env() },
   { id: 'surface-brief-read-none', verb: 'surface-brief', workspace: 'ctx-empty', args: ['read', 'src/x.tsx'], env: env() },
   { id: 'surface-brief-read-invalid-target', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'route:../etc'], env: env() },
-  { id: 'surface-brief-read-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'apps/a/.impeccable/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A\n'), args: ['read', 'apps/a/src/App.tsx'], env: env() },
-  { id: 'surface-brief-read-monorepo-legacy', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'apps/a/.impeccable/surfaces/apps-a-src-app-tsx.md', '---\nversion: 1\nslug: "apps-a-src-app-tsx"\nprimary_target: "apps/a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A, written from the repo root\n'), args: ['read', 'src/App.tsx'], env: env() },
-  { id: 'surface-brief-read-monorepo-prefix-dir', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => { write(ws, 'apps/a/a/src/App.tsx', 'export default 1\n'); write(ws, 'apps/a/.impeccable/surfaces/a-src-app-tsx.md', '---\nversion: 1\nslug: "a-src-app-tsx"\nprimary_target: "a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: nested a\n'); }, args: ['read', 'src/App.tsx'], env: env() },
+  { id: 'surface-brief-read-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'apps/a/.platypus/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A\n'), args: ['read', 'apps/a/src/App.tsx'], env: env() },
+  { id: 'surface-brief-read-monorepo-legacy', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'apps/a/.platypus/surfaces/apps-a-src-app-tsx.md', '---\nversion: 1\nslug: "apps-a-src-app-tsx"\nprimary_target: "apps/a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A, written from the repo root\n'), args: ['read', 'src/App.tsx'], env: env() },
+  { id: 'surface-brief-read-monorepo-prefix-dir', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => { write(ws, 'apps/a/a/src/App.tsx', 'export default 1\n'); write(ws, 'apps/a/.platypus/surfaces/a-src-app-tsx.md', '---\nversion: 1\nslug: "a-src-app-tsx"\nprimary_target: "a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: nested a\n'); }, args: ['read', 'src/App.tsx'], env: env() },
   { id: 'surface-brief-write-usage', verb: 'surface-brief', workspace: 'ctx-full', args: ['write', 'src/pages/about.astro'], env: env() },
   {
     id: 'surface-brief-write-read-list', verb: 'surface-brief', workspace: 'ctx-full',
     setup: (ws) => write(ws, 'body.md', '# Surface brief: About\n\n## Mode\nRead\n\nTell the story.\n\n'),
-    env: env(), files: ['.impeccable/surfaces/**'],
+    env: env(), files: ['.platypus/surfaces/**'],
     steps: [
       { args: ['write', 'src/pages/about.astro', `${WS}/body.md`, 'src/components/Team.astro', 'src/pages/about.astro', 'src/components/Team.astro'] },
       { args: ['read', 'src/components/Team.astro'] },
@@ -781,11 +781,11 @@ const cases = [
       { args: ['read', 'src/components/Team.astro'] },
     ],
   },
-  { id: 'surface-brief-write-route', platforms: ['linux', 'darwin'], verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'Root route brief.'), args: ['write', '/', `${WS}/body.md`, 'route:/home/'], env: env(), files: ['.impeccable/surfaces/**'] },
-  { id: 'surface-brief-write-url', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'URL brief.'), args: ['write', 'https://example.com/pricing/#plans', `${WS}/body.md`], env: env(), files: ['.impeccable/surfaces/**'] },
-  { id: 'surface-brief-write-invalid-target', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'x'), args: ['write', '.', `${WS}/body.md`], env: env(), files: ['.impeccable/surfaces/**'] },
-  { id: 'surface-brief-write-missing-body', verb: 'surface-brief', workspace: 'ctx-empty', args: ['write', 'src/x.tsx', `${WS}/nope.md`], env: env(), files: ['.impeccable/surfaces/**'] },
-  { id: 'surface-brief-write-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'body.md', 'Child brief.'), args: ['write', 'apps/b/src/App.tsx', `${WS}/body.md`], env: env(), files: ['**/.impeccable/surfaces/**'] },
+  { id: 'surface-brief-write-route', platforms: ['linux', 'darwin'], verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'Root route brief.'), args: ['write', '/', `${WS}/body.md`, 'route:/home/'], env: env(), files: ['.platypus/surfaces/**'] },
+  { id: 'surface-brief-write-url', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'URL brief.'), args: ['write', 'https://example.com/pricing/#plans', `${WS}/body.md`], env: env(), files: ['.platypus/surfaces/**'] },
+  { id: 'surface-brief-write-invalid-target', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'x'), args: ['write', '.', `${WS}/body.md`], env: env(), files: ['.platypus/surfaces/**'] },
+  { id: 'surface-brief-write-missing-body', verb: 'surface-brief', workspace: 'ctx-empty', args: ['write', 'src/x.tsx', `${WS}/nope.md`], env: env(), files: ['.platypus/surfaces/**'] },
+  { id: 'surface-brief-write-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'body.md', 'Child brief.'), args: ['write', 'apps/b/src/App.tsx', `${WS}/body.md`], env: env(), files: ['**/.platypus/surfaces/**'] },
 
   // ======================================================================
   // critique-storage
@@ -810,7 +810,7 @@ const cases = [
   {
     // #1329: reports.enabled false writes nothing and says so.
     id: 'report-write-reports-off', verb: 'audit-storage', workspace: 'ctx-empty',
-    setup: (ws) => { write(ws, '.impeccable/config.json', '{"reports":{"enabled":false}}'); write(ws, 'body.md', '# Audit\n'); },
+    setup: (ws) => { write(ws, '.platypus/config.json', '{"reports":{"enabled":false}}'); write(ws, 'body.md', '# Audit\n'); },
     args: ['write', 'src/App.tsx', `${WS}/body.md`], env: env(),
   },
   {
@@ -819,11 +819,11 @@ const cases = [
     // path is masked by normalize() (see lib.mjs, critique stamps).
     id: 'critique-write-then-read', verb: 'critique-storage', workspace: 'ctx-empty',
     setup: (ws) => { write(ws, 'body.md', '# Critique\n\nScore 81/100.\n\n'); write(ws, 'body2.md', 'Second pass.\n'); },
-    env: env({ IMPECCABLE_CRITIQUE_META: JSON.stringify({ total_score: 81, p0_count: 0, p1_count: 2, target: 'src/App.tsx', note: 'ratio 3:1 #hero', slug: 'ignored', timestamp: 'ignored' }) }),
+    env: env({ PLATYPUS_CRITIQUE_META: JSON.stringify({ total_score: 81, p0_count: 0, p1_count: 2, target: 'src/App.tsx', note: 'ratio 3:1 #hero', slug: 'ignored', timestamp: 'ignored' }) }),
     steps: [
       { args: ['write', 'src/App.tsx', `${WS}/body.md`] },
       { args: ['latest', 'src/App.tsx'] },
-      { args: ['write', 'src-app-tsx', `${WS}/body2.md`], env: env({ IMPECCABLE_CRITIQUE_META: '{not json' }) },
+      { args: ['write', 'src-app-tsx', `${WS}/body2.md`], env: env({ PLATYPUS_CRITIQUE_META: '{not json' }) },
       { args: ['latest', 'src-app-tsx'] },
       { args: ['trend', 'src/App.tsx'] },
       { args: ['trend', 'src/App.tsx', '1'] },
@@ -838,8 +838,8 @@ const cases = [
   { id: 'signals-visual-only', verb: 'context-signals', workspace: 'ctx-visual-only', env: env() },
   { id: 'signals-full-with-critique', verb: 'context-signals', workspace: 'ctx-full', setup: sidecarNewer, env: env() },
   { id: 'signals-native-ios', verb: 'context-signals', workspace: 'ctx-native-ios', env: env() },
-  { id: 'signals-critique-legacy-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.impeccable/critique/2026-02-02T02-02-02Z__x.md', '---\nscore: "88"\np0: 0\np1: 2\ntimestamp: "2026-02-02T02:02:02.000Z"\nslug: x\n---\nbody\n'), env: env() },
-  { id: 'signals-critique-blank-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.impeccable/critique/2026-02-02T02-02-02Z__x.md', '---\ntotal_score: n/a\nslug: x\n---\nbody\n'), env: env() },
+  { id: 'signals-critique-legacy-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/critique/2026-02-02T02-02-02Z__x.md', '---\nscore: "88"\np0: 0\np1: 2\ntimestamp: "2026-02-02T02:02:02.000Z"\nslug: x\n---\nbody\n'), env: env() },
+  { id: 'signals-critique-blank-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/critique/2026-02-02T02-02-02Z__x.md', '---\ntotal_score: n/a\nslug: x\n---\nbody\n'), env: env() },
   { id: 'signals-git-clean-main', verb: 'context-signals', workspace: 'ctx-signals', setup: gitInit, env: env() },
   { id: 'signals-git-dirty-main', verb: 'context-signals', workspace: 'ctx-signals', setup: gitDirty, env: env() },
   { id: 'signals-git-feature-branch', verb: 'context-signals', workspace: 'ctx-signals', setup: gitFeature, env: env() },
@@ -850,72 +850,72 @@ const cases = [
   // serve-question (no browser, no listening server)
   // ======================================================================
   { id: 'question-schema', verb: 'serve-question', workspace: 'ctx-empty', args: ['--schema'], env: env() },
-  { id: 'question-disabled', verb: 'serve-question', workspace: 'ctx-empty', args: ['--schema'], env: env({ IMPECCABLE_QUESTION_DISABLED: '1' }) },
+  { id: 'question-disabled', verb: 'serve-question', workspace: 'ctx-empty', args: ['--schema'], env: env({ PLATYPUS_QUESTION_DISABLED: '1' }) },
   { id: 'question-headless-ci', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--payload', 'payload.json'], env: env({ CI: '1' }) },
   { id: 'question-headless-ci-start', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--start', '--payload', 'payload.json'], env: env({ CI: '1' }) },
   { id: 'question-headless-agent-start', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--start', '--payload', 'payload.json'], env: env({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }) },
   { id: 'question-wait-no-key', verb: 'serve-question', workspace: 'ctx-empty', args: ['--wait'], env: env() },
-  { id: 'question-wait-no-server', verb: 'serve-question', workspace: 'ctx-empty', args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-answer-ready', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: 'keep the type', hero: 'https://x/hero.webp', comp: '.impeccable/mocks/decision/a.webp', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-answer-reroll', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'reroll', steer: '', register: 'bolder' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-answer-canon-followup', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'canon', steer: '', followup: true, buildPath: 'code', buildPathFlipped: true })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-answer-raw', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/questions/k1.answer.json', 'not-json'); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-flip', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/questions/k1.flip.json', JSON.stringify({ buildPath: 'comp' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-page-closed', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-hidden-tab-beat', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() - 30000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
+  { id: 'question-wait-no-server', verb: 'serve-question', workspace: 'ctx-empty', args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-ready', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: 'keep the type', hero: 'https://x/hero.webp', comp: '.platypus/mocks/decision/a.webp', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-reroll', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'reroll', steer: '', register: 'bolder' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-canon-followup', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'canon', steer: '', followup: true, buildPath: 'code', buildPathFlipped: true })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-raw', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', 'not-json'); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-flip', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.flip.json', JSON.stringify({ buildPath: 'comp' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-page-closed', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-hidden-tab-beat', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() - 30000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
   // #1566: one hand unanswered past 30 minutes stops asking for reruns (exit 5); a younger hand still waits (exit 3).
-  { id: 'question-wait-pending-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
-  { id: 'question-wait-within-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 29 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
+  { id: 'question-wait-pending-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
+  { id: 'question-wait-within-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 29 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
   // A server restarted on the same hand (the server-gone path) restarts the clock.
-  { id: 'question-wait-restarted-server-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 60 * 1000 })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
+  { id: 'question-wait-restarted-server-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 60 * 1000 })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
   // A re-roll (fresh hand) on a server past the budget restarts the clock too.
-  { id: 'question-wait-rerolled-hand-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 31 * 60 * 1000 })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
+  { id: 'question-wait-rerolled-hand-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 31 * 60 * 1000 })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
   // --start ran in proj/ and recorded that root under the (isolated) home, so --wait from the workspace root still reaches the live round.
-  { id: 'question-wait-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.impeccable/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
-  { id: 'question-stop-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.impeccable/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.impeccable/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['proj/.impeccable/questions/**', '.oracle-home/.impeccable/questions/**'] },
+  { id: 'question-wait-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
+  { id: 'question-stop-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['proj/.platypus/questions/**', '.oracle-home/.platypus/questions/**'] },
   // The payload is read from the calling directory, the next round lands under the recorded root.
-  { id: 'question-update-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.impeccable/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['proj/.impeccable/questions/k1.next.json'] },
+  { id: 'question-update-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['proj/.platypus/questions/k1.next.json'] },
   // A comp-round pick collected from another directory still reads the recorded root's build state: APPROVED COMP, not CHOSEN COMP.
-  { id: 'question-wait-answer-decision-comp-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.impeccable/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.impeccable/mocks/decision/a.png' })); write(ws, 'proj/.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/comp-2.png'] })); write(ws, 'proj/.impeccable/mocks/decision/a.png', 'png'); write(ws, 'proj/.impeccable/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, 'proj/.impeccable/mocks/comp-2.png', 'png'); write(ws, 'proj/.impeccable/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, 'proj/.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.impeccable/mocks/decision/a.png' })); write(ws, '.oracle-home/.impeccable/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
+  { id: 'question-wait-answer-decision-comp-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.platypus/mocks/decision/a.png' })); write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/comp-2.png'] })); write(ws, 'proj/.platypus/mocks/decision/a.png', 'png'); write(ws, 'proj/.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, 'proj/.platypus/mocks/comp-2.png', 'png'); write(ws, 'proj/.platypus/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, 'proj/.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.platypus/mocks/decision/a.png' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
   // --stop of a round in cwd leaves a pointer that names another project's round of the same key.
-  { id: 'question-stop-keeps-other-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.impeccable/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.oracle-home/.impeccable/questions/**'] },
-  { id: 'question-wait-dead-pid', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-stop-keeps-other-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.oracle-home/.platypus/questions/**'] },
+  { id: 'question-wait-dead-pid', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   // The decision-comp backstop: comps the live round declared (state.comps) that landed without a <comp>.json sidecar are named on every --wait return; b has its sidecar and c has not landed, so only a is named.
-  { id: 'question-wait-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/decision/b.png', '.impeccable/mocks/decision/c.png'] })); write(ws, '.impeccable/mocks/decision/a.png', 'png'); write(ws, '.impeccable/mocks/decision/b.png', 'png'); write(ws, '.impeccable/mocks/decision/b.png.json', JSON.stringify({ prompt: 'b' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-wait-answer-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/decision/b.png'] })); write(ws, '.impeccable/mocks/decision/a.png', 'png'); write(ws, '.impeccable/mocks/decision/b.png', 'png'); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: '', comp: '.impeccable/mocks/decision/a.png', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-wait-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png', '.platypus/mocks/decision/c.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/b.png', 'png'); write(ws, '.platypus/mocks/decision/b.png.json', JSON.stringify({ prompt: 'b' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/b.png', 'png'); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: '', comp: '.platypus/mocks/decision/a.png', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   // Provenance: a declared comp counts for the hand only when its bytes differ from the file that sat at the slot when the hand began (the hand file's `pre` fingerprints). a is still those bytes (sha256 of "png"), so it is named COMP STALE, not a missing sidecar; b never landed.
-  { id: 'question-wait-comp-stale', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/decision/b.png'] })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/decision/b.png'], pre: { '.impeccable/mocks/decision/a.png': '8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c' } })); write(ws, '.impeccable/mocks/decision/a.png', 'png'); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-wait-comp-stale', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'] })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'], pre: { '.platypus/mocks/decision/a.png': '8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c' } })); write(ws, '.platypus/mocks/decision/a.png', 'png'); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
   // The render-check NEXT line prints once per hand: k1.render-check already holds this hand's id, so a later poll with a landed, sidecar-carrying decision comp stays quiet.
-  { id: 'question-wait-render-check-once', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png'] })); write(ws, '.impeccable/questions/k1.hand.json', JSON.stringify({ id: 'h1', digest: '0000000000000000', comps: ['.impeccable/mocks/decision/a.png'], pre: {} })); write(ws, '.impeccable/questions/k1.render-check', 'h1'); write(ws, '.impeccable/mocks/decision/a.png', 'png'); write(ws, '.impeccable/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-wait-render-check-once', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png'] })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ id: 'h1', digest: '0000000000000000', comps: ['.platypus/mocks/decision/a.png'], pre: {} })); write(ws, '.platypus/questions/k1.render-check', 'h1'); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
   // --update with a round that declares comps prints the NEXT visualize.md line; a code-led round (comp slots as flip reserve) does not.
-  { id: 'question-update-comps-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.impeccable/mocks/decision/a.png' }, { id: 'b', kind: 'dealt', label: 'B', thesis: 'Two.', comp: '.impeccable/mocks/decision/b.png' }], buildPath: { value: 'comp', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.impeccable/questions/*.hand.json'],
+  { id: 'question-update-comps-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.platypus/mocks/decision/a.png' }, { id: 'b', kind: 'dealt', label: 'B', thesis: 'Two.', comp: '.platypus/mocks/decision/b.png' }], buildPath: { value: 'comp', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/*.hand.json'],
     // The per-hand id mixes the clock and the pid, so it is masked.
     normalize: [['("id":")[0-9a-f]{16}', 'g', '$1<HAND_ID>']] },
   // Every card on a direction or surface page declares kind, and a challenger its catalogId among the dealt worlds: --update refuses the payload until it does.
-  { id: 'question-update-card-identity-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.' }, { id: 'c', kind: 'challenger', catalogId: 'nope', label: 'C', thesis: 'Two.' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
-  { id: 'question-update-code-led-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.impeccable/mocks/decision/a.png' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
+  { id: 'question-update-card-identity-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.' }, { id: 'c', kind: 'challenger', catalogId: 'nope', label: 'C', thesis: 'Two.' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
+  { id: 'question-update-code-led-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.platypus/mocks/decision/a.png' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
   // A comp-round payload serves comps that already exist, so --update prints no NEXT line.
-  { id: 'question-update-comps-landed-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.impeccable/mocks/comp-a.png', 'png'); write(ws, '.impeccable/mocks/comp-b.png', 'png'); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.', comp: '.impeccable/mocks/comp-a.png' }, { id: 'b', label: 'B', thesis: 'Two.', comp: '.impeccable/mocks/comp-b.png' }] })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
+  { id: 'question-update-comps-landed-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/mocks/comp-a.png', 'png'); write(ws, '.platypus/mocks/comp-b.png', 'png'); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.', comp: '.platypus/mocks/comp-a.png' }, { id: 'b', label: 'B', thesis: 'Two.', comp: '.platypus/mocks/comp-b.png' }] })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
   // Card images already in the workspace are named by path and never fetched again; the one that is not there keeps its URL, and the line says what to do with it.
   {
-    id: 'question-update-world-cards-in-workspace', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.impeccable/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); for (const f of ['fixture-press-board.webp', 'fixture-press-hero.webp', 'fixture-signal-board.png']) write(ws, `.impeccable/mocks/worlds/${f}`, 'card'); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ IMPECCABLE_IMAGE_GEN_FAKE: '1' }), files: ['.impeccable/questions/roll.json', '.impeccable/mocks/worlds/**'] },
+    id: 'question-update-world-cards-in-workspace', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); for (const f of ['fixture-press-board.webp', 'fixture-press-hero.webp', 'fixture-signal-board.png']) write(ws, `.platypus/mocks/worlds/${f}`, 'card'); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/questions/roll.json', '.platypus/mocks/worlds/**'] },
   // A roll record past its hour, and a surface roll (its challengers change topology under a committed identity), hand over no card: the NEXT line is the plain one.
-  { id: 'question-update-world-cards-expired', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.impeccable/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: 1000, worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ IMPECCABLE_IMAGE_GEN_FAKE: '1' }), files: ['.impeccable/mocks/worlds/**'] },
-  { id: 'question-update-world-cards-surface-roll', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...SURFACE_NO_COMPS, options: SURFACE_NO_COMPS.options.map((o) => ({ ...o, comp: `.impeccable/mocks/decision/${o.id}.png` })) })); write(ws, '.impeccable/questions/roll.json', JSON.stringify({ scope: 'surface', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ IMPECCABLE_IMAGE_GEN_FAKE: '1' }), files: ['.impeccable/mocks/worlds/**'] },
-  // A comp-round pick (comp directly under .impeccable/mocks/) is the approved comp, not decision option one.
-  { id: 'question-wait-answer-comp-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/comp-b-open-book.png'] })); write(ws, '.impeccable/mocks/comp-b-open-book.png', 'png'); write(ws, '.impeccable/mocks/comp-b-open-book.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'b', steer: '', comp: '.impeccable/mocks/comp-b-open-book.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-update-world-cards-expired', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: 1000, worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/mocks/worlds/**'] },
+  { id: 'question-update-world-cards-surface-roll', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...SURFACE_NO_COMPS, options: SURFACE_NO_COMPS.options.map((o) => ({ ...o, comp: `.platypus/mocks/decision/${o.id}.png` })) })); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'surface', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/mocks/worlds/**'] },
+  // A comp-round pick (comp directly under .platypus/mocks/) is the approved comp, not decision option one.
+  { id: 'question-wait-answer-comp-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/comp-b-open-book.png'] })); write(ws, '.platypus/mocks/comp-b-open-book.png', 'png'); write(ws, '.platypus/mocks/comp-b-open-book.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'b', steer: '', comp: '.platypus/mocks/comp-b-open-book.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   // In the comp round, a pick of the decision comp build-phase recorded as option one is the approval too.
-  { id: 'question-wait-answer-decision-comp-in-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.impeccable/mocks/decision/a.png' })); write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.impeccable/mocks/decision/a.png', '.impeccable/mocks/comp-2.png'] })); write(ws, '.impeccable/mocks/decision/a.png', 'png'); write(ws, '.impeccable/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, '.impeccable/mocks/comp-2.png', 'png'); write(ws, '.impeccable/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.impeccable/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.impeccable/mocks/decision/a.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-wait-answer-decision-comp-in-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.platypus/mocks/decision/a.png' })); write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/comp-2.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, '.platypus/mocks/comp-2.png', 'png'); write(ws, '.platypus/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.platypus/mocks/decision/a.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-stop-no-key', verb: 'serve-question', workspace: 'ctx-empty', args: ['--stop'], env: env() },
-  { id: 'question-stop-nothing', verb: 'serve-question', workspace: 'ctx-empty', args: ['--stop', '--key', 'k1'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-stop-clears-files', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'x' })); write(ws, '.impeccable/questions/k1.answer.json', '{}'); write(ws, '.impeccable/questions/k1.log', 'log\n'); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-stop-nothing', verb: 'serve-question', workspace: 'ctx-empty', args: ['--stop', '--key', 'k1'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-stop-clears-files', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'x' })); write(ws, '.platypus/questions/k1.answer.json', '{}'); write(ws, '.platypus/questions/k1.log', 'log\n'); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-update-no-key', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--update', '--payload', 'payload.json'], env: env() },
-  { id: 'question-update-empty-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ options: [] })), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-update-no-server', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-update-empty-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ options: [] })), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-update-no-server', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
   // A comp-led direction round with image generation (buildPath comp + toggle, canon exit present) owes a decision comp on every card, canon included, declined challengers excepted: --start refuses one that declares none before recording a hand or spawning a server, and --update refuses it before delivery.
-  { id: 'question-start-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(DIRECTION_NO_COMPS)), args: ['--start', '--no-open', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-update-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.impeccable/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...DIRECTION_NO_COMPS, options: DIRECTION_NO_COMPS.options.map((o) => (o.id === 'assigned' ? { ...o, comp: '.impeccable/mocks/decision/assigned.png' } : o)) })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.impeccable/questions/**'] },
-  { id: 'question-payload-no-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ title: 'no options' })), args: ['--payload', 'payload.json', '--no-open'], env: env(), files: ['.impeccable/questions/**'] },
+  { id: 'question-start-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(DIRECTION_NO_COMPS)), args: ['--start', '--no-open', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-update-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...DIRECTION_NO_COMPS, options: DIRECTION_NO_COMPS.options.map((o) => (o.id === 'assigned' ? { ...o, comp: '.platypus/mocks/decision/assigned.png' } : o)) })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-payload-no-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ title: 'no options' })), args: ['--payload', 'payload.json', '--no-open'], env: env(), files: ['.platypus/questions/**'] },
 ];
 
 export default cases;

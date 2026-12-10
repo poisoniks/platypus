@@ -1,19 +1,19 @@
-//! JS: critique-storage.mjs -> `impeccable critique-storage`
+//! JS: critique-storage.mjs -> `platypus critique-storage`
 
 use crate::context::resolve_project_root;
 use crate::jsp;
 use crate::target_args::TargetOptions;
 use crate::target_slug::{legacy_slug_from_target, slug_from_target};
 use crate::util::{exists, iso_now, js_trim, json_pretty, node_read_error, read_dir_names, safe_read, Env};
-use impeccable_common::Io;
+use platypus_common::Io;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub fn get_critique_dir(root: &str) -> String {
-    jsp::join(&[root, ".impeccable", "critique"])
+    jsp::join(&[root, ".platypus", "critique"])
 }
 
-/// The project root `impeccable context --target <target>` resolves, so a
+/// The project root `platypus context --target <target>` resolves, so a
 /// report lands where polish reads it (#1598). No local target: cwd's root.
 fn storage_root(target: &str, cwd: &str, env: &Env) -> String {
     // As `context` resolves `--target`, a bare workspace name included.
@@ -537,7 +537,7 @@ fn read_newest_snapshot_for_identity_slugs(
 
 /// The project's `reports` settings: `enabled` (default true) saves a report
 /// on every write, `commit` (default false) leaves the folder trackable
-/// instead of self-ignored. `.impeccable/config.local.json` wins per key.
+/// instead of self-ignored. `.platypus/config.local.json` wins per key.
 pub struct ReportSettings {
     pub enabled: bool,
     pub commit: bool,
@@ -546,7 +546,7 @@ pub struct ReportSettings {
 pub fn report_settings(root: &str) -> ReportSettings {
     let mut settings = ReportSettings { enabled: true, commit: false };
     for name in ["config.json", "config.local.json"] {
-        let Some(cfg) = crate::util::read_json(&jsp::join(&[root, ".impeccable", name])) else { continue };
+        let Some(cfg) = crate::util::read_json(&jsp::join(&[root, ".platypus", name])) else { continue };
         let Some(reports) = cfg.get("reports").and_then(Value::as_object) else { continue };
         if let Some(b) = reports.get("enabled").and_then(Value::as_bool) {
             settings.enabled = b;
@@ -558,9 +558,9 @@ pub fn report_settings(root: &str) -> ReportSettings {
     settings
 }
 
-/// `.impeccable/<kind>/` under the project root.
+/// `.platypus/<kind>/` under the project root.
 fn store_dir(root: &str, kind: &str) -> String {
-    jsp::join(&[root, ".impeccable", kind])
+    jsp::join(&[root, ".platypus", kind])
 }
 
 const MAX_REPORT_BYTES: u64 = 64 * 1024;
@@ -638,7 +638,7 @@ fn write_report(
     let root = storage_root(slug_arg, cwd, env);
     let settings = report_settings(&root);
     if !settings.enabled {
-        io.out(&format!("REPORTS OFF: this project turned saved reports off (reports.enabled is false in its .impeccable config), so the {kind} report was not saved. Carry on; nothing else changes.\n"));
+        io.out(&format!("REPORTS OFF: this project turned saved reports off (reports.enabled is false in its .platypus config), so the {kind} report was not saved. Carry on; nothing else changes.\n"));
         return 0;
     }
     // An audit may cover the whole project (`.`), which has no slug of its
@@ -672,7 +672,7 @@ fn write_report(
     };
     // The env vars still work for older skill copies.
     let text = from_file.or_else(|| {
-        env.get("IMPECCABLE_REPORT_META").or_else(|| env.get("IMPECCABLE_CRITIQUE_META")).filter(|s| !s.is_empty()).cloned()
+        env.get("PLATYPUS_REPORT_META").or_else(|| env.get("PLATYPUS_CRITIQUE_META")).filter(|s| !s.is_empty()).cloned()
     });
     if let Some(m) = text {
         if let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&m) {
@@ -705,9 +705,9 @@ fn write_report(
     if settings.commit {
         // Opting in after a default write: drop only the rules this helper
         // wrote, so reports become committable and user lines survive.
-        impeccable_common::git::release_dir_ignored(&dir, &["*", "!ignore.md"]);
+        platypus_common::git::release_dir_ignored(&dir, &["*", "!ignore.md"]);
     } else {
-        impeccable_common::git::ensure_dir_ignored(&dir, &["*", "!ignore.md"]);
+        platypus_common::git::ensure_dir_ignored(&dir, &["*", "!ignore.md"]);
     }
     let timestamp = now_filename_stamp();
     let mut front = meta.clone();
@@ -757,7 +757,7 @@ fn write_report(
     }
 }
 
-/// `impeccable audit-storage`: saves audit reports under `.impeccable/audit/`
+/// `platypus audit-storage`: saves audit reports under `.platypus/audit/`
 /// through the same store as critique. Only `slug` and `write`: nothing reads
 /// audit history yet.
 pub fn run_audit(args: &[String], io: &mut Io) -> i32 {
@@ -969,7 +969,7 @@ pub fn run_with_saved(args: &[String], io: &mut Io, saved: &mut dyn FnMut(SavedR
             0
         }
         _ => {
-            io.err("usage: impeccable critique-storage <slug|write|latest|trend|close> [args]\n");
+            io.err("usage: platypus critique-storage <slug|write|latest|trend|close> [args]\n");
             1
         }
     }
@@ -1027,7 +1027,7 @@ pub fn js_string_value(v: &Value) -> String {
 #[cfg(test)]
 mod tests_660 {
     use super::*;
-    use impeccable_common::Io;
+    use platypus_common::Io;
     use std::collections::HashMap;
     use std::path::PathBuf;
 
@@ -1035,7 +1035,7 @@ mod tests_660 {
 
     fn tmp() -> String {
         let base = std::env::temp_dir().join(format!(
-            "impeccable-critique-{}-{}-{}",
+            "platypus-critique-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
             // A per-process counter: Windows' clock is coarse enough that two
@@ -1099,7 +1099,7 @@ mod tests_660 {
     #[test]
     fn close_verb_round_trip_and_ownership() {
         let cwd = tmp();
-        let dir = jsp::join(&[&cwd, ".impeccable", "critique"]);
+        let dir = jsp::join(&[&cwd, ".platypus", "critique"]);
         std::fs::create_dir_all(&dir).unwrap();
         let name = "2026-05-12T18-30-00Z__app-tsx.md";
         // The identity exactly as the verb resolves it for this target from this
@@ -1142,8 +1142,8 @@ mod tests_660 {
         let body = jsp::join(&[&cwd, "body.md"]);
         std::fs::write(&body, "# Critique\n").unwrap();
         assert_eq!(run_capture(&cwd, &["write", "demo", &body]).0, 0);
-        let ignore = jsp::join(&[&cwd, ".impeccable", "critique", ".gitignore"]);
-        let expected = format!("{}\n*\n!ignore.md\n", impeccable_common::git::RUNTIME_IGNORE_HEADER);
+        let ignore = jsp::join(&[&cwd, ".platypus", "critique", ".gitignore"]);
+        let expected = format!("{}\n*\n!ignore.md\n", platypus_common::git::RUNTIME_IGNORE_HEADER);
         assert_eq!(std::fs::read_to_string(&ignore).unwrap(), expected);
         assert_eq!(run_capture(&cwd, &["write", "demo", &body]).0, 0);
         assert_eq!(std::fs::read_to_string(&ignore).unwrap(), expected, "idempotent");
@@ -1153,7 +1153,7 @@ mod tests_660 {
     #[test]
     fn latest_json_emits_snapshot_file_and_body() {
         let cwd = tmp();
-        let dir = jsp::join(&[&cwd, ".impeccable", "critique"]);
+        let dir = jsp::join(&[&cwd, ".platypus", "critique"]);
         std::fs::create_dir_all(&dir).unwrap();
         // A URL-target snapshot: no local fingerprint, so latest stays current.
         let name = "2026-05-12T18-30-00Z__example-com-pricing.md";
@@ -1169,7 +1169,7 @@ mod tests_660 {
     #[test]
     fn explicit_long_targets_find_and_close_pre_hash_snapshots() {
         let cwd = tmp();
-        let dir = jsp::join(&[&cwd, ".impeccable", "critique"]);
+        let dir = jsp::join(&[&cwd, ".platypus", "critique"]);
         std::fs::create_dir_all(&dir).unwrap();
         let target = "https://example.com/a-very-long-directory-structure-with-many-segments/component-name";
         let legacy_slug = legacy_slug_from_target(Some(target), &cwd).unwrap();
@@ -1201,7 +1201,7 @@ mod tests_660 {
     #[test]
     fn pre_hash_slug_collisions_require_matching_identity() {
         let cwd = tmp();
-        let dir = jsp::join(&[&cwd, ".impeccable", "critique"]);
+        let dir = jsp::join(&[&cwd, ".platypus", "critique"]);
         std::fs::create_dir_all(&dir).unwrap();
         let target = "https://example.com/first-prefix-that-is-long-enough/a-very-long-shared-tail/component-name";
         let collision = "https://example.com/second-prefix-that-is-long-enough/a-very-long-shared-tail/component-name";
@@ -1256,8 +1256,8 @@ mod tests_660 {
         let target = "../projA/site/index.html";
         let (code, out, _) = run_capture(&proj_b, &["write", target, &body]);
         assert_eq!(code, 0);
-        assert!(out.trim_end().starts_with(&jsp::join(&[&site, ".impeccable", "critique"])), "{out}");
-        assert!(!exists(&jsp::join(&[&proj_b, ".impeccable"])));
+        assert!(out.trim_end().starts_with(&jsp::join(&[&site, ".platypus", "critique"])), "{out}");
+        assert!(!exists(&jsp::join(&[&proj_b, ".platypus"])));
         assert_eq!(run_capture(&proj_b, &["latest", target, "--json"]).0, 0);
         let name = jsp::basename(out.trim_end());
         assert_eq!(run_capture(&proj_b, &["close", target, &name]).0, 0);
@@ -1288,7 +1288,7 @@ mod tests_660 {
         std::fs::write(jsp::join(&[&root, "package.json"]), r#"{"workspaces":["apps/*"]}"#).unwrap();
         std::fs::write(jsp::join(&[&web, "package.json"]), r#"{"name":"web"}"#).unwrap();
         std::fs::write(jsp::join(&[&src, "App.tsx"]), "x\n").unwrap();
-        let dir = jsp::join(&[&web, ".impeccable", "critique"]);
+        let dir = jsp::join(&[&web, ".platypus", "critique"]);
         std::fs::create_dir_all(&dir).unwrap();
         let name = "2026-05-12T18-30-00Z__app-tsx.md";
         let identity = resolve_target_identity("App.tsx", &src).unwrap();
@@ -1318,7 +1318,7 @@ mod tests_660 {
         let mut files = Vec::new();
         for (app, stamp) in [("web", "2026-05-12T18-30-00Z"), ("admin", "2026-05-13T09-00-00Z")] {
             let ws = jsp::join(&[&root, "apps", app]);
-            let dir = jsp::join(&[&ws, ".impeccable", "critique"]);
+            let dir = jsp::join(&[&ws, ".platypus", "critique"]);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(jsp::join(&[&ws, "package.json"]), format!(r#"{{"name":"{app}"}}"#)).unwrap();
             let file = jsp::join(&[&dir, &format!("{stamp}__src-app-tsx.md")]);
@@ -1332,7 +1332,7 @@ mod tests_660 {
         let id = "target_identity: \"url:https://x.test/\"\n";
         let admin = std::fs::read_to_string(&files[1].1).unwrap().replacen("---\n", &format!("---\n{id}"), 1);
         std::fs::write(&files[1].1, admin).unwrap();
-        let root_dir = jsp::join(&[&root, ".impeccable", "critique"]);
+        let root_dir = jsp::join(&[&root, ".platypus", "critique"]);
         std::fs::create_dir_all(&root_dir).unwrap();
         let closed = format!("---\n{id}slug: x\nclosed: true\n---\n");
         std::fs::write(jsp::join(&[&root_dir, "2026-05-14T00-00-00Z__x.md"]), closed).unwrap();
@@ -1344,7 +1344,7 @@ mod tests_660 {
 #[cfg(test)]
 mod tests_reports {
     use super::*;
-    use impeccable_common::Io;
+    use platypus_common::Io;
     use std::collections::HashMap;
     use std::path::PathBuf;
 
@@ -1407,7 +1407,7 @@ mod tests_reports {
 
     fn tmp() -> String {
         let base = std::env::temp_dir().join(format!(
-            "impeccable-reports-{}-{}",
+            "platypus-reports-{}-{}",
             std::process::id(),
             SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
@@ -1440,9 +1440,9 @@ mod tests_reports {
         let path = out.trim();
         // Windows joins with `\`; compare in one spelling.
         let norm = path.replace('\\', "/");
-        assert!(norm.starts_with(&format!("{}/.impeccable/audit/", cwd.replace('\\', "/"))) && norm.ends_with("__src-app-tsx.md"), "{path}");
+        assert!(norm.starts_with(&format!("{}/.platypus/audit/", cwd.replace('\\', "/"))) && norm.ends_with("__src-app-tsx.md"), "{path}");
         assert!(std::fs::read_to_string(path).unwrap().contains("Score 14/20."));
-        let ignore = std::fs::read_to_string(format!("{cwd}/.impeccable/audit/.gitignore")).unwrap();
+        let ignore = std::fs::read_to_string(format!("{cwd}/.platypus/audit/.gitignore")).unwrap();
         assert!(ignore.lines().any(|l| l == "*"), "{ignore}");
     }
 
@@ -1451,52 +1451,52 @@ mod tests_reports {
         let cwd = tmp();
         let (code, _, err) = call(run, &cwd, &["write", "src/App.tsx", &body(&cwd)]);
         assert_eq!(code, 0, "{err}");
-        assert!(std::fs::read_to_string(format!("{cwd}/.impeccable/critique/.gitignore")).unwrap().contains('*'));
+        assert!(std::fs::read_to_string(format!("{cwd}/.platypus/critique/.gitignore")).unwrap().contains('*'));
     }
 
     #[test]
     fn reports_off_saves_nothing() {
         let cwd = tmp();
-        std::fs::create_dir_all(format!("{cwd}/.impeccable")).unwrap();
-        std::fs::write(format!("{cwd}/.impeccable/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
+        std::fs::create_dir_all(format!("{cwd}/.platypus")).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
         for f in [run_audit as fn(&[String], &mut Io) -> i32, run] {
             let (code, out, _) = call(f, &cwd, &["write", "src/App.tsx", &body(&cwd)]);
             assert_eq!(code, 0);
             assert!(out.starts_with("REPORTS OFF:"), "{out}");
         }
-        assert!(!std::path::Path::new(&format!("{cwd}/.impeccable/audit")).exists());
-        assert!(!std::path::Path::new(&format!("{cwd}/.impeccable/critique")).exists());
+        assert!(!std::path::Path::new(&format!("{cwd}/.platypus/audit")).exists());
+        assert!(!std::path::Path::new(&format!("{cwd}/.platypus/critique")).exists());
     }
 
     #[test]
     fn a_local_config_overrides_the_shared_one() {
         let cwd = tmp();
-        std::fs::create_dir_all(format!("{cwd}/.impeccable")).unwrap();
-        std::fs::write(format!("{cwd}/.impeccable/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
-        std::fs::write(format!("{cwd}/.impeccable/config.local.json"), r#"{"reports":{"enabled":true}}"#).unwrap();
+        std::fs::create_dir_all(format!("{cwd}/.platypus")).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.local.json"), r#"{"reports":{"enabled":true}}"#).unwrap();
         let (_, out, _) = call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
-        assert!(out.replace('\\', "/").contains("/.impeccable/audit/"), "{out}");
+        assert!(out.replace('\\', "/").contains("/.platypus/audit/"), "{out}");
     }
 
     #[test]
     fn committed_reports_skip_the_ignore_file() {
         let cwd = tmp();
-        std::fs::create_dir_all(format!("{cwd}/.impeccable")).unwrap();
-        std::fs::write(format!("{cwd}/.impeccable/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
+        std::fs::create_dir_all(format!("{cwd}/.platypus")).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
         let (code, _, _) = call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
         assert_eq!(code, 0);
-        assert!(!std::path::Path::new(&format!("{cwd}/.impeccable/audit/.gitignore")).exists());
+        assert!(!std::path::Path::new(&format!("{cwd}/.platypus/audit/.gitignore")).exists());
     }
 
     #[test]
     fn opting_in_to_commit_lifts_the_helper_ignore_rules() {
         let cwd = tmp();
         call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
-        let ignore = format!("{cwd}/.impeccable/audit/.gitignore");
+        let ignore = format!("{cwd}/.platypus/audit/.gitignore");
         let mut text = std::fs::read_to_string(&ignore).unwrap();
         text.push_str("scratch.txt\n");
         std::fs::write(&ignore, text).unwrap();
-        std::fs::write(format!("{cwd}/.impeccable/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
         call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
         let after = std::fs::read_to_string(&ignore).unwrap();
         assert!(!after.lines().any(|l| l == "*" || l == "!ignore.md"), "{after}");
@@ -1507,9 +1507,9 @@ mod tests_reports {
     fn opting_in_removes_an_ignore_file_that_held_only_helper_rules() {
         let cwd = tmp();
         call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
-        std::fs::write(format!("{cwd}/.impeccable/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
+        std::fs::write(format!("{cwd}/.platypus/config.json"), r#"{"reports":{"commit":true}}"#).unwrap();
         call(run_audit, &cwd, &["write", "x", &body(&cwd)]);
-        assert!(!std::path::Path::new(&format!("{cwd}/.impeccable/audit/.gitignore")).exists());
+        assert!(!std::path::Path::new(&format!("{cwd}/.platypus/audit/.gitignore")).exists());
     }
 
     #[test]

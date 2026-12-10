@@ -1,4 +1,4 @@
-//! Directory walker and import graph for `impeccable detect`.
+//! Directory walker and import graph for `platypus detect`.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -38,7 +38,7 @@ pub fn has_scannable_extension(filename: &str) -> bool {
 
 /// Built-in scannable extensions plus configured suffix matches (#822).
 pub fn has_scannable_extension_with(filename: &str, extra_exts: &[ExtensionEntry]) -> bool {
-    let lower = impeccable_core::js::to_lower_case(filename);
+    let lower = platypus_core::js::to_lower_case(filename);
     if SCANNABLE_EXTENSIONS.contains(&jsp::extname(&lower).as_str()) {
         return true;
     }
@@ -51,10 +51,10 @@ pub fn has_scannable_extension_with(filename: &str, extra_exts: &[ExtensionEntry
 }
 
 // JS: GENERATED_PATH (case-insensitive). Build output, declaration files,
-// minified bundles, lockfiles and Impeccable's own throwaway files under
-// .impeccable/: the hook and `detect --changed` skip them.
+// minified bundles, lockfiles and Platypus's own throwaway files under
+// .platypus/: the hook and `detect --changed` skip them.
 static GENERATED_PATH_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(?:\.generated\.[a-z]+$|\.d\.ts$|\.min\.[a-z]+$|[/\\]node_modules[/\\]|[/\\]generated[/\\]|[/\\](?:dist|build|out|\.next|\.cache|coverage|\.impeccable)[/\\]|[/\\]?[^/\\]+\.lock(?:\.json)?$)").unwrap()
+    Regex::new(r"(?i)(?:\.generated\.[a-z]+$|\.d\.ts$|\.min\.[a-z]+$|[/\\]node_modules[/\\]|[/\\]generated[/\\]|[/\\](?:dist|build|out|\.next|\.cache|coverage|\.platypus)[/\\]|[/\\]?[^/\\]+\.lock(?:\.json)?$)").unwrap()
 });
 
 pub fn is_generated_path(p: &str) -> bool {
@@ -116,7 +116,7 @@ static IMPORT_SPECIFIER_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
         .unwrap(),
         Regex::new(&format!(
             r#"@import{WS}+(?:url\({WS}*)?['"]?([^'");{WS_CHARS}]+)['"]?{WS}*\)?"#,
-            WS_CHARS = impeccable_core::js::WS_CHARS
+            WS_CHARS = platypus_core::js::WS_CHARS
         ))
         .unwrap(),
         Regex::new(&format!(r#"@(?:use|forward){WS}+['"]([^'"]+)['"]"#)).unwrap(),

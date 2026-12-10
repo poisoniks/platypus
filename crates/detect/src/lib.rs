@@ -1,4 +1,4 @@
-//! impeccable-detect: `impeccable detect` orchestration and the text/pattern
+//! platypus-detect: `platypus detect` orchestration and the text/pattern
 //! engine, plus ignore management and skill-installer CLI dispatch.
 
 pub mod changed;
@@ -20,21 +20,21 @@ pub mod skills;
 pub mod unused_ignores;
 pub mod util;
 
-use impeccable_common::Io;
+use platypus_common::Io;
 
 pub use engines::ScanOptions;
 
-/// `impeccable detect [args]` (`detectCli`). Returns the exit code.
+/// `platypus detect [args]` (`detectCli`). Returns the exit code.
 pub fn run_detect(args: &[String], io: &mut Io) -> i32 {
     cli::run_detect(args, io)
 }
 
-/// `impeccable ignores [args]`.
+/// `platypus ignores [args]`.
 pub fn run_ignores(args: &[String], io: &mut Io) -> i32 {
     ignores::run(args, io)
 }
 
-/// `impeccable skills [args]` and the top-level `help|install|link|update|check`.
+/// `platypus skills [args]` and the top-level `help|install|link|update|check`.
 pub fn run_skills(args: &[String], io: &mut Io) -> i32 {
     skills::run(args, io)
 }
@@ -47,16 +47,16 @@ pub fn looks_like_detect_target(arg: &str, cwd: &str) -> bool {
     is_flag || is_path_shaped || is_existing
 }
 
-/// The root `impeccable --help` text (`cli.js`).
-pub const ROOT_USAGE: &str = "Impeccable: the bar for what you ship when you build with AI agents.
+/// The root `platypus --help` text (`cli.js`).
+pub const ROOT_USAGE: &str = "Platypus: the bar for what you ship when you build with AI agents.
 
-Usage: impeccable <command> [options]
+Usage: platypus <command> [options]
 
 Commands:
   detect [file-or-dir...]          Scan files for anti-patterns and quality issues
   ignores                          Manage detector ignore rules, files, and values
   help                             List all available skills and commands
-  install                          Install impeccable skills into your project or global harness
+  install                          Install platypus skills into your project or global harness
   link                             Symlink skills from a local checkout or submodule
   update                           Update skills to the latest version
   check                            Check if skill updates are available
@@ -68,8 +68,8 @@ Options:
   --version    Show version number
 
 Compatibility:
-  impeccable skills <command>       Legacy namespace; still supported.
+  platypus skills <command>       Legacy namespace; still supported.
 ";
 
-/// The `impeccable init` mistake message (`cli.js`).
-pub const INIT_MESSAGE: &str = "\"init\" is not a CLI command. Type /impeccable init in your AI coding agent's chat (Claude Code, Cursor, Codex, ...), not in this terminal.\n";
+/// The `platypus init` mistake message (`cli.js`).
+pub const INIT_MESSAGE: &str = "\"init\" is not a CLI command. Type /platypus init in your AI coding agent's chat (Claude Code, Cursor, Codex, ...), not in this terminal.\n";

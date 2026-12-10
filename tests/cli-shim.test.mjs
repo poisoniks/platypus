@@ -3,7 +3,7 @@
  *
  * The shim is the last resort in the binary lookup, and it caches what it
  * fetches, so it has to fail closed the same way the skill launcher
- * (`skill/scripts/impeccable`) and `impeccable install`
+ * (`skill/scripts/platypus`) and `platypus install`
  * (`crates/skills/src/engine_binary.rs`) do: the digest comes from
  * `skill/scripts/engine-checksums.txt`, never from the release server. No line
  * for the version and asset refuses before any request, a payload that
@@ -16,7 +16,7 @@
  * Two things keep these cases honest about which lookup arm they exercise.
  * First, the shim runs from a staged copy (`<tmp>/cli/bin/cli.js` beside a
  * copy of the repo's package.json) with no node_modules anywhere under it, so
- * `require.resolve('@impeccable/cli-<os>-<arch>')` fails the way it does on a
+ * `require.resolve('@poisoniks/platypus-cli-<os>-<arch>')` fails the way it does on a
  * machine without the optional dependency. Those platform packages are a
  * release prerequisite, so a test run from the repo would otherwise start
  * resolving them and pass without ever reaching the download. Second, the
@@ -39,11 +39,11 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG_PATH = path.join(REPO, 'package.json');
 const VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'))
-  .optionalDependencies['@impeccable/cli-darwin-arm64'];
+  .optionalDependencies['@poisoniks/platypus-cli-darwin-arm64'];
 const TARGET = `${{ darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform] || process.platform}`
   + `-${{ arm64: 'arm64', x64: 'x64' }[process.arch] || process.arch}`;
-const PLATFORM_PKG = `@impeccable/cli-${TARGET}`;
-const ASSET = `impeccable-${TARGET}${process.platform === 'win32' ? '.exe' : ''}`;
+const PLATFORM_PKG = `@poisoniks/platypus-cli-${TARGET}`;
+const ASSET = `platypus-${TARGET}${process.platform === 'win32' ? '.exe' : ''}`;
 const ASSET_PATH = `/engine-v${VERSION}/${ASSET}`;
 
 // A stand-in engine binary: a script that prints its argv so a successful
@@ -85,7 +85,7 @@ beforeEach(() => { requests = []; responseStatus = 200; });
  * above it.
  */
 function stageShim(line = `${VERSION} ${ASSET} ${DIGEST}`) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-shim-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-shim-'));
   fs.mkdirSync(path.join(dir, 'cli', 'bin'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'skill', 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'skill', 'scripts', 'engine-checksums.txt'), `# test manifest\n\n${line}\n`);
@@ -115,7 +115,7 @@ function run(shim, args, env) {
  * binary that is unstamped, or stamped with `stamp` and aged `stampAge` ms.
  * `nodeOptions` and `exe` let a case pose as another platform.
  */
-async function runShim(args = ['engine-probe'], { line, cached, stamp, stampAge = 0, exe = 'impeccable', nodeOptions } = {}) {
+async function runShim(args = ['engine-probe'], { line, cached, stamp, stampAge = 0, exe = 'platypus', nodeOptions } = {}) {
   const { dir, shim } = stageShim(line);
   if (cached) {
     const bin = path.join(dir, 'bin', VERSION, exe);
@@ -129,8 +129,8 @@ async function runShim(args = ['engine-probe'], { line, cached, stamp, stampAge 
       }
     }
   }
-  const env = { ...process.env, IMPECCABLE_HOME: dir, IMPECCABLE_DOWNLOAD_BASE: base };
-  delete env.IMPECCABLE_BIN;
+  const env = { ...process.env, PLATYPUS_HOME: dir, PLATYPUS_DOWNLOAD_BASE: base };
+  delete env.PLATYPUS_BIN;
   if (nodeOptions) env.NODE_OPTIONS = nodeOptions;
   return { ...(await run(shim, args, env)), home: dir };
 }
@@ -152,20 +152,20 @@ function cacheEntries(home) {
 }
 
 describe('npm shim download verification', { skip: process.platform === 'win32' ? 'posix only' : false }, () => {
-  const cachedEntries = [path.join(VERSION, 'impeccable'), path.join(VERSION, 'impeccable.verified')];
+  const cachedEntries = [path.join(VERSION, 'platypus'), path.join(VERSION, 'platypus.verified')];
 
   it('attributes GitHub storage outages to GitHub', async () => {
     const mock = "globalThis.fetch = async () => ({ ok: false, status: 504, url: 'https://release-assets.githubusercontent.com/asset' });";
     const res = await runShim([], { nodeOptions: `--import=data:text/javascript,${encodeURIComponent(mock)}` });
     assert.equal(res.status, 127);
-    assert.equal(res.stderr.split('\n')[0], `impeccable: could not download engine ${VERSION}: GitHub's downloads are failing right now (HTTP 504 from release-assets.githubusercontent.com). This is an outage on GitHub's side, not a problem with your setup or the CLI, so updating won't help. Check https://www.githubstatus.com and run the same command again once GitHub has recovered.`);
+    assert.equal(res.stderr.split('\n')[0], `platypus: could not download engine ${VERSION}: GitHub's downloads are failing right now (HTTP 504 from release-assets.githubusercontent.com). This is an outage on GitHub's side, not a problem with your setup or the CLI, so updating won't help. Check https://www.githubstatus.com and run the same command again once GitHub has recovered.`);
   });
 
   it('attributes a 503 to the download host', async () => {
     responseStatus = 503;
     const res = await runShim();
     assert.equal(res.status, 127);
-    assert.ok(res.stderr.includes("impeccable: could not download engine " + VERSION + ": 127.0.0.1 is failing right now (HTTP 503), a server error on 127.0.0.1's side. Try again later.\n"), res.stderr);
+    assert.ok(res.stderr.includes("platypus: could not download engine " + VERSION + ": 127.0.0.1 is failing right now (HTTP 503), a server error on 127.0.0.1's side. Try again later.\n"), res.stderr);
     assert.match(res.stderr, /no binary for/);
     assert.deepEqual(requests, [ASSET_PATH]);
     assert.deepEqual(cacheEntries(res.home), []);
@@ -211,7 +211,7 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
     assert.match(res.stdout, /fake-engine hi/);
     assert.deepEqual(requests, [ASSET_PATH]);
     assert.deepEqual(cacheEntries(res.home), cachedEntries);
-    assert.deepEqual(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'impeccable')), PAYLOAD);
+    assert.deepEqual(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'platypus')), PAYLOAD);
   });
 
   for (const [what, stamp] of [['is empty', ''], ['holds another digest', `${'0'.repeat(64)} ${PAYLOAD.length}`], ['predates the size field', DIGEST]]) {
@@ -221,7 +221,7 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
       assert.match(res.stdout, /fake-engine hi/);
       assert.deepEqual(requests, []);
       assert.deepEqual(cacheEntries(res.home), cachedEntries);
-      assert.equal(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'impeccable.verified'), 'utf8').trim(), `${DIGEST} ${PAYLOAD.length}`);
+      assert.equal(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'platypus.verified'), 'utf8').trim(), `${DIGEST} ${PAYLOAD.length}`);
     });
   }
 
@@ -237,7 +237,7 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
       assert.match(res.stdout, /fake-engine hi/);
       assert.deepEqual(requests, [ASSET_PATH]);
       assert.deepEqual(cacheEntries(res.home), cachedEntries);
-      assert.deepEqual(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'impeccable')), PAYLOAD);
+      assert.deepEqual(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'platypus')), PAYLOAD);
     });
   }
 
@@ -253,15 +253,15 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
   it('accepts the x64 digest for a cached engine on Windows on ARM, like the launchers', async () => {
     const posing = "Object.defineProperty(process,'platform',{value:'win32'});Object.defineProperty(process,'arch',{value:'arm64'});";
     const res = await runShim(['hi'], {
-      line: `${VERSION} impeccable-windows-x64.exe ${DIGEST}`,
+      line: `${VERSION} platypus-windows-x64.exe ${DIGEST}`,
       cached: PAYLOAD,
-      exe: 'impeccable.exe',
+      exe: 'platypus.exe',
       nodeOptions: `--import=data:text/javascript,${encodeURIComponent(posing)}`,
     });
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /fake-engine hi/);
     assert.deepEqual(requests, []);
-    assert.equal(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'impeccable.exe.verified'), 'utf8').trim(), `${DIGEST} ${PAYLOAD.length}`);
+    assert.equal(fs.readFileSync(path.join(res.home, 'bin', VERSION, 'platypus.exe.verified'), 'utf8').trim(), `${DIGEST} ${PAYLOAD.length}`);
   });
 
   it('answers --version and -v from its own package.json without touching a binary', async () => {
@@ -275,12 +275,12 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
     }
   });
 
-  it('prefers IMPECCABLE_BIN and never downloads', async () => {
+  it('prefers PLATYPUS_BIN and never downloads', async () => {
     const { dir, shim } = stageShim();
     const bin = path.join(dir, 'preinstalled');
     fs.writeFileSync(bin, '#!/bin/sh\necho "preinstalled $*"\n', { mode: 0o755 });
     const res = await run(shim, ['hi'], {
-      ...process.env, IMPECCABLE_HOME: dir, IMPECCABLE_DOWNLOAD_BASE: base, IMPECCABLE_BIN: bin,
+      ...process.env, PLATYPUS_HOME: dir, PLATYPUS_DOWNLOAD_BASE: base, PLATYPUS_BIN: bin,
     });
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /preinstalled hi/);
@@ -301,12 +301,12 @@ describe('npm shim download verification', { skip: process.platform === 'win32' 
       `${JSON.stringify({ name: PLATFORM_PKG, version: VERSION }, null, 2)}\n`,
     );
     fs.writeFileSync(
-      path.join(pkgDir, 'bin', 'impeccable'),
+      path.join(pkgDir, 'bin', 'platypus'),
       '#!/bin/sh\necho "from-platform-package $*"\n',
       { mode: 0o755 },
     );
-    const env = { ...process.env, IMPECCABLE_HOME: dir, IMPECCABLE_DOWNLOAD_BASE: base };
-    delete env.IMPECCABLE_BIN;
+    const env = { ...process.env, PLATYPUS_HOME: dir, PLATYPUS_DOWNLOAD_BASE: base };
+    delete env.PLATYPUS_BIN;
     const res = await run(shim, ['hi'], env);
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /from-platform-package hi/);

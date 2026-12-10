@@ -1,5 +1,5 @@
 [package]
-name = "impeccable-foundation"
+name = "platypus-foundation"
 version.workspace = true
 edition = "2021"
 # The helpers and plain-data types every rule check is written against.

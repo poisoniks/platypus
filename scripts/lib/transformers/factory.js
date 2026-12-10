@@ -84,7 +84,7 @@ function buildOpenAIMetadata(skill) {
     interface: {
       display_name: displayName,
       short_description: summarizeDescription(skill.description),
-      default_prompt: `Use ${displayName} to redesign, critique, audit, or polish this frontend.`,
+      default_prompt: `Use ${displayName} to design, critique, audit, or harden this backend.`,
     },
   };
 }
@@ -369,7 +369,7 @@ export function createTransformer(config) {
         const degradedDir = path.join(skillDir, 'reference', 'degraded');
         ensureDir(degradedDir);
         for (const agent of skill.agents) {
-          const role = agent.name.replace(/^impeccable-/, '');
+          const role = agent.name.replace(/^platypus-/, '');
           const body = renderAgentBody(agent, { providerTags, placeholderKey, allSkillNames, scriptsPath, emitDir: degradedDir, skillDir });
           const content = `${DEGRADED_PREAMBLE}\n\n${body.replace(/^\s+/, '')}`;
           writeFile(path.join(degradedDir, `${role}.md`), content);

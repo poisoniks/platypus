@@ -7,10 +7,10 @@ import path from 'node:path';
 import { buildClaudePluginHooksManifest } from '../scripts/lib/transformers/hooks.js';
 
 it('runs the shared plugin commandWindows from Windows shells with a spaced plugin path', { skip: process.platform !== 'win32' }, () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-hook-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-hook-'));
   const pluginRoot = path.join(temp, 'plugin with spaces æø');
-  const scripts = path.join(pluginRoot, 'skills', 'impeccable', 'scripts');
-  const launcher = path.join(scripts, 'impeccable.cmd');
+  const scripts = path.join(pluginRoot, 'skills', 'platypus', 'scripts');
+  const launcher = path.join(scripts, 'platypus.cmd');
   fs.mkdirSync(scripts, { recursive: true });
   const template = buildClaudePluginHooksManifest().hooks.PostToolUse[0].hooks[0].commandWindows;
   const command = template.replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot);

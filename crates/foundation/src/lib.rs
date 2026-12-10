@@ -1,4 +1,4 @@
-//! impeccable-foundation: the helper layer of the impeccable engine. It carries
+//! platypus-foundation: the helper layer of the platypus engine. It carries
 //! the JS runtime semantics the port depends on (number and string
 //! formatting, trig, regex fragments), colour maths, the rule registry,
 //! inline-ignore handling, page and font helpers, the plain-data types
@@ -6,7 +6,7 @@
 //! point downstream crates add rules through.
 //!
 //! What is NOT here is the rule logic: the `check_*` and `scan_*` functions
-//! and their heuristics live in `impeccable-core`.
+//! and their heuristics live in `platypus-core`.
 
 pub mod color;
 pub mod constants;

@@ -170,19 +170,19 @@ describe('createTransformer factory', () => {
     };
     const transform = createTransformer(config);
     const skills = [{
-      name: 'impeccable',
+      name: 'platypus',
       description: 'Test',
       body: 'Body',
       scripts: [{
         name: 'example.mjs',
         content: [
-          "export const IMPECCABLE_COMMAND_PREFIX = '/'; // @impeccable-provider-command-prefix",
-          "export const IMPECCABLE_PROVIDER_ID = 'source'; // @impeccable-provider-id",
-          'const command = `${IMPECCABLE_COMMAND_PREFIX}impeccable polish`;',
-          'const hint = "Run /impeccable audit";',
-          'const hook = ".github/hooks/impeccable.json";',
-          'const runtime = "/src/lib/impeccable/__runtime.js";',
-          'const regex = /impeccable\\b/gi;',
+          "export const PLATYPUS_COMMAND_PREFIX = '/'; // @platypus-provider-command-prefix",
+          "export const PLATYPUS_PROVIDER_ID = 'source'; // @platypus-provider-id",
+          'const command = `${PLATYPUS_COMMAND_PREFIX}platypus polish`;',
+          'const hint = "Run /platypus audit";',
+          'const hook = ".github/hooks/platypus.json";',
+          'const runtime = "/src/lib/platypus/__runtime.js";',
+          'const regex = /platypus\\b/gi;',
         ].join('\n'),
       }],
     }];
@@ -190,16 +190,16 @@ describe('createTransformer factory', () => {
     transform(skills, TEST_DIR);
 
     const script = fs.readFileSync(
-      path.join(TEST_DIR, 'codex/.test/skills/impeccable/scripts/example.mjs'),
+      path.join(TEST_DIR, 'codex/.test/skills/platypus/scripts/example.mjs'),
       'utf-8',
     );
-    expect(script).toContain('IMPECCABLE_COMMAND_PREFIX = "$"');
-    expect(script).toContain('IMPECCABLE_PROVIDER_ID = "codex"');
-    expect(script).toContain('`${IMPECCABLE_COMMAND_PREFIX}impeccable polish`');
-    expect(script).toContain('"Run /impeccable audit"');
-    expect(script).toContain('".github/hooks/impeccable.json"');
-    expect(script).toContain('"/src/lib/impeccable/__runtime.js"');
-    expect(script).toContain('/impeccable\\b/gi');
+    expect(script).toContain('PLATYPUS_COMMAND_PREFIX = "$"');
+    expect(script).toContain('PLATYPUS_PROVIDER_ID = "codex"');
+    expect(script).toContain('`${PLATYPUS_COMMAND_PREFIX}platypus polish`');
+    expect(script).toContain('"Run /platypus audit"');
+    expect(script).toContain('".github/hooks/platypus.json"');
+    expect(script).toContain('"/src/lib/platypus/__runtime.js"');
+    expect(script).toContain('/platypus\\b/gi');
   });
 
   test('should clean existing directory before writing', () => {

@@ -1,6 +1,6 @@
 {
   "init": {
-    "description": "Sets up a project for impeccable. Runs a multi-round discovery interview when context is missing and writes project context; then recommends the best commands to run next. Every other command reads these files before doing work. Use once per project.",
+    "description": "Sets up a project for platypus. Runs a multi-round discovery interview when context is missing and writes project context; then recommends the best commands to run next. Every other command reads these files before doing work. Use once per project.",
     "argumentHint": ""
   },
   "document": {

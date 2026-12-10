@@ -189,7 +189,7 @@ describe('generateYamlFrontmatter', () => {
 
   test('should quote strings containing colon-space (breaks plain scalars)', () => {
     const data = {
-      name: 'impeccable',
+      name: 'platypus',
       description: 'Design fluency. Also handles: critique, audit. Commands: craft, polish.'
     };
 
@@ -447,11 +447,11 @@ Audit the code.`;
 
   test('should read skill with reference files', () => {
     const skillContent = `---
-name: impeccable
-description: Impeccable design skill
+name: platypus
+description: Platypus design skill
 ---
 
-Impeccable design instructions.`;
+Platypus design instructions.`;
 
     const skillDir = path.join(testRootDir, 'skill');
     ensureDir(skillDir);
@@ -471,7 +471,7 @@ Impeccable design instructions.`;
     expect(refNames).toEqual(['color', 'typography']);
   });
 
-  test('should fall back to "impeccable" when frontmatter has no name', () => {
+  test('should fall back to "platypus" when frontmatter has no name', () => {
     const skillDir = path.join(testRootDir, 'skill');
     ensureDir(skillDir);
     fs.writeFileSync(path.join(skillDir, 'SKILL.src.md'), 'Just body, no frontmatter.');
@@ -479,7 +479,7 @@ Impeccable design instructions.`;
     const { skills } = readSourceFiles(testRootDir);
 
     expect(skills).toHaveLength(1);
-    expect(skills[0].name).toBe('impeccable');
+    expect(skills[0].name).toBe('platypus');
   });
 
   test('should ignore non-md files in skill/reference', () => {
@@ -631,8 +631,8 @@ describe('replacePlaceholders', () => {
     expect(result).toBe('Commands: /audit, /polish, /optimize');
   });
 
-  test('should exclude impeccable from {{available_commands}}', () => {
-    const result = replacePlaceholders('Commands: {{available_commands}}', 'claude-code', ['audit', 'impeccable', 'polish']);
+  test('should exclude platypus from {{available_commands}}', () => {
+    const result = replacePlaceholders('Commands: {{available_commands}}', 'claude-code', ['audit', 'platypus', 'polish']);
     expect(result).toBe('Commands: /audit, /polish');
   });
 
@@ -641,13 +641,13 @@ describe('replacePlaceholders', () => {
     expect(result).toBe('Commands: /audit, /polish');
   });
 
-  test('lists /impeccable sub-commands for {{available_commands}} when no command names are passed', () => {
+  test('lists /platypus sub-commands for {{available_commands}} when no command names are passed', () => {
     // v3.0 single-skill architecture: with no command names, the list falls back
-    // to the IMPECCABLE_SUB_COMMANDS sub-commands rendered as `/impeccable <sub>`.
+    // to the PLATYPUS_SUB_COMMANDS sub-commands rendered as `/platypus <sub>`.
     const result = replacePlaceholders('Commands: {{available_commands}}', 'claude-code', []);
-    expect(result.startsWith('Commands: /impeccable ')).toBe(true);
-    expect(result).toContain('/impeccable audit');
-    expect(result).toContain('/impeccable polish');
+    expect(result.startsWith('Commands: /platypus ')).toBe(true);
+    expect(result).toContain('/platypus audit');
+    expect(result).toContain('/platypus polish');
   });
 
   test('should replace multiple placeholders in the same string', () => {
@@ -667,39 +667,39 @@ describe('replacePlaceholders', () => {
 
   test('should replace Codex command invocations without rewriting paths', () => {
     const source = [
-      'Run /impeccable audit.',
-      'Use `/impeccable polish` next.',
-      '.github/hooks/impeccable.json',
-      '.codex/skills/impeccable/scripts/context.mjs',
-      'https://example.com/impeccable',
+      'Run /platypus audit.',
+      'Use `/platypus polish` next.',
+      '.github/hooks/platypus.json',
+      '.codex/skills/platypus/scripts/context.mjs',
+      'https://example.com/platypus',
     ].join('\n');
 
-    const result = replacePlaceholders(source, 'codex', [], ['impeccable']);
+    const result = replacePlaceholders(source, 'codex', [], ['platypus']);
 
-    expect(result).toContain('Run $impeccable audit.');
-    expect(result).toContain('Use `$impeccable polish` next.');
-    expect(result).toContain('.github/hooks/impeccable.json');
-    expect(result).toContain('.codex/skills/impeccable/scripts/context.mjs');
-    expect(result).toContain('https://example.com/impeccable');
+    expect(result).toContain('Run $platypus audit.');
+    expect(result).toContain('Use `$platypus polish` next.');
+    expect(result).toContain('.github/hooks/platypus.json');
+    expect(result).toContain('.codex/skills/platypus/scripts/context.mjs');
+    expect(result).toContain('https://example.com/platypus');
   });
 });
 
 describe('replaceScriptProviderMarker', () => {
   test('renders only the explicit provider declarations', () => {
     const source = [
-      "export const IMPECCABLE_COMMAND_PREFIX = '/'; // @impeccable-provider-command-prefix",
-      "export const IMPECCABLE_PROVIDER_ID = 'source'; // @impeccable-provider-id",
-      'const regex = /impeccable\\b/gi;',
-      "const runtime = '/src/lib/impeccable/__runtime.js';",
-      "const text = 'Run /impeccable audit';",
+      "export const PLATYPUS_COMMAND_PREFIX = '/'; // @platypus-provider-command-prefix",
+      "export const PLATYPUS_PROVIDER_ID = 'source'; // @platypus-provider-id",
+      'const regex = /platypus\\b/gi;',
+      "const runtime = '/src/lib/platypus/__runtime.js';",
+      "const text = 'Run /platypus audit';",
     ].join('\n');
 
     const result = replaceScriptProviderMarker(source, 'codex', 'agents');
 
-    expect(result).toContain('export const IMPECCABLE_COMMAND_PREFIX = "$";');
-    expect(result).toContain('export const IMPECCABLE_PROVIDER_ID = "agents";');
-    expect(result).toContain('const regex = /impeccable\\b/gi;');
-    expect(result).toContain("const runtime = '/src/lib/impeccable/__runtime.js';");
-    expect(result).toContain("const text = 'Run /impeccable audit';");
+    expect(result).toContain('export const PLATYPUS_COMMAND_PREFIX = "$";');
+    expect(result).toContain('export const PLATYPUS_PROVIDER_ID = "agents";');
+    expect(result).toContain('const regex = /platypus\\b/gi;');
+    expect(result).toContain("const runtime = '/src/lib/platypus/__runtime.js';");
+    expect(result).toContain("const text = 'Run /platypus audit';");
   });
 });

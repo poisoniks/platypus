@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'token-budget.json'), 'utf-8'));
 
 function tree(files, budget) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-budget-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-budget-'));
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
@@ -45,18 +45,18 @@ describe('token budget', () => {
 
   const bin = findEngineBinary();
   it('keeps what the engine prints to the agent under its caps', { skip: bin ? false : 'no engine binary' }, () => {
-    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-budget-project-'));
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-budget-home-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-budget-project-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-budget-home-'));
     try {
       fs.mkdirSync(path.join(project, 'src'));
-      fs.writeFileSync(path.join(project, 'PRODUCT.md'), '# Product\n\n<!-- impeccable:product-schema 2 -->\n\n## Platform\n\nweb\n\n## Users\n\nShop owners who check orders between customers.\n');
+      fs.writeFileSync(path.join(project, 'PRODUCT.md'), '# Product\n\n<!-- platypus:product-schema 2 -->\n\n## Platform\n\nweb\n\n## Users\n\nShop owners who check orders between customers.\n');
       fs.writeFileSync(path.join(project, 'DESIGN.md'), '---\nname: Ledger\ncolors:\n  ink: "#1a1a1a"\n---\n\n# Ledger\n\nQuiet paper and ink.\n');
       fs.writeFileSync(path.join(project, 'src', 'index.html'), '<main><h1>Orders</h1></main>\n');
       spawnSync('git', ['init', '-q'], { cwd: project });
       const env = {
-        PATH: process.env.PATH, HOME: home, USERPROFILE: home, IMPECCABLE_SKILL_DIR: path.join(ROOT, 'skill'),
-        IMPECCABLE_QUESTION_DISABLED: '1', CI: '1', IMPECCABLE_TELEMETRY_CHANNEL: 'test', IMPECCABLE_NO_TELEMETRY: '1',
-        IMPECCABLE_NO_STALENESS_CHECK: '1', IMPECCABLE_NO_UPDATE_CHECK: '1', IMPECCABLE_CREDENTIAL_STORE: 'file',
+        PATH: process.env.PATH, HOME: home, USERPROFILE: home, PLATYPUS_SKILL_DIR: path.join(ROOT, 'skill'),
+        PLATYPUS_QUESTION_DISABLED: '1', CI: '1', PLATYPUS_TELEMETRY_CHANNEL: 'test', PLATYPUS_NO_TELEMETRY: '1',
+        PLATYPUS_NO_STALENESS_CHECK: '1', PLATYPUS_NO_UPDATE_CHECK: '1', PLATYPUS_CREDENTIAL_STORE: 'file',
       };
       const run = (args, input) => spawnSync(bin, args, { cwd: project, env, input, encoding: 'utf-8' });
       const bytes = (out) => Buffer.byteLength(out, 'utf8');

@@ -13,7 +13,7 @@ fn mcp_name_collision_is_detected_through_injected_cli() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-    std::env::set_var("IMPECCABLE_CLAUDE_BIN", &script);
+    std::env::set_var("PLATYPUS_CLAUDE_BIN", &script);
     let mut s = spec("claude", root.clone());
     s.mcp_servers.push(McpServer {
         name: "taken".into(),
@@ -22,7 +22,7 @@ fn mcp_name_collision_is_detected_through_injected_cli() {
         env: Default::default(),
     });
     let err = sync_mcp(&s, None, &root).unwrap_err();
-    std::env::remove_var("IMPECCABLE_CLAUDE_BIN");
+    std::env::remove_var("PLATYPUS_CLAUDE_BIN");
     assert_eq!(err.0, "mcp_name_collision");
 }
 #[cfg(unix)]
@@ -39,7 +39,7 @@ fn recover_rolls_back_after_mcp_add_boundary() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-    std::env::set_var("IMPECCABLE_CLAUDE_BIN", &script);
+    std::env::set_var("PLATYPUS_CLAUDE_BIN", &script);
     std::env::set_var("MCP_STATE", root.join("mcp-state.json"));
     let mut s = spec("claude", root.clone());
     s.instruction = None;
@@ -54,7 +54,7 @@ fn recover_rolls_back_after_mcp_add_boundary() {
     TEST_FAILPOINT.with(|v| v.set(None));
     assert_eq!(applied.unwrap_err().0, "injected_failure");
     let result = recover(&home, &installation_id(&s)).unwrap();
-    std::env::remove_var("IMPECCABLE_CLAUDE_BIN");
+    std::env::remove_var("PLATYPUS_CLAUDE_BIN");
     std::env::remove_var("MCP_STATE");
     assert_eq!(result["state"], "rolled-back");
     assert!(!home
@@ -71,7 +71,7 @@ fn mcp_identical_server_claims_are_shared_until_last_undo() {
     set_fake_claude(&script, &state);
     let mut a = spec("claude", root.clone());
     a.instruction = None;
-    a.owner = "impeccable-design".into();
+    a.owner = "platypus-arch".into();
     a.mcp_servers.push(McpServer {
         name: "shared".into(),
         command: "server".into(),
@@ -82,7 +82,7 @@ fn mcp_identical_server_claims_are_shared_until_last_undo() {
     let ja = apply(&a, None, &home, &pa, None).unwrap();
     write_journal(&pa, &ja).unwrap();
     let mut b = a.clone();
-    b.owner = "impeccable-loop".into();
+    b.owner = "platypus-loop".into();
     let pb = home.join(format!("{}.json", installation_id(&b)));
     let jb = apply(&b, None, &home, &pb, None).unwrap();
     write_journal(&pb, &jb).unwrap();
@@ -116,7 +116,7 @@ fn shared_mcp_drift_is_reported_even_when_releasing_one_claim() {
     set_fake_claude(&script, &state);
     let mut a = spec("claude", root.clone());
     a.instruction = None;
-    a.owner = "impeccable-design".into();
+    a.owner = "platypus-arch".into();
     a.mcp_servers.push(McpServer {
         name: "shared-drift".into(),
         command: "original".into(),
@@ -127,7 +127,7 @@ fn shared_mcp_drift_is_reported_even_when_releasing_one_claim() {
     let ja = apply(&a, None, &home, &pa, None).unwrap();
     write_journal(&pa, &ja).unwrap();
     let mut b = a.clone();
-    b.owner = "impeccable-loop".into();
+    b.owner = "platypus-loop".into();
     let pb = home.join(format!("{}.json", installation_id(&b)));
     let jb = apply(&b, None, &home, &pb, None).unwrap();
     write_journal(&pb, &jb).unwrap();
@@ -161,7 +161,7 @@ fn mcp_same_name_different_owner_configuration_is_refused() {
     let ja = apply(&a, None, &home, &pa, None).unwrap();
     write_journal(&pa, &ja).unwrap();
     let mut b = a.clone();
-    b.owner = "impeccable-design".into();
+    b.owner = "platypus-arch".into();
     b.mcp_servers[0].command = "different".into();
     assert_eq!(
         apply(&b, None, &home, &home.join("b"), None).unwrap_err().0,
@@ -216,7 +216,7 @@ fn codex_mcp_uses_json_get_and_removes_the_verified_configuration() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-    std::env::set_var("IMPECCABLE_CODEX_BIN", &script);
+    std::env::set_var("PLATYPUS_CODEX_BIN", &script);
     std::env::set_var("MCP_STATE", &state);
     let mut s = spec("codex", root.clone());
     s.instruction = None;
@@ -236,7 +236,7 @@ fn codex_mcp_uses_json_get_and_removes_the_verified_configuration() {
     let result = undo(&s, Some(&journal), &home).unwrap();
     assert_eq!(result["conflicts"], json!([]));
     assert_eq!(mcp_get(&s, "codex-server").unwrap(), None);
-    std::env::remove_var("IMPECCABLE_CODEX_BIN");
+    std::env::remove_var("PLATYPUS_CODEX_BIN");
     std::env::remove_var("MCP_STATE");
 }
 #[cfg(unix)]
@@ -252,7 +252,7 @@ fn codex_mcp_collision_uses_json_get() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-    std::env::set_var("IMPECCABLE_CODEX_BIN", &script);
+    std::env::set_var("PLATYPUS_CODEX_BIN", &script);
     let mut s = spec("codex", root.clone());
     s.instruction = None;
     s.mcp_servers.push(McpServer {
@@ -262,6 +262,6 @@ fn codex_mcp_collision_uses_json_get() {
         env: Default::default(),
     });
     let error = sync_mcp(&s, None, &root).unwrap_err();
-    std::env::remove_var("IMPECCABLE_CODEX_BIN");
+    std::env::remove_var("PLATYPUS_CODEX_BIN");
     assert_eq!(error.0, "mcp_name_collision");
 }

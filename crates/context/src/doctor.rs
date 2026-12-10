@@ -1,4 +1,4 @@
-//! JS: doctor.mjs -> `impeccable doctor`
+//! JS: doctor.mjs -> `platypus doctor`
 
 use crate::artifact_schema::{read_product_schema_version, stamp_product_schema, PRODUCT_SCHEMA_VERSION};
 use crate::context::*;
@@ -7,7 +7,7 @@ use crate::staleness::*;
 use crate::staleness_deep::*;
 use crate::target_args::{parse_target_options, TargetOptions};
 use crate::util::{exists, json_pretty, opt_string, Env};
-use impeccable_common::Io;
+use platypus_common::Io;
 use serde_json::{Map, Value};
 
 struct Flags {
@@ -33,11 +33,11 @@ fn parse_args(argv: &[String]) -> Result<(Flags, TargetOptions), String> {
 
 fn usage() -> String {
     [
-        "Usage: impeccable doctor [--json] [--fix] [--target <path>]",
+        "Usage: platypus doctor [--json] [--fix] [--target <path>]",
         "",
-        "Report drift between this project's Impeccable artifacts and what the",
+        "Report drift between this project's Platypus artifacts and what the",
         "installed version reads: PRODUCT.md, DESIGN.md and its sidecar,",
-        ".impeccable/config.json, surface briefs, and the design hook.",
+        ".platypus/config.json, surface briefs, and the design hook.",
         "",
         "  --json           Emit findings as JSON.",
         "  --fix            Apply the mechanical migrations (severity \"auto\") only.",
@@ -60,7 +60,7 @@ fn read_project_root_patterns(repo_root: &str) -> Vec<String> {
     if repo_root.is_empty() {
         return vec![];
     }
-    read_impeccable_project_roots(repo_root)
+    read_platypus_project_roots(repo_root)
 }
 
 fn collect(cwd: &str, target: &TargetOptions, env: &Env, provider: &crate::provider::Provider) -> Report {
@@ -174,7 +174,7 @@ fn apply_fixes(report: &Report) -> Fixes {
                         skipped.push((entry.id.clone(), format!("could not write {}", rel(&abs, &report.project_root))));
                     }
                 }
-                None => skipped.push((entry.id.clone(), "the gate entry is not in the launcher form; run `impeccable hooks on`".to_string())),
+                None => skipped.push((entry.id.clone(), "the gate entry is not in the launcher form; run `platypus hooks on`".to_string())),
             }
             continue;
         }
@@ -199,7 +199,7 @@ fn apply_fixes(report: &Report) -> Fixes {
 fn render_text(report: &Report, fixes: Option<&Fixes>, cwd: &str, command: &str, self_cmd: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     let pr = rel(&report.project_root, cwd);
-    lines.push(format!("Impeccable doctor: {}", if pr.is_empty() { "." } else { &pr }));
+    lines.push(format!("Platypus doctor: {}", if pr.is_empty() { "." } else { &pr }));
     if report.ctx.is_monorepo {
         let rr = rel(&report.ctx.repo_root, cwd);
         lines.push(format!("Monorepo, repo root {}.", if rr.is_empty() { "." } else { &rr }));
@@ -261,29 +261,29 @@ fn render_text(report: &Report, fixes: Option<&Fixes>, cwd: &str, command: &str,
 }
 
 /// The printed fix command spells the launcher when the launcher exported
-/// IMPECCABLE_SELF, and the plain `impeccable` verb otherwise.
+/// PLATYPUS_SELF, and the plain `platypus` verb otherwise.
 fn self_cmd(env: &Env) -> String {
-    env.get("IMPECCABLE_SELF")
+    env.get("PLATYPUS_SELF")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
-        .map(|v| impeccable_common::launcher::spell_self(&v))
-        .unwrap_or_else(|| "impeccable".to_string())
+        .map(|v| platypus_common::launcher::spell_self(&v))
+        .unwrap_or_else(|| "platypus".to_string())
 }
 
 /// The text report for the installs at `skill_dirs`, for a caller that does
-/// not run from one of them. `impeccable update` runs from the npm shim, where
+/// not run from one of them. `platypus update` runs from the npm shim, where
 /// the provider detects as `source` and the hook checks are skipped, so each
 /// skill folder names its own provider here, and a provider id exported in
 /// the caller's shell is dropped: kept, it would make every pass check the
 /// same harness. The findings are the same for every harness except the hook
 /// ones, so the reports merge into one. Returns the report and the first
-/// folder's `<prefix>impeccable` command.
+/// folder's `<prefix>platypus` command.
 pub fn report_for_skills(skill_dirs: &[String], cwd: &str, env: &Env) -> Option<(String, String)> {
     let mut merged: Option<(Report, String)> = None;
     for dir in skill_dirs {
         let mut env = env.clone();
-        env.insert("IMPECCABLE_SKILL_DIR".to_string(), dir.clone());
-        env.remove("IMPECCABLE_PROVIDER_ID");
+        env.insert("PLATYPUS_SKILL_DIR".to_string(), dir.clone());
+        env.remove("PLATYPUS_PROVIDER_ID");
         let provider = crate::provider::detect(&env, cwd);
         let report = collect(cwd, &TargetOptions::default(), &env, &provider);
         match &mut merged {
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn compacted_design_with_large_frontmatter_does_not_need_compacting_again() {
-        let root = std::env::temp_dir().join(format!("impeccable-doctor-compact-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("platypus-doctor-compact-{}", std::process::id()));
         let dir = root.join("site");
         std::fs::create_dir_all(&dir).unwrap();
         let colors: String = (0..60).map(|n| format!("  tone-{n:02}: \"oklch(0.5 0.04 {n})\"\n")).collect();
@@ -390,7 +390,7 @@ mod tests {
         let missing = collect(&cwd, &target, &env, &provider);
         assert!(!missing.findings.iter().any(|f| f.id == "design-md-sprawl"));
         let finding = missing.findings.iter().find(|f| f.id == "design-archive-missing").unwrap();
-        assert!(finding.summary.contains(".impeccable/design-full.md"));
+        assert!(finding.summary.contains(".platypus/design-full.md"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

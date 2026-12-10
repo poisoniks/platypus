@@ -5,7 +5,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::process::Command;
 
 fn command_with_non_utf8_env() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_impeccable"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_platypus"));
     command.env("ABBR_TIPS_PROMPT", OsString::from_vec(vec![0xff]));
     command
 }
@@ -26,7 +26,7 @@ fn context_ignores_non_utf8_environment_values() {
 
 #[test]
 fn detect_ignores_non_utf8_environment_values() {
-    let dir = std::env::temp_dir().join(format!("impeccable-non-utf8-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-non-utf8-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let fixture = dir.join("sample.css");

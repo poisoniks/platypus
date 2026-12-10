@@ -59,7 +59,7 @@ pub fn check(root: &Path, env: &HashMap<String, String>) -> Report {
         return Report::default();
     }
     let now = unix_now();
-    let path = impeccable_common::impeccable_home(env)
+    let path = platypus_common::platypus_home(env)
         .map(|h| h.join("foundations-registry.json"));
     let mut cache = path.as_deref().map(read_cache).unwrap_or_default();
     let stale: Vec<String> = deps
@@ -73,7 +73,7 @@ pub fn check(root: &Path, env: &HashMap<String, String>) -> Report {
         .collect();
     if !stale.is_empty() {
         let base = env
-            .get("IMPECCABLE_NPM_REGISTRY")
+            .get("PLATYPUS_NPM_REGISTRY")
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('/').to_string())
             .unwrap_or_else(|| REGISTRY.to_string());
@@ -408,7 +408,7 @@ fn ask(base: &str, names: Vec<String>) -> Vec<(String, Answer)> {
     let deadline = Instant::now() + BUDGET;
     let agent = ureq::AgentBuilder::new()
         .timeout(REQUEST)
-        .user_agent("impeccable-foundations")
+        .user_agent("platypus-foundations")
         .build();
     let (tx, rx) = mpsc::channel::<(String, Option<Answer>)>();
     for _ in 0..WORKERS.min(total) {

@@ -1,6 +1,6 @@
 //! How printed commands spell the Windows `.cmd` launcher (issue #744).
 //!
-//! `IMPECCABLE_SELF` is the launcher path the binary names in the commands it
+//! `PLATYPUS_SELF` is the launcher path the binary names in the commands it
 //! prints. When that path is the `.cmd` launcher and the printed spelling has
 //! to be quoted, PowerShell parses `"<path>" <verb>` as a string expression
 //! and fails with `Unexpected token '<verb>'`. The call operator runs it. The
@@ -9,9 +9,9 @@
 //! named `$work` would be rewritten before the launcher is found. Inside the
 //! literal only a single quote is special, and doubling it escapes it.
 //!
-//! The rule keys on the `.cmd` suffix, not on the OS: only `impeccable.cmd`
+//! The rule keys on the `.cmd` suffix, not on the OS: only `platypus.cmd`
 //! exports a `.cmd` self path, and it only runs on a Windows shell without
-//! sh. The sh launcher, the npm shim's `npx impeccable`, and unquoted paths
+//! sh. The sh launcher, the npm shim's `npx @poisoniks/platypus`, and unquoted paths
 //! keep their spelling.
 
 /// True when `value` names the Windows `.cmd` launcher. Compares bytes, so a
@@ -59,9 +59,9 @@ pub fn spell_self(raw: &str) -> String {
     }
 }
 
-/// How a printed command spells `IMPECCABLE_SELF`. The skill launcher exports
+/// How a printed command spells `PLATYPUS_SELF`. The skill launcher exports
 /// a raw filename (`is_file`); one with characters a shell would split or
-/// expand is quoted. A command prefix such as `npx impeccable` is not a file
+/// expand is quoted. A command prefix such as `npx @poisoniks/platypus` is not a file
 /// and stays as it is.
 pub fn printed_self(value: &str, is_file: bool) -> String {
     let plain = value.bytes().all(|b| {
@@ -84,10 +84,10 @@ mod tests {
 
     #[test]
     fn recognises_only_the_cmd_launcher() {
-        assert!(is_cmd_launcher(r"C:\Users\A B\skill\scripts\impeccable.cmd"));
-        assert!(is_cmd_launcher("C:/skill/scripts/IMPECCABLE.CMD"));
-        assert!(!is_cmd_launcher("/Users/a b/skill/scripts/impeccable"));
-        assert!(!is_cmd_launcher("npx impeccable"));
+        assert!(is_cmd_launcher(r"C:\Users\A B\skill\scripts\platypus.cmd"));
+        assert!(is_cmd_launcher("C:/skill/scripts/PLATYPUS.CMD"));
+        assert!(!is_cmd_launcher("/Users/a b/skill/scripts/platypus"));
+        assert!(!is_cmd_launcher("npx @poisoniks/platypus"));
         assert!(!is_cmd_launcher(".cmd"));
     }
 
@@ -98,39 +98,39 @@ mod tests {
             assert!(!is_cmd_launcher(value), "{value}");
             assert_eq!(spell_self(value), value);
         }
-        assert!(is_cmd_launcher(r"C:\Users\工具\impeccable.cmd"));
-        assert_eq!(spell_self(r"C:\Users\工具 箱\impeccable.cmd"), r"& 'C:\Users\工具 箱\impeccable.cmd'");
+        assert!(is_cmd_launcher(r"C:\Users\工具\platypus.cmd"));
+        assert_eq!(spell_self(r"C:\Users\工具 箱\platypus.cmd"), r"& 'C:\Users\工具 箱\platypus.cmd'");
     }
 
     #[test]
     fn quoted_cmd_becomes_a_powershell_literal_call() {
-        let raw = r"C:\Users\A B\impeccable.cmd";
+        let raw = r"C:\Users\A B\platypus.cmd";
         assert_eq!(with_call_operator(raw, format!("\"{raw}\"")), format!("& '{raw}'"));
         // The caller's own escaping (doubled backslashes) is not carried over.
-        assert_eq!(with_call_operator(raw, r#""C:\\Users\\A B\\impeccable.cmd""#.into()), format!("& '{raw}'"));
+        assert_eq!(with_call_operator(raw, r#""C:\\Users\\A B\\platypus.cmd""#.into()), format!("& '{raw}'"));
         // Unquoted, or the sh launcher quoted for sh: unchanged.
-        assert_eq!(with_call_operator(r"C:\x\impeccable.cmd", r"C:\x\impeccable.cmd".into()), r"C:\x\impeccable.cmd");
-        assert_eq!(with_call_operator("/a b/impeccable", "'/a b/impeccable'".into()), "'/a b/impeccable'");
-        assert_eq!(with_call_operator("/a b/impeccable", "\"/a b/impeccable\"".into()), "\"/a b/impeccable\"");
+        assert_eq!(with_call_operator(r"C:\x\platypus.cmd", r"C:\x\platypus.cmd".into()), r"C:\x\platypus.cmd");
+        assert_eq!(with_call_operator("/a b/platypus", "'/a b/platypus'".into()), "'/a b/platypus'");
+        assert_eq!(with_call_operator("/a b/platypus", "\"/a b/platypus\"".into()), "\"/a b/platypus\"");
     }
 
     #[test]
     fn powershell_metacharacters_stay_literal() {
         // `$` and backticks are inert in a single-quoted literal; quotes double.
-        assert_eq!(powershell_call(r"C:\Users\A B\$work\impeccable.cmd"), r"& 'C:\Users\A B\$work\impeccable.cmd'");
-        assert_eq!(powershell_call(r"C:\a `b\impeccable.cmd"), r"& 'C:\a `b\impeccable.cmd'");
-        assert_eq!(powershell_call(r"C:\Users\O'Brien X\impeccable.cmd"), r"& 'C:\Users\O''Brien X\impeccable.cmd'");
-        assert_eq!(powershell_call("C:\\a \u{2019}b\\impeccable.cmd"), "& 'C:\\a \u{2019}\u{2019}b\\impeccable.cmd'");
+        assert_eq!(powershell_call(r"C:\Users\A B\$work\platypus.cmd"), r"& 'C:\Users\A B\$work\platypus.cmd'");
+        assert_eq!(powershell_call(r"C:\a `b\platypus.cmd"), r"& 'C:\a `b\platypus.cmd'");
+        assert_eq!(powershell_call(r"C:\Users\O'Brien X\platypus.cmd"), r"& 'C:\Users\O''Brien X\platypus.cmd'");
+        assert_eq!(powershell_call("C:\\a \u{2019}b\\platypus.cmd"), "& 'C:\\a \u{2019}\u{2019}b\\platypus.cmd'");
     }
 
     #[test]
     fn raw_spelling_quotes_only_a_spaced_cmd_path() {
-        assert_eq!(spell_self(r"C:\Users\A B\impeccable.cmd"), r"& 'C:\Users\A B\impeccable.cmd'");
-        assert_eq!(spell_self(r"C:\skill\impeccable.cmd"), r"C:\skill\impeccable.cmd");
-        assert_eq!(spell_self("/Users/a b/skill/scripts/impeccable"), "/Users/a b/skill/scripts/impeccable");
-        assert_eq!(spell_self("npx impeccable"), "npx impeccable");
+        assert_eq!(spell_self(r"C:\Users\A B\platypus.cmd"), r"& 'C:\Users\A B\platypus.cmd'");
+        assert_eq!(spell_self(r"C:\skill\platypus.cmd"), r"C:\skill\platypus.cmd");
+        assert_eq!(spell_self("/Users/a b/skill/scripts/platypus"), "/Users/a b/skill/scripts/platypus");
+        assert_eq!(spell_self("npx @poisoniks/platypus"), "npx @poisoniks/platypus");
         // Already spelled: never double-wrapped.
-        let spelled = spell_self(r"C:\A B\impeccable.cmd");
+        let spelled = spell_self(r"C:\A B\platypus.cmd");
         assert_eq!(spell_self(&spelled), spelled);
     }
 }

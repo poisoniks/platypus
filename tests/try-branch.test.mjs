@@ -32,13 +32,13 @@ describe('try-branch', () => {
   test('skillPaths lists the skill folders link creates, not their contents', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'try-branch-'));
     try {
-      for (const rel of ['.claude/skills/impeccable', '.agents/skills/impeccable', 'workspace/custom-skills/impeccable']) {
+      for (const rel of ['.claude/skills/platypus', '.agents/skills/platypus', 'workspace/custom-skills/platypus']) {
         fs.mkdirSync(path.join(root, rel, 'reference'), { recursive: true });
         fs.writeFileSync(path.join(root, rel, 'SKILL.md'), '---\n---\n');
         fs.writeFileSync(path.join(root, rel, 'reference', 'SKILL.md'), 'nested, never a separate link');
       }
       fs.writeFileSync(path.join(root, 'README.txt'), 'x');
-      assert.deepEqual(skillPaths(root).map((p) => p.replaceAll('\\', '/')), ['.agents/skills/impeccable', '.claude/skills/impeccable', 'workspace/custom-skills/impeccable']);
+      assert.deepEqual(skillPaths(root).map((p) => p.replaceAll('\\', '/')), ['.agents/skills/platypus', '.claude/skills/platypus', 'workspace/custom-skills/platypus']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -67,8 +67,8 @@ describe('try-branch', () => {
       fs.mkdirSync(path.join(root, 'apps/web'), { recursive: true });
       assert.equal(gitRoot(path.join(root, 'apps/web')), root);
       fs.mkdirSync(path.join(root, 'u/.opencode/commands'), { recursive: true });
-      fs.writeFileSync(path.join(root, 'u/.opencode/commands/impeccable.md'), 'x');
-      assert.deepEqual(commandFiles(path.join(root, 'u'), ['.opencode', '.claude']).map((p) => p.replaceAll('\\', '/')), ['.opencode/commands/impeccable.md']);
+      fs.writeFileSync(path.join(root, 'u/.opencode/commands/platypus.md'), 'x');
+      assert.deepEqual(commandFiles(path.join(root, 'u'), ['.opencode', '.claude']).map((p) => p.replaceAll('\\', '/')), ['.opencode/commands/platypus.md']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

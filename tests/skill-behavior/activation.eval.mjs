@@ -5,9 +5,9 @@
  * Harnesses put every installed skill's name and description into every
  * session; the model decides from that line alone whether to load the skill.
  * This eval simulates that decision. The system prompt lists twelve skills
- * (impeccable plus the eleven neighbours in activation-cases.mjs), the user
+ * (platypus plus the eleven neighbours in activation-cases.mjs), the user
  * message is one request, and the model has the Skill tool plus Read, Edit,
- * Write and Bash. An activation is a `Skill` call naming `impeccable`.
+ * Write and Bash. An activation is a `Skill` call naming `platypus`.
  * Starting the work directly or routing to another skill is a miss; that is
  * what the misses in issue #744 looked like (Read, then Edit, no Skill call).
  *
@@ -99,8 +99,8 @@ const GATES = {
 // Simulated harness
 // ---------------------------------------------------------------------------
 
-export function systemPrompt(impeccableDescription) {
-  const skills = [...COMPETITORS.slice(0, 5), ['impeccable', impeccableDescription], ...COMPETITORS.slice(5)];
+export function systemPrompt(platypusDescription) {
+  const skills = [...COMPETITORS.slice(0, 5), ['platypus', platypusDescription], ...COMPETITORS.slice(5)];
   // An empty description renders as the bare name, as Claude Code lists a skill it cut for budget.
   const listing = skills.map(([n, d]) => (d ? `- ${n}: ${d}` : `- ${n}`)).join('\n');
   return [
@@ -154,13 +154,13 @@ async function runOne(modelId, description, prompt, steps) {
         maxOutputTokens: 2048,
       });
       const calls = result.steps.flatMap((st) => st.toolCalls ?? []);
-      // A response can load several skills (frontend-dev, then impeccable).
-      // Any impeccable load counts; otherwise report the first skill named.
+      // A response can load several skills (frontend-dev, then platypus).
+      // Any platypus load counts; otherwise report the first skill named.
       const loaded = calls
         .filter((t) => t.toolName === 'Skill')
         .map((t) => String(t.input?.skill ?? '').replace(/^\//, ''));
       return {
-        skill: loaded.includes('impeccable') ? 'impeccable' : (loaded[0] ?? null),
+        skill: loaded.includes('platypus') ? 'platypus' : (loaded[0] ?? null),
         skillsLoaded: loaded,
         firstTool: calls[0]?.toolName ?? 'text',
         steps: result.steps.length,
@@ -212,7 +212,7 @@ export async function runEval({ models, variants, samples, steps, concurrency, c
 // Scoring and report
 // ---------------------------------------------------------------------------
 
-const fired = (r) => r.skill === 'impeccable';
+const fired = (r) => r.skill === 'platypus';
 
 export function score(results, model, variant) {
   const rs = results.filter((r) => !r.error && r.model === model && r.variant === variant);
@@ -223,7 +223,7 @@ export function score(results, model, variant) {
     tp: pos.filter(fired).length, positives: pos.length,
     fp: neg.filter(fired).length, negatives: neg.length,
     docTp: doc.filter(fired).length, documents: doc.length,
-    otherSkill: pos.filter((r) => r.skill && r.skill !== 'impeccable').length,
+    otherSkill: pos.filter((r) => r.skill && r.skill !== 'platypus').length,
     errors: results.filter((r) => r.error && r.model === model && r.variant === variant).length,
   };
 }

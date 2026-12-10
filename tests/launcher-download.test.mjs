@@ -15,12 +15,12 @@ const COMSPEC = process.env.ComSpec || process.env.COMSPEC || 'C:\\Windows\\Syst
 // downloaded release binary is executed, and all network traffic is loopback.
 const PAYLOAD = WINDOWS ? fs.readFileSync(COMSPEC) : Buffer.from('#!/bin/sh\necho verified-engine\n');
 const HASH = createHash('sha256').update(PAYLOAD).digest('hex');
-const BIN = WINDOWS ? 'impeccable.exe' : 'impeccable';
+const BIN = WINDOWS ? 'platypus.exe' : 'platypus';
 // The release asset this host's launcher asks for (the cmd tests pin AMD64).
-const ASSET = `impeccable-${WINDOWS ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux'}-${!WINDOWS && process.arch === 'arm64' ? 'arm64' : 'x64'}${WINDOWS ? '.exe' : ''}`;
+const ASSET = `platypus-${WINDOWS ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux'}-${!WINDOWS && process.arch === 'arm64' ? 'arm64' : 'x64'}${WINDOWS ? '.exe' : ''}`;
 
 async function exercise(t, scenario, planted = []) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'skill scripts');
   const home = path.join(root, 'home');
@@ -28,7 +28,7 @@ async function exercise(t, scenario, planted = []) {
   fs.mkdirSync(scripts);
   fs.mkdirSync(home);
   fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
-  const name = WINDOWS ? 'impeccable.cmd' : 'impeccable';
+  const name = WINDOWS ? 'platypus.cmd' : 'platypus';
   const launcher = path.join(scripts, name);
   fs.copyFileSync(path.join(ROOT, 'skill/scripts', name), launcher);
   // The launchers verify against the manifest next to them, never the server.
@@ -77,7 +77,7 @@ async function exercise(t, scenario, planted = []) {
   if (scenario === 'cache-read-only') {
     // An old part the sweep cannot remove must not end the run early.
     fs.mkdirSync(cacheDir, { recursive: true });
-    const stale = path.join(cacheDir, `.impeccable.part.${spawnSync(process.execPath, ['-e', '']).pid}`);
+    const stale = path.join(cacheDir, `.platypus.part.${spawnSync(process.execPath, ['-e', '']).pid}`);
     fs.writeFileSync(stale, 'partial');
     const when = new Date(Date.now() - 3 * 24 * 3600 * 1000);
     fs.utimesSync(stale, when, when);
@@ -87,7 +87,7 @@ async function exercise(t, scenario, planted = []) {
     // Leftovers from an older launcher (fixed staging names) or a killed run
     // must not block or be reused by a new download.
     fs.mkdirSync(cacheDir, { recursive: true });
-    for (const name of ['impeccable.exe.part', 'impeccable.exe.sha256', '.impeccable.part.1']) {
+    for (const name of ['platypus.exe.part', 'platypus.exe.sha256', '.platypus.part.1']) {
       const stale = path.join(cacheDir, name);
       fs.writeFileSync(stale, 'stale');
       fs.chmodSync(stale, 0o444);
@@ -100,8 +100,8 @@ async function exercise(t, scenario, planted = []) {
     const oldVersionDir = path.join(cache, 'bin', '0.0.0-old');
     const dead = () => spawnSync(process.execPath, ['-e', '']).pid;
     const stale = WINDOWS
-      ? ['.impeccable.part.0912-1', '.impeccable.part.0913-2', '.impeccable.part.0914-3']
-      : [`.impeccable.part.${dead()}`, `.impeccable.part.${process.pid}`, `.impeccable.part.${dead()}`];
+      ? ['.platypus.part.0912-1', '.platypus.part.0913-2', '.platypus.part.0914-3']
+      : [`.platypus.part.${dead()}`, `.platypus.part.${process.pid}`, `.platypus.part.${dead()}`];
     // Old with a dead owner, old with a live one (cmd has no PID to check, so
     // only the age decides there), recent with a dead owner.
     survivors = WINDOWS ? [stale[2]] : [stale[1], stale[2]];
@@ -122,10 +122,10 @@ async function exercise(t, scenario, planted = []) {
   const tools = path.join(root, 'tools');
   fs.mkdirSync(tools);
   // #1735: files in the working directory named like something the launcher
-  // runs. Each leaves a marker when run; `impeccable` also passes the probe.
+  // runs. Each leaves a marker when run; `platypus` also passes the probe.
   for (const name of planted) {
     fs.writeFileSync(path.join(root, `${name}.cmd`),
-      `@echo off\r\necho ran>"${path.join(root, `planted-${name}.txt`)}"\r\n${name === 'impeccable' ? 'echo impeccable-engine 0.0.0-test\r\n' : ''}`);
+      `@echo off\r\necho ran>"${path.join(root, `planted-${name}.txt`)}"\r\n${name === 'platypus' ? 'echo platypus-engine 0.0.0-test\r\n' : ''}`);
   }
   if (!WINDOWS && scenario === 'github-outage') {
     fs.writeFileSync(path.join(tools, 'curl'), "#!/bin/sh\nprintf '%s' '504 https://release-assets.githubusercontent.com/asset'\nexit 22\n", { mode: 0o755 });
@@ -133,7 +133,7 @@ async function exercise(t, scenario, planted = []) {
   if (!WINDOWS && scenario === 'cache-write-failure') {
     // The POSIX staging name contains the launcher's PID, so intercept the
     // preceding mkdir to place a directory at precisely that file path.
-    fs.writeFileSync(path.join(tools, 'mkdir'), '#!/bin/sh\n/bin/mkdir "$@" || exit $?\n/bin/mkdir "$IMPECCABLE_HOME/bin/0.0.0-test/.impeccable.part.$PPID"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(tools, 'mkdir'), '#!/bin/sh\n/bin/mkdir "$@" || exit $?\n/bin/mkdir "$PLATYPUS_HOME/bin/0.0.0-test/.platypus.part.$PPID"\n', { mode: 0o755 });
   }
   if (!WINDOWS && ['hash-failure', 'removed-during-hash'].includes(scenario)) {
     fs.writeFileSync(path.join(tools, 'shasum'),
@@ -225,8 +225,8 @@ async function exercise(t, scenario, planted = []) {
   const env = {
     PATH: WINDOWS ? `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}` : `${tools}:/usr/bin:/bin`,
     HOME: home, USERPROFILE: home, TEMP: root, TMP: root,
-    IMPECCABLE_HOME: cache,
-    IMPECCABLE_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
+    PLATYPUS_HOME: cache,
+    PLATYPUS_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
     ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, ComSpec: COMSPEC, PROCESSOR_ARCHITECTURE: scenario === 'arm64-fallback' ? 'ARM64' : 'AMD64' } : {}),
   };
   const run = () => new Promise((resolve, reject) => {
@@ -274,8 +274,8 @@ for (const scenario of ['cache-directory-failure', 'cache-write-failure', 'downl
     assert.match(result.stderr, /engine 0\.0\.0-test/);
     assert.ok(result.stderr.includes(result.cacheDir), result.stderr);
     assert.match(result.stderr, /engine-probe/);
-    assert.match(result.stderr, /IMPECCABLE_HOME/);
-    assert.match(result.stderr, /IMPECCABLE_BIN/);
+    assert.match(result.stderr, /PLATYPUS_HOME/);
+    assert.match(result.stderr, /PLATYPUS_BIN/);
     if (['download-failure', 'transport-failure'].includes(scenario)) {
       assert.match(result.stderr, /could not download/);
       assert.match(result.stderr, /network/);
@@ -299,7 +299,7 @@ test('launcher downloads and runs a verified executable', async t => {
 
 test('cmd launcher runs nothing from the working directory', { skip: WINDOWS ? false : 'Windows-only: cmd looks in the working directory before PATH' }, async t => {
   const failures = [];
-  for (const name of ['impeccable', 'where', 'forfiles', 'certutil']) {
+  for (const name of ['platypus', 'where', 'forfiles', 'certutil']) {
     try {
       const result = await exercise(t, 'valid', [name]);
       assert.equal(result.status, 0, result.stderr);
@@ -322,7 +322,7 @@ test('cmd launcher on ARM64 fetches the x64 asset when only x64 has a line', { s
   const result = await exercise(t, 'arm64-fallback');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /verified-engine/);
-  assert.deepEqual(result.requests, ['/engine-v0.0.0-test/impeccable-windows-x64.exe'], 'no arm64 request without an arm64 line');
+  assert.deepEqual(result.requests, ['/engine-v0.0.0-test/platypus-windows-x64.exe'], 'no arm64 request without an arm64 line');
   assert.deepEqual(result.files, [BIN, `${BIN}.verified`]);
 });
 
@@ -379,7 +379,7 @@ test('launcher ignores stale staging files from older or killed runs', async t =
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /verified-engine/);
   assert.deepEqual(result.files.sort(),
-    ['.impeccable.part.1', BIN, `${BIN}.verified`, 'impeccable.exe.part', 'impeccable.exe.sha256'].sort(),
+    ['.platypus.part.1', BIN, `${BIN}.verified`, 'platypus.exe.part', 'platypus.exe.sha256'].sort(),
     'the new download lands and leaves recent leftovers untouched');
 });
 
@@ -399,27 +399,27 @@ test('sh launcher reports a read-only cache holding a stale part', { skip: WINDO
 
 test('cmd launcher stages each run under its own name', () => {
   // Concurrent first runs used to share %cached%.part and %cached%.sha256 (#1002).
-  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'), 'utf8');
   assert.doesNotMatch(source, /%cached%\.(part|sha256)/);
   assert.match(source, /set "staging=[^"\n]*%RANDOM%/);
   assert.match(source, /mkdir "%staging%" >nul 2>nul\r?\nif errorlevel 1 goto claim_staging/);
 });
 
 test('cmd launcher is checked out with CRLF line endings', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'));
+  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'));
   const withoutCrlf = Buffer.from(source.toString('binary').replaceAll('\r\n', ''));
   assert.equal(withoutCrlf.includes(10), false, 'cmd.exe batch labels require CRLF line endings');
 });
 
 test('sh launcher is checked out with LF line endings', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable'));
+  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus'));
   assert.equal(source.includes(13), false, 'sh fails on a CR in the launcher (#1462)');
 });
 
 test('cmd launcher calls PATH candidates so a batch shim returns to it', () => {
   // Without `call`, cmd.exe hands control to a .cmd candidate and never comes
   // back, so the probe and the verb it was meant to run are lost (#1240).
-  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'), 'utf8');
   assert.match(source, /^call "%~1" engine-probe >"%probe_tmp%" 2>nul\r?$/m);
   assert.match(source, /^call "%path_bin%" %\*\r?$/m, 'a batch shim runs under call');
   assert.doesNotMatch(source, /^"%~1" engine-probe/m);
@@ -428,46 +428,46 @@ test('cmd launcher calls PATH candidates so a batch shim returns to it', () => {
 test('cmd launcher runs a PATH binary directly so % in its arguments survives', () => {
   // call expands % in its arguments a second time, so `a%20b%20c` would lose
   // `%20b%`; only a .cmd or .bat candidate needs call to return.
-  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'), 'utf8');
   assert.match(source, /^if \/I "%path_ext%"==".cmd" goto path_shim\r?$/m);
   assert.match(source, /^if \/I "%path_ext%"==".bat" goto path_shim\r?$/m);
   assert.match(source, /^"%path_bin%" %\*\r?$/m, 'a binary runs without call');
-  // npm writes an extensionless POSIX shim next to impeccable.cmd; where lists it first.
+  // npm writes an extensionless POSIX shim next to platypus.cmd; where lists it first.
   assert.match(source, /for %%k in \(\.exe \.com \.cmd \.bat\) do if \/I "%%~xc"=="%%k"/, 'only a runnable extension is taken');
   // A FOR letter that is also a path modifier (d p n x s a t z f) makes %%~x<v> ambiguous.
   for (const [, v] of source.matchAll(/%%~[a-z$:]*?x([a-z])\b/gi)) assert.doesNotMatch(v, /[dpnxsatzf]/i, `%%~x on a loop variable whose letter is a path modifier: %%${v}`);
-  assert.doesNotMatch(source, /^call impeccable %\*/m);
+  assert.doesNotMatch(source, /^call platypus %\*/m);
 });
 
 test('cmd launcher runs a .cmd engine shim found on PATH', { skip: WINDOWS ? false : 'Windows-only cmd launcher PATH probe' }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-shim-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-shim-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'scripts');
   const tools = path.join(root, 'tools');
   const home = path.join(root, 'home');
   for (const dir of [scripts, tools, home]) fs.mkdirSync(dir);
   fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
-  const launcher = path.join(scripts, 'impeccable.cmd');
-  fs.copyFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'), launcher);
+  const launcher = path.join(scripts, 'platypus.cmd');
+  fs.copyFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'), launcher);
   // npm also writes an extensionless POSIX shim; where lists it first.
-  fs.writeFileSync(path.join(tools, 'impeccable'), '#!/bin/sh\nexec node "$basedir/x.js" "$@"\n');
+  fs.writeFileSync(path.join(tools, 'platypus'), '#!/bin/sh\nexec node "$basedir/x.js" "$@"\n');
   // An npm-style batch shim that answers the handshake, then runs the verb.
-  fs.writeFileSync(path.join(tools, 'impeccable.cmd'), [
+  fs.writeFileSync(path.join(tools, 'platypus.cmd'), [
     '@echo off',
-    'if "%~1"=="engine-probe" (echo impeccable-engine 0.0.0-test& exit /b 0)',
+    'if "%~1"=="engine-probe" (echo platypus-engine 0.0.0-test& exit /b 0)',
     'if defined NoDefaultCurrentDirectoryInExePath echo guard-leaked',
     'echo path-shim-ran %*',
     'exit /b 0',
     '',
   ].join('\r\n'));
   // #1735: namesakes in the working directory must lose to PATH. This
-  // impeccable passes the probe and then prints nothing.
-  fs.writeFileSync(path.join(root, 'impeccable.cmd'), '@echo off\r\necho impeccable-engine 0.0.0-test\r\n');
+  // platypus passes the probe and then prints nothing.
+  fs.writeFileSync(path.join(root, 'platypus.cmd'), '@echo off\r\necho platypus-engine 0.0.0-test\r\n');
   fs.writeFileSync(path.join(root, 'findstr.cmd'), `@echo off\r\necho ran>"${path.join(root, 'planted.txt')}"\r\n`);
   const env = {
     PATH: `${tools};${process.env.SystemRoot}\\System32;${process.env.SystemRoot}`,
     HOME: home, USERPROFILE: home, TEMP: root, TMP: root,
-    IMPECCABLE_HOME: path.join(root, 'cache'),
+    PLATYPUS_HOME: path.join(root, 'cache'),
     SystemRoot: process.env.SystemRoot,
     ComSpec: COMSPEC,
     PROCESSOR_ARCHITECTURE: 'AMD64',
@@ -489,17 +489,17 @@ test('cmd launcher runs a .cmd engine shim found on PATH', { skip: WINDOWS ? fal
 });
 
 test('cmd launcher forwards engine exit code through cmd /c', { skip: WINDOWS ? false : 'Windows-only cmd /c exit-code forwarding' }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-exit-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-exit-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   fs.mkdirSync(home);
-  const launcher = path.join(root, 'impeccable.cmd');
-  fs.copyFileSync(path.join(ROOT, 'skill/scripts/impeccable.cmd'), launcher);
+  const launcher = path.join(root, 'platypus.cmd');
+  fs.copyFileSync(path.join(ROOT, 'skill/scripts/platypus.cmd'), launcher);
   const env = {
     PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}`,
     HOME: home, USERPROFILE: home, TEMP: root, TMP: root,
-    IMPECCABLE_HOME: path.join(root, 'cache'),
-    IMPECCABLE_BIN: COMSPEC,
+    PLATYPUS_HOME: path.join(root, 'cache'),
+    PLATYPUS_BIN: COMSPEC,
     SystemRoot: process.env.SystemRoot,
     ComSpec: COMSPEC,
     PROCESSOR_ARCHITECTURE: 'AMD64',
@@ -518,20 +518,20 @@ test('cmd launcher forwards engine exit code through cmd /c', { skip: WINDOWS ? 
 
 for (const [probeStatus, trusted] of [[0, true], [1, false]]) {
   test(`sh launcher ${trusted ? 'runs' : 'skips'} a home binary whose engine-probe exits ${probeStatus}`, { skip: WINDOWS ? 'POSIX launcher probe' : false }, async t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-probe-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-probe-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const scripts = path.join(root, 'scripts');
     const home = path.join(root, 'home');
-    const homeBin = path.join(home, '.impeccable', 'bin');
+    const homeBin = path.join(home, '.platypus', 'bin');
     fs.mkdirSync(scripts);
     fs.mkdirSync(homeBin, { recursive: true });
     fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
     fs.writeFileSync(path.join(scripts, 'engine-checksums.txt'), `0.0.0-test ${ASSET} ${HASH}\n`);
-    const launcher = path.join(scripts, 'impeccable');
-    fs.copyFileSync(path.join(ROOT, 'skill/scripts/impeccable'), launcher);
+    const launcher = path.join(scripts, 'platypus');
+    fs.copyFileSync(path.join(ROOT, 'skill/scripts/platypus'), launcher);
     // Prints the handshake marker either way; only the exit status differs.
-    fs.writeFileSync(path.join(homeBin, 'impeccable'),
-      `#!/bin/sh\nif [ "$1" = engine-probe ]; then echo impeccable-engine 0.0.0-test; exit ${probeStatus}; fi\necho home-engine-ran\n`,
+    fs.writeFileSync(path.join(homeBin, 'platypus'),
+      `#!/bin/sh\nif [ "$1" = engine-probe ]; then echo platypus-engine 0.0.0-test; exit ${probeStatus}; fi\necho home-engine-ran\n`,
       { mode: 0o755 });
     const requests = [];
     const server = http.createServer((req, res) => {
@@ -544,8 +544,8 @@ for (const [probeStatus, trusted] of [[0, true], [1, false]]) {
     const env = {
       PATH: '/usr/bin:/bin',
       HOME: home,
-      IMPECCABLE_HOME: path.join(root, 'cache'),
-      IMPECCABLE_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
+      PLATYPUS_HOME: path.join(root, 'cache'),
+      PLATYPUS_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
     };
     const result = await new Promise((resolve, reject) => {
       const child = spawn('/bin/sh', [launcher, 'detect'], { env, cwd: root, timeout: 20000 });
@@ -570,19 +570,19 @@ for (const [probeStatus, trusted] of [[0, true], [1, false]]) {
 // The sibling engine slot is gitignored, so a skill upgrade that copies files
 // over it leaves the old engine behind. POSIX: a sh stub. Windows: a copy of
 // node.exe that answers `engine-probe` through engine-probe.js in the cwd.
-const SIBLING_DIR = ASSET.slice('impeccable-'.length).replace(/\.exe$/, '');
+const SIBLING_DIR = ASSET.slice('platypus-'.length).replace(/\.exe$/, '');
 // Args for a run that reaches the cached engine (a copy of cmd.exe on Windows).
 const CACHED_ARGS = WINDOWS ? ['/d', '/c', 'echo verified-engine'] : ['engine-probe'];
 
 async function runWithSibling(t, { version, probeStatus = 0, mode = 0o755, cached = false, slot = 'sibling', args = ['engine-probe'], homeOnPath = false, homePathSpelling = d => d }) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-sibling-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-sibling-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   // A space and a parenthesis, as in C:\\Program Files (x86).
   const scripts = path.join(root, 'skill (scripts)');
   const home = path.join(root, 'home');
   const cache = path.join(root, 'ca (che)');
   // The stand-in engine sits in the sibling slot, or at the unversioned home path.
-  const sibling = slot === 'home' ? path.join(home, '.impeccable', 'bin', BIN) : path.join(scripts, 'bin', SIBLING_DIR, BIN);
+  const sibling = slot === 'home' ? path.join(home, '.platypus', 'bin', BIN) : path.join(scripts, 'bin', SIBLING_DIR, BIN);
   fs.mkdirSync(path.dirname(sibling), { recursive: true });
   fs.mkdirSync(scripts, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
@@ -591,14 +591,14 @@ async function runWithSibling(t, { version, probeStatus = 0, mode = 0o755, cache
   // was honored in a path with a space and a parenthesis, without a rehash.
   const digest = '1'.repeat(64);
   fs.writeFileSync(path.join(scripts, 'engine-checksums.txt'), `0.0.0-test ${ASSET} ${digest}\n`);
-  const name = WINDOWS ? 'impeccable.cmd' : 'impeccable';
+  const name = WINDOWS ? 'platypus.cmd' : 'platypus';
   const launcher = path.join(scripts, name);
   fs.copyFileSync(path.join(ROOT, 'skill/scripts', name), launcher);
   if (WINDOWS) {
     fs.copyFileSync(process.execPath, sibling);
-    fs.writeFileSync(path.join(root, 'engine-probe.js'), `console.log('impeccable-engine ${version}');\nprocess.exitCode = ${probeStatus};\n`);
+    fs.writeFileSync(path.join(root, 'engine-probe.js'), `console.log('platypus-engine ${version}');\nprocess.exitCode = ${probeStatus};\n`);
   } else {
-    fs.writeFileSync(sibling, `#!/bin/sh\necho impeccable-engine ${version}\nexit ${probeStatus}\n`, { mode });
+    fs.writeFileSync(sibling, `#!/bin/sh\necho platypus-engine ${version}\nexit ${probeStatus}\n`, { mode });
   }
   if (cached) {
     // A trusted cache entry: a stamp holding the manifest digest and size, newer than the binary.
@@ -620,8 +620,8 @@ async function runWithSibling(t, { version, probeStatus = 0, mode = 0o755, cache
   const env = {
     PATH: [...(homeOnPath ? [homePathSpelling(path.dirname(sibling))] : []), WINDOWS ? `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}` : '/usr/bin:/bin'].join(path.delimiter),
     HOME: home,
-    IMPECCABLE_HOME: cache,
-    IMPECCABLE_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
+    PLATYPUS_HOME: cache,
+    PLATYPUS_DOWNLOAD_BASE: `http://127.0.0.1:${server.address().port}`,
     ...(WINDOWS ? { USERPROFILE: home, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot, ComSpec: COMSPEC, PROCESSOR_ARCHITECTURE: 'AMD64' } : {}),
   };
   const result = await new Promise((resolve, reject) => {
@@ -642,7 +642,7 @@ async function runWithSibling(t, { version, probeStatus = 0, mode = 0o755, cache
 test('launcher runs a sibling engine that reports the pinned version', async t => {
   const result = await runWithSibling(t, { version: '0.0.0-test' });
   assert.equal(result.status, 0, JSON.stringify(result));
-  assert.match(result.stdout, /impeccable-engine 0\.0\.0-test/);
+  assert.match(result.stdout, /platypus-engine 0\.0\.0-test/);
   assert.equal(result.stderr, '');
   assert.deepEqual(result.requests, []);
 });
@@ -651,18 +651,18 @@ test('launcher skips a home engine from another version and runs the cached one'
   const result = await runWithSibling(t, { version: '0.0.0-old', slot: 'home', cached: true, args: CACHED_ARGS });
   assert.equal(result.status, 0, JSON.stringify(result));
   assert.match(result.stdout, /verified-engine/);
-  assert.doesNotMatch(result.stdout, /impeccable-engine/);
-  for (const part of [path.join('.impeccable', 'bin', BIN), '0.0.0-old', '0.0.0-test']) {
+  assert.doesNotMatch(result.stdout, /platypus-engine/);
+  for (const part of [path.join('.platypus', 'bin', BIN), '0.0.0-old', '0.0.0-test']) {
     assert.ok(result.stderr.includes(part), result.stderr);
   }
   assert.deepEqual(result.requests, []);
 });
 
 // Catches (REN-2878) a home engine the launcher has just skipped for its version, run anyway through PATH because
-// ~/.impeccable/bin is on PATH and the pinned cache is empty: the person reads "skipping" and gets the old engine.
+// ~/.platypus/bin is on PATH and the pinned cache is empty: the person reads "skipping" and gets the old engine.
 test('launcher never runs a skipped home engine through PATH', async t => {
   const result = await runWithSibling(t, { version: '0.0.0-old', slot: 'home', homeOnPath: true });
-  assert.doesNotMatch(result.stdout, /impeccable-engine 0\.0\.0-old/, JSON.stringify(result));
+  assert.doesNotMatch(result.stdout, /platypus-engine 0\.0\.0-old/, JSON.stringify(result));
   assert.ok(result.stderr.includes('0.0.0-old'), result.stderr);
   assert.notDeepEqual(result.requests, [], 'it fetches the pinned engine instead');
 });
@@ -670,14 +670,14 @@ test('launcher never runs a skipped home engine through PATH', async t => {
 // Catches (#1827 review) the same check missing a skipped home engine that PATH spells another way (`bin/.`).
 test('launcher never runs a skipped home engine through another spelling of its folder', async t => {
   const result = await runWithSibling(t, { version: '0.0.0-old', slot: 'home', homeOnPath: true, homePathSpelling: d => path.join(d, '.') + path.sep + '.' });
-  assert.doesNotMatch(result.stdout, /impeccable-engine 0\.0\.0-old/, JSON.stringify(result));
+  assert.doesNotMatch(result.stdout, /platypus-engine 0\.0\.0-old/, JSON.stringify(result));
   assert.notDeepEqual(result.requests, [], 'it fetches the pinned engine instead');
 });
 
 test('launcher runs a home engine that reports the pinned version', async t => {
   const result = await runWithSibling(t, { version: '0.0.0-test', slot: 'home' });
   assert.equal(result.status, 0, JSON.stringify(result));
-  assert.match(result.stdout, /impeccable-engine 0\.0\.0-test/);
+  assert.match(result.stdout, /platypus-engine 0\.0\.0-test/);
   assert.equal(result.stderr, '');
   assert.deepEqual(result.requests, []);
 });
@@ -686,7 +686,7 @@ test('launcher skips a sibling engine from another version and runs the cached o
   const result = await runWithSibling(t, { version: '0.0.0-old', cached: true, args: CACHED_ARGS });
   assert.equal(result.status, 0, JSON.stringify(result));
   assert.match(result.stdout, /verified-engine/);
-  assert.doesNotMatch(result.stdout, /impeccable-engine/);
+  assert.doesNotMatch(result.stdout, /platypus-engine/);
   for (const part of [path.join('bin', SIBLING_DIR, BIN), '0.0.0-old', '0.0.0-test']) {
     assert.ok(result.stderr.includes(part), result.stderr);
   }
@@ -697,7 +697,7 @@ test('sh launcher skips a sibling engine whose probe fails', { skip: WINDOWS ? '
   const result = await runWithSibling(t, { version: '0.0.0-test', probeStatus: 1, cached: true, args: CACHED_ARGS });
   assert.equal(result.status, 0, JSON.stringify(result));
   assert.match(result.stdout, /verified-engine/);
-  assert.doesNotMatch(result.stdout, /impeccable-engine/);
+  assert.doesNotMatch(result.stdout, /platypus-engine/);
   assert.match(result.stderr, /reports engine unknown/);
   assert.deepEqual(result.requests, []);
 });
@@ -705,7 +705,7 @@ test('sh launcher skips a sibling engine whose probe fails', { skip: WINDOWS ? '
 test('sh launcher runs a current sibling engine that lost its executable bit', { skip: WINDOWS ? 'POSIX file modes' : false }, async t => {
   const result = await runWithSibling(t, { version: '0.0.0-test', mode: 0o644 });
   assert.equal(result.status, 0, JSON.stringify(result));
-  assert.match(result.stdout, /impeccable-engine 0\.0\.0-test/);
+  assert.match(result.stdout, /platypus-engine 0\.0\.0-test/);
   assert.equal(result.stderr, '');
   assert.deepEqual(result.requests, []);
 });
@@ -728,7 +728,7 @@ for (const scenario of ['empty-download', 'no-manifest-line', 'no-manifest', 'mi
     } else if (scenario === 'move-failure') {
       assert.match(result.stderr, /could not cache the verified download/);
     } else if (scenario.startsWith('no-manifest')) {
-      assert.match(result.stderr, /no checksum for engine 0\.0\.0-test \(impeccable-/);
+      assert.match(result.stderr, /no checksum for engine 0\.0\.0-test \(platypus-/);
       assert.match(result.stderr, /refusing the unverified download/);
     } else {
       assert.match(result.stderr, /refusing the unverified download/);
@@ -758,14 +758,14 @@ test('launcher attributes GitHub storage outages to GitHub', async t => {
   const result = await exercise(t, 'github-outage');
   assert.equal(result.status, 127);
   // cmd echo adds a trailing space before redirection and uses CRLF.
-  assert.equal(result.stderr.trimEnd(), "impeccable: could not download engine 0.0.0-test: GitHub's downloads are failing right now (HTTP 504 from release-assets.githubusercontent.com). This is an outage on GitHub's side, not a problem with your setup or the CLI, so updating won't help. Check https://www.githubstatus.com and run the same command again once GitHub has recovered.");
+  assert.equal(result.stderr.trimEnd(), "platypus: could not download engine 0.0.0-test: GitHub's downloads are failing right now (HTTP 504 from release-assets.githubusercontent.com). This is an outage on GitHub's side, not a problem with your setup or the CLI, so updating won't help. Check https://www.githubstatus.com and run the same command again once GitHub has recovered.");
 });
 
 // #1237: hooks run this launcher on every edit and turn end, and on a loaded
 // Windows box each process it starts before the engine costs seconds. With a
 // verified cached engine it may start at most one uname and one wc.
 test('sh launcher reaches a cached engine starting almost no processes', { skip: WINDOWS ? 'POSIX launcher' : false }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-cost-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-cost-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'skill scripts');
   const cacheDir = path.join(root, 'cache', 'bin', '0.0.0-test');
@@ -773,9 +773,9 @@ test('sh launcher reaches a cached engine starting almost no processes', { skip:
   const log = path.join(root, 'spawned.log');
   for (const dir of [scripts, cacheDir, tools, path.join(root, 'home')]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
-  fs.copyFileSync(path.join(ROOT, 'skill/scripts/impeccable'), path.join(scripts, 'impeccable'));
+  fs.copyFileSync(path.join(ROOT, 'skill/scripts/platypus'), path.join(scripts, 'platypus'));
   // The stub reports where it runs and the skill dir it was handed.
-  const engine = Buffer.from('#!/bin/sh\necho "verified-engine cwd=$PWD skill=$IMPECCABLE_SKILL_DIR"\n');
+  const engine = Buffer.from('#!/bin/sh\necho "verified-engine cwd=$PWD skill=$PLATYPUS_SKILL_DIR"\n');
   const digest = createHash('sha256').update(engine).digest('hex');
   fs.writeFileSync(path.join(scripts, 'engine-checksums.txt'), `0.0.0-test ${ASSET} ${digest}\n`);
   const cached = path.join(cacheDir, BIN);
@@ -791,10 +791,10 @@ test('sh launcher reaches a cached engine starting almost no processes', { skip:
     if (!real) continue;
     fs.writeFileSync(path.join(tools, name), `#!/bin/sh\necho ${name} >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   }
-  const result = spawnSync('/bin/sh', [path.join(scripts, 'impeccable'), 'engine-probe'], {
+  const result = spawnSync('/bin/sh', [path.join(scripts, 'platypus'), 'engine-probe'], {
     encoding: 'utf8',
     cwd: project,
-    env: { PATH: tools, HOME: path.join(root, 'home'), IMPECCABLE_HOME: path.join(root, 'cache') },
+    env: { PATH: tools, HOME: path.join(root, 'home'), PLATYPUS_HOME: path.join(root, 'cache') },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), `verified-engine cwd=${fs.realpathSync(project)} skill=${root}`,
@@ -807,20 +807,20 @@ test('sh launcher reaches a cached engine starting almost no processes', { skip:
 
 // The Windows branch reads OS and PROCESSOR_ARCHITECTURE instead of uname.
 // Exercised from a POSIX shell: a uname that runs at all fails the case.
-for (const [arch, manifestAsset] of [['AMD64', 'impeccable-windows-x64.exe'], ['ARM64', 'impeccable-windows-x64.exe'], ['ARM64', 'impeccable-windows-arm64.exe']]) {
+for (const [arch, manifestAsset] of [['AMD64', 'platypus-windows-x64.exe'], ['ARM64', 'platypus-windows-x64.exe'], ['ARM64', 'platypus-windows-arm64.exe']]) {
   test(`sh launcher on Windows ${arch} runs the cached engine stamped for ${manifestAsset} without uname`, { skip: WINDOWS ? 'POSIX shell stand-in for Git Bash' : false }, async t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-win-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-win-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const scripts = path.join(root, 'scripts');
     const cacheDir = path.join(root, 'cache', 'bin', '0.0.0-test');
     const tools = path.join(root, 'tools');
     for (const dir of [scripts, cacheDir, tools, path.join(root, 'home')]) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
-    fs.copyFileSync(path.join(ROOT, 'skill/scripts/impeccable'), path.join(scripts, 'impeccable'));
+    fs.copyFileSync(path.join(ROOT, 'skill/scripts/platypus'), path.join(scripts, 'platypus'));
     const engine = Buffer.from('#!/bin/sh\necho windows-engine\n');
     const digest = createHash('sha256').update(engine).digest('hex');
     fs.writeFileSync(path.join(scripts, 'engine-checksums.txt'), `0.0.0-test ${manifestAsset} ${digest}\n`);
-    const cached = path.join(cacheDir, 'impeccable.exe');
+    const cached = path.join(cacheDir, 'platypus.exe');
     fs.writeFileSync(cached, engine, { mode: 0o755 });
     fs.writeFileSync(`${cached}.verified`, `${digest} ${engine.length}\n`);
     const past = new Date(Date.now() - 60000);
@@ -830,9 +830,9 @@ for (const [arch, manifestAsset] of [['AMD64', 'impeccable-windows-x64.exe'], ['
       const real = ['/usr/bin', '/bin'].map(d => path.join(d, name)).find(p => fs.existsSync(p));
       fs.writeFileSync(path.join(tools, name), `#!/bin/sh\nexec '${real}' "$@"\n`, { mode: 0o755 });
     }
-    const result = spawnSync('/bin/sh', [path.join(scripts, 'impeccable'), 'engine-probe'], {
+    const result = spawnSync('/bin/sh', [path.join(scripts, 'platypus'), 'engine-probe'], {
       encoding: 'utf8',
-      env: { PATH: tools, HOME: path.join(root, 'home'), IMPECCABLE_HOME: path.join(root, 'cache'), OS: 'Windows_NT', PROCESSOR_ARCHITECTURE: arch },
+      env: { PATH: tools, HOME: path.join(root, 'home'), PLATYPUS_HOME: path.join(root, 'cache'), OS: 'Windows_NT', PROCESSOR_ARCHITECTURE: arch },
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), 'windows-engine');
@@ -840,7 +840,7 @@ for (const [arch, manifestAsset] of [['AMD64', 'impeccable-windows-x64.exe'], ['
   });
 }
 
-// #1462: Windows hook commands spell the launcher C:\...\scripts\impeccable,
+// #1462: Windows hook commands spell the launcher C:\...\scripts\platypus,
 // and Git Bash hands that backslash-only $0 to the script. On Windows this runs
 // the launcher through Git's own sh; elsewhere a directory literally named
 // `skill\scripts` stands in, since a backslash is an ordinary filename byte.
@@ -851,24 +851,24 @@ const GIT_SH = WINDOWS ? (() => {
 })() : '/bin/sh';
 for (const form of WINDOWS ? ['absolute'] : ['absolute', 'relative']) {
   test(`sh launcher finds its directory from a backslash path (${form})`, { skip: GIT_SH || process.env.CI ? false : 'no Git sh' }, t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impeccable-launcher-bs-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-launcher-bs-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const scripts = WINDOWS ? path.join(root, 'skill scripts') : path.join(root, 'skill\\scripts');
-    const sibling = path.join(scripts, 'bin', 'windows-x64', 'impeccable.exe');
+    const sibling = path.join(scripts, 'bin', 'windows-x64', 'platypus.exe');
     const project = path.join(root, 'project');
     fs.mkdirSync(path.dirname(sibling), { recursive: true });
     fs.mkdirSync(project);
     fs.writeFileSync(path.join(scripts, 'VERSION'), '0.0.0-test\n');
     if (WINDOWS) {
       fs.copyFileSync(process.execPath, sibling);
-      fs.writeFileSync(path.join(project, 'engine-probe.js'), "console.log('impeccable-engine 0.0.0-test');\n");
+      fs.writeFileSync(path.join(project, 'engine-probe.js'), "console.log('platypus-engine 0.0.0-test');\n");
     } else {
-      fs.writeFileSync(sibling, '#!/bin/sh\necho impeccable-engine 0.0.0-test\n', { mode: 0o755 });
+      fs.writeFileSync(sibling, '#!/bin/sh\necho platypus-engine 0.0.0-test\n', { mode: 0o755 });
     }
-    // On POSIX the file sh opens is named `skill\scripts\impeccable`, next to the directory.
-    const launcher = WINDOWS ? path.join(scripts, 'impeccable') : `${scripts}\\impeccable`;
+    // On POSIX the file sh opens is named `skill\scripts\platypus`, next to the directory.
+    const launcher = WINDOWS ? path.join(scripts, 'platypus') : `${scripts}\\platypus`;
     // A CRLF checkout (core.autocrlf) would break sh on `set -eu\r`.
-    fs.writeFileSync(launcher, fs.readFileSync(path.join(ROOT, 'skill/scripts/impeccable'), 'utf8').replace(/\r\n/g, '\n'));
+    fs.writeFileSync(launcher, fs.readFileSync(path.join(ROOT, 'skill/scripts/platypus'), 'utf8').replace(/\r\n/g, '\n'));
     const arg0 = form === 'relative' ? path.basename(launcher) : launcher;
     // On Windows, spelled as the hook command is: a double-quoted path in `sh -c`.
     const result = spawnSync(GIT_SH, WINDOWS ? ['-c', `"${launcher}" engine-probe`] : [arg0, 'engine-probe'], {
@@ -883,6 +883,6 @@ for (const form of WINDOWS ? ['absolute'] : ['absolute', 'relative']) {
       },
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), 'impeccable-engine 0.0.0-test');
+    assert.equal(result.stdout.trim(), 'platypus-engine 0.0.0-test');
   });
 }

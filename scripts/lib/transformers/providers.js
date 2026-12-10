@@ -111,7 +111,7 @@ export const PROVIDERS = {
     agentFormat: 'copilot-agent-md',
     emitHooks: 'github',
     // GitHub Copilot discovers repo-level hooks under `.github/hooks/*.json`.
-    hooksManifestRel: 'hooks/impeccable.json',
+    hooksManifestRel: 'hooks/platypus.json',
   },
   kiro: {
     provider: 'kiro',
@@ -199,7 +199,7 @@ export const PROVIDERS = {
     emitHooks: 'grok',
     // Grok discovers project hooks from `.grok/hooks/*.json` (not a single
     // settings.json). Claude tool-name matchers alias to Grok tools.
-    hooksManifestRel: 'hooks/impeccable.json',
+    hooksManifestRel: 'hooks/platypus.json',
   },
   antigravity: {
     provider: 'antigravity',
@@ -228,7 +228,7 @@ export const PROVIDERS = {
     // The design hook ships as a Python plugin (skill/hermes-plugin/) under
     // .hermes/plugins/, since Hermes hooks are in-process plugin callbacks.
     frontmatterFields: ['license', 'compatibility', 'metadata'],
-    pluginPayload: { source: 'hermes-plugin', dest: 'plugins/impeccable-design-hook' },
+    pluginPayload: { source: 'hermes-plugin', dest: 'plugins/platypus-arch-hook' },
   },
   muse: {
     provider: 'muse',

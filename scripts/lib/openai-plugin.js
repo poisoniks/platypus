@@ -23,19 +23,19 @@ function writeJson(absPath, value) {
  * receives the provider transform it was built for.
  *
  * No hooks/hooks.json: OpenAI's review no longer accepts plugins that bundle
- * hooks. Without a hook, `impeccable context` prints MANUAL_DETECTOR_REQUIRED
+ * hooks. Without a hook, `platypus context` prints MANUAL_DETECTOR_REQUIRED
  * so the agent runs the detector itself.
  */
 export function stageOpenAIPlugin(rootDir, distDir) {
   const rootManifestPath = path.join(rootDir, '.claude-plugin', 'plugin.json');
-  const codexSkillSrc = path.join(distDir, 'codex', '.codex', 'skills', 'impeccable');
+  const codexSkillSrc = path.join(distDir, 'codex', '.codex', 'skills', 'platypus');
   const iconSrc = path.join(rootDir, 'scripts', 'lib', 'assets', 'plugin-icon.png');
 
   requirePath(rootManifestPath, 'root plugin manifest');
   requirePath(codexSkillSrc, 'Codex skill payload');
   requirePath(iconSrc, 'plugin icon');
 
-  const pluginRoot = path.join(distDir, 'openai', 'impeccable');
+  const pluginRoot = path.join(distDir, 'openai', 'platypus');
   fs.rmSync(pluginRoot, { recursive: true, force: true });
   fs.mkdirSync(pluginRoot, { recursive: true });
 
@@ -51,7 +51,7 @@ export function stageOpenAIPlugin(rootDir, distDir) {
   fs.mkdirSync(path.join(pluginRoot, 'skills'), { recursive: true });
   fs.cpSync(
     codexSkillSrc,
-    path.join(pluginRoot, 'skills', 'impeccable'),
+    path.join(pluginRoot, 'skills', 'platypus'),
     { recursive: true },
   );
 

@@ -1,8 +1,8 @@
 use crate::VERSION;
-use impeccable_common::Io;
+use platypus_common::Io;
 
 /// Build-time composition of native scan hooks.
-pub type InstalledPack = impeccable_core::rule_pack::RulePackSet;
+pub type InstalledPack = platypus_core::rule_pack::RulePackSet;
 
 fn buffers_storage_json(args: &[String]) -> bool {
     if !args.iter().any(|a| matches!(a.as_str(), "--json" | "-json"))
@@ -61,7 +61,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         }
         "--version" | "-v" => {
             let cwd = io.cwd.to_string_lossy().into_owned();
-            let version = impeccable_context::context_cli::installed_skill_version(&io.env, &cwd)
+            let version = platypus_context::context_cli::installed_skill_version(&io.env, &cwd)
                 .unwrap_or_else(|| format!("{VERSION}+engine"));
             io.out(&format!("{version}\n"));
             0
@@ -69,45 +69,45 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         // Launcher handshake: a cheap discriminator so the launchers can tell
         // this engine apart from older CLI builds. Kept out of --help on purpose.
         "engine-probe" => {
-            io.out(&format!("impeccable-engine {VERSION}\n"));
+            io.out(&format!("platypus-engine {VERSION}\n"));
             0
         }
         "detect" => detect(rest, io, pack.rule_pack),
         "foundations" => crate::foundations::run(rest, io, pack.rule_pack),
-        "ignores" | "ignore" => impeccable_detect::run_ignores(rest, io),
-        "skills" => impeccable_skills::run(rest, io),
-        "agents" => impeccable_agents::run(rest, io),
-        "install" | "update" | "help" | "link" | "check" => impeccable_skills::run(args, io),
+        "ignores" | "ignore" => platypus_detect::run_ignores(rest, io),
+        "skills" => platypus_skills::run(rest, io),
+        "agents" => platypus_agents::run(rest, io),
+        "install" | "update" | "help" | "link" | "check" => platypus_skills::run(args, io),
         // skill scripts
-        "context" => impeccable_hook::run_context(rest, io),
-        "pin" => impeccable_context::run_pin(rest, io),
-        "surface-brief" => impeccable_context::run_surface_brief(rest, io),
+        "context" => platypus_hook::run_context(rest, io),
+        "pin" => platypus_context::run_pin(rest, io),
+        "surface-brief" => platypus_context::run_surface_brief(rest, io),
         "critique-storage" => {
-            impeccable_context::critique_storage::run_with_saved(rest, io, &mut |_| {})
+            platypus_context::critique_storage::run_with_saved(rest, io, &mut |_| {})
         }
         "audit-storage" => {
-            impeccable_context::critique_storage::run_audit_with_saved(rest, io, &mut |_| {})
+            platypus_context::critique_storage::run_audit_with_saved(rest, io, &mut |_| {})
         }
-        "signals" | "context-signals" => impeccable_context::run_signals(rest, io),
-        "doctor" => impeccable_context::run_doctor(rest, io),
-        "design-compact" => impeccable_context::run_design_compact(rest, io),
-        "design-lookup" => impeccable_context::run_design_lookup(rest, io),
-        "serve-question" => impeccable_context::run_serve_question(rest, io),
-        "hook" => impeccable_hook::run_hook_with_pack(rest, io, pack.rule_pack),
+        "signals" | "context-signals" => platypus_context::run_signals(rest, io),
+        "doctor" => platypus_context::run_doctor(rest, io),
+        "design-compact" => platypus_context::run_design_compact(rest, io),
+        "design-lookup" => platypus_context::run_design_lookup(rest, io),
+        "serve-question" => platypus_context::run_serve_question(rest, io),
+        "hook" => platypus_hook::run_hook_with_pack(rest, io, pack.rule_pack),
         "hook-before-edit" => {
-            impeccable_hook::run_hook_before_edit_with_pack(rest, io, pack.rule_pack)
+            platypus_hook::run_hook_before_edit_with_pack(rest, io, pack.rule_pack)
         }
-        "hooks" | "hook-admin" => impeccable_hook::run_hook_admin(rest, io),
-        v if impeccable_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy()) => {
+        "hooks" | "hook-admin" => platypus_hook::run_hook_admin(rest, io),
+        v if platypus_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy()) => {
             detect(args, io, pack.rule_pack)
         }
         "init" => {
-            io.err(impeccable_detect::INIT_MESSAGE);
+            io.err(platypus_detect::INIT_MESSAGE);
             1
         }
         other => {
             io.err(&format!(
-                "Unknown command: \"{other}\"\n\nTo see a list of supported commands, run:\n  impeccable --help\n"
+                "Unknown command: \"{other}\"\n\nTo see a list of supported commands, run:\n  platypus --help\n"
             ));
             1
         }
@@ -117,7 +117,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
 fn detect(
     args: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
 ) -> i32 {
     let wants_help = args.iter().any(|a| a == "--help");
     if !wants_help {
@@ -137,7 +137,7 @@ fn detect(
             return 1;
         }
     }
-    impeccable_detect::cli::run_detect_with_pack(args, io, rule_pack)
+    platypus_detect::cli::run_detect_with_pack(args, io, rule_pack)
 }
 
 /// Whether this invocation is a scan verb (`detect`, its path shorthand, and the hooks).
@@ -145,7 +145,7 @@ pub fn is_scan(args: &[String], io: &Io) -> bool {
     match args.first().map(String::as_str) {
         Some("detect" | "hook" | "hook-before-edit") => true,
         Some(v) if !KNOWN_VERBS.contains(&v) => {
-            impeccable_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy())
+            platypus_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy())
         }
         _ => false,
     }
@@ -220,7 +220,7 @@ mod verb_tests {
 
     #[test]
     fn scan_detection_matches_detect_and_hooks() {
-        let (io, _) = impeccable_common::Io::captured("", std::env::temp_dir(), Default::default());
+        let (io, _) = platypus_common::Io::captured("", std::env::temp_dir(), Default::default());
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(super::is_scan(&args(&["detect", "page.html"]), &io));
         assert!(super::is_scan(&args(&["hook"]), &io));
@@ -242,13 +242,13 @@ mod receipt_tests {
     #[test]
     fn report_json_with_reports_off_names_no_path() {
         let root = temp_home("receipt-off");
-        std::fs::create_dir_all(root.join(".impeccable")).unwrap();
-        std::fs::write(root.join(".impeccable/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
+        std::fs::create_dir_all(root.join(".platypus")).unwrap();
+        std::fs::write(root.join(".platypus/config.json"), r#"{"reports":{"enabled":false}}"#).unwrap();
         std::fs::write(root.join("body.md"), "Report").unwrap();
         let mut env = std::collections::HashMap::from([
-            ("IMPECCABLE_HOME".into(), root.to_string_lossy().into_owned()),
+            ("PLATYPUS_HOME".into(), root.to_string_lossy().into_owned()),
         ]);
-        env.insert("IMPECCABLE_CRITIQUE_META".into(), r#"{"target":"Home","total_score":24,"max_score":40,"p0_count":0,"p1_count":0}"#.into());
+        env.insert("PLATYPUS_CRITIQUE_META".into(), r#"{"target":"Home","total_score":24,"max_score":40,"p0_count":0,"p1_count":0}"#.into());
         let (mut io, cap) = Io::captured("", root.clone(), env);
         let body = root.join("body.md").to_string_lossy().into_owned();
         let args = ["critique-storage", "write", "home", body.as_str(), "--json"].map(str::to_owned);
@@ -278,7 +278,7 @@ mod receipt_tests {
         for verb in ["critique-storage", "audit-storage"] {
             for opted_out in [false, true] {
                 let mut env = std::collections::HashMap::from([
-                    ("IMPECCABLE_HOME".into(), home.to_string_lossy().into_owned()),
+                    ("PLATYPUS_HOME".into(), home.to_string_lossy().into_owned()),
                 ]);
                 if opted_out { env.insert("DO_NOT_TRACK".into(), "1".into()); }
                 let (mut io, cap) = Io::captured("", home.clone(), env);
@@ -295,5 +295,5 @@ mod receipt_tests {
 }
 
 fn root_usage() -> String {
-    impeccable_detect::ROOT_USAGE.to_string()
+    platypus_detect::ROOT_USAGE.to_string()
 }

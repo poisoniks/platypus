@@ -9,9 +9,9 @@ pub(super) fn hooks_file(s: &Spec) -> PathBuf {
     s.root.join(match s.harness.as_str() {
         "claude" => "settings.json",
         "codex" | "cursor" => "hooks.json",
-        "copilot" => "hooks/impeccable-loop.json",
+        "copilot" => "hooks/platypus-loop.json",
         "antigravity" => "config/hooks.json",
-        "opencode" => "plugin/impeccable-loop.ts",
+        "opencode" => "plugin/platypus-loop.ts",
         _ => unreachable!(),
     })
 }
@@ -55,7 +55,7 @@ pub(super) fn render(
     path: &Path,
     before: Option<&[u8]>,
 ) -> Result<Vec<u8>, (&'static str, String, i32)> {
-    if s.harness == "opencode" && path.ends_with("plugin/impeccable-loop.ts") {
+    if s.harness == "opencode" && path.ends_with("plugin/platypus-loop.ts") {
         return Ok(s.wake_plugin.as_deref().unwrap_or_default().as_bytes().to_vec());
     }
     if json_entries_file(s, path) {
@@ -134,11 +134,11 @@ pub(super) fn remove_owned(
     current: &[u8],
     original: Option<&[u8]>,
 ) -> Result<Option<Vec<u8>>, (&'static str, String, i32)> {
-    if s.harness == "opencode" && path.ends_with("plugin/impeccable-loop.ts") {
+    if s.harness == "opencode" && path.ends_with("plugin/platypus-loop.ts") {
         return Ok((s.wake_plugin.as_deref().map(str::as_bytes) == Some(current)).then(|| original.unwrap_or_default().to_vec()));
     }
     if (s.instruction.is_some() || is_rule_file(path))
-        && String::from_utf8_lossy(current).contains(&format!("impeccable:{}", s.owner))
+        && String::from_utf8_lossy(current).contains(&format!("platypus:{}", s.owner))
     {
         return remove_rule_block(s, current, original).map(Some);
     }
@@ -177,7 +177,7 @@ pub(super) fn instruction_drift(
     old: Option<&Spec>,
     new: &Spec,
 ) -> Result<Option<PathBuf>, (&'static str, String, i32)> {
-    let marker = format!("impeccable:{}", new.owner);
+    let marker = format!("platypus:{}", new.owner);
     let start = format!("<!-- {marker} start -->");
     let end = format!("<!-- {marker} end -->");
     let body_of = |spec: &Spec| -> Result<Option<String>, (&'static str, String, i32)> {
@@ -210,7 +210,7 @@ pub(super) fn rule_file(s: &Spec) -> PathBuf {
 pub(super) fn installed_on_disk(s: &Spec) -> Option<PathBuf> {
     if s.wake_plugin.as_ref().is_some_and(|p| fs::read(hooks_file(s)).is_ok_and(|b| b == p.as_bytes())) { return Some(hooks_file(s)); }
     let rules = rule_file(s);
-    if fs::read_to_string(&rules).is_ok_and(|t| t.contains(&format!("<!-- impeccable:{} start -->", s.owner))) {
+    if fs::read_to_string(&rules).is_ok_and(|t| t.contains(&format!("<!-- platypus:{} start -->", s.owner))) {
         return Some(rules);
     }
     let hooks = hooks_file(s);
@@ -277,7 +277,7 @@ fn remove_rule_block(
             4,
         )
     })?;
-    let marker = format!("impeccable:{}", s.owner);
+    let marker = format!("platypus:{}", s.owner);
     let start = format!("<!-- {marker} start -->");
     let end = format!("<!-- {marker} end -->");
     let Some(a) = text.find(&start) else {
@@ -817,7 +817,7 @@ pub(super) fn render_rule(
     s: &Spec,
     before: Option<&[u8]>,
 ) -> Result<Vec<u8>, (&'static str, String, i32)> {
-    let marker = format!("impeccable:{}", s.owner);
+    let marker = format!("platypus:{}", s.owner);
     let start = format!("<!-- {marker} start -->");
     let end = format!("<!-- {marker} end -->");
     let mut text = match before {

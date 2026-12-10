@@ -1,12 +1,12 @@
 //! The text engine's half of the rule-pack extension point: the pack's
 //! `check_text` hook runs on every scanned source file after the built-in
-//! matchers, its findings are waivable with `impeccable-disable`, and a run
+//! matchers, its findings are waivable with `platypus-disable`, and a run
 //! with no pack is identical to the built-in output.
 
-use impeccable_core::findings::{finding_for, Finding};
-use impeccable_core::registry::Antipattern;
-use impeccable_core::rule_pack::RulePack;
-use impeccable_detect::detect_text::{detect_text, TextOptions};
+use platypus_core::findings::{finding_for, Finding};
+use platypus_core::registry::Antipattern;
+use platypus_core::rule_pack::RulePack;
+use platypus_detect::detect_text::{detect_text, TextOptions};
 
 const MARKER: &str = "TODO(pack)";
 
@@ -68,7 +68,7 @@ fn text_hook_fires_and_no_pack_is_unchanged() {
         .iter()
         .all(|f| !f.antipattern.starts_with("testpack/")));
 
-    impeccable_core::rule_pack::install(&PACK);
+    platypus_core::rule_pack::install(&PACK);
     let with_pack = scan(Some(&PACK));
 
     // Built-in findings come first, unchanged, in the same order.
@@ -97,9 +97,9 @@ fn text_hook_fires_and_no_pack_is_unchanged() {
 
 #[test]
 fn pack_findings_are_waivable_inline() {
-    impeccable_core::rule_pack::install(&PACK);
+    platypus_core::rule_pack::install(&PACK);
     let source = format!(
-        "// impeccable-disable-next-line testpack/todo-marker\nconst copy = \"{MARKER} later\";\n"
+        "// platypus-disable-next-line testpack/todo-marker\nconst copy = \"{MARKER} later\";\n"
     );
     let waived = detect_text(
         &source,

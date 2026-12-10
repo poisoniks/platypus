@@ -7,10 +7,10 @@
  *   node scripts/try-branch.mjs --undo <branch> [--keep-build]
  *   node scripts/try-branch.mjs --list
  *
- * What it does, all under ~/.impeccable-try/<slug>/ (IMPECCABLE_TRY_ROOT moves it):
+ * What it does, all under ~/.platypus-try/<slug>/ (PLATYPUS_TRY_ROOT moves it):
  *   src/      a detached git worktree at the branch head (origin's, else local)
- *   target/   the engine built from it (`cargo build --release -p impeccable`)
- *   home/     a scratch IMPECCABLE_HOME with the file credential store, so a
+ *   target/   the engine built from it (`cargo build --release -p platypus`)
+ *   home/     a scratch PLATYPUS_HOME with the file credential store, so a
  *             sign-in made while trying never reaches your keychain or real home
  *   bin/      the engine wrapper the agent and shell run: the branch build with
  *             the scratch home as HOME, CODEX_HOME, COPILOT_HOME and the other agent
@@ -19,8 +19,8 @@
  *
  * The skill is built from the branch (`bun run build`) and that build's
  * dist/universal output is linked into the project by the branch's own
- * `impeccable link`, never the committed provider copies, which hold the last
- * release. A real (non-link) impeccable skill folder already in the project is
+ * `platypus link`, never the committed provider copies, which hold the last
+ * release. A real (non-link) platypus skill folder already in the project is
  * left alone unless you pass --replace, which moves it into the scratch dir;
  * --undo puts it back.
  *
@@ -37,7 +37,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ROOT = process.env.IMPECCABLE_TRY_ROOT || path.join(os.homedir(), '.impeccable-try');
+const ROOT = process.env.PLATYPUS_TRY_ROOT || path.join(os.homedir(), '.platypus-try');
 
 function die(msg) {
   console.error(`✗ ${msg}`);
@@ -189,7 +189,7 @@ function readManifest(dir) {
  * with the real HOME, so its sign-in keeps working.
  */
 export function writeTryBin(dir, bin, home) {
-  const file = path.join(dir, 'bin', 'impeccable');
+  const file = path.join(dir, 'bin', 'platypus');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const homes = {
     HOME: home,
@@ -214,15 +214,15 @@ function writeEnvFile(dir, bin, home) {
   const file = path.join(dir, 'env.sh');
   const lines = [
     '# Written by scripts/try-branch.mjs. Source it, then start your agent from this shell.',
-    `export IMPECCABLE_BIN=${shellQuote(writeTryBin(dir, bin, home))}`,
-    `export IMPECCABLE_HOME=${shellQuote(home)}`,
-    'export IMPECCABLE_CREDENTIAL_STORE=file',
-    // The boot caches live under ~/.impeccable, not IMPECCABLE_HOME; keep this
+    `export PLATYPUS_BIN=${shellQuote(writeTryBin(dir, bin, home))}`,
+    `export PLATYPUS_HOME=${shellQuote(home)}`,
+    'export PLATYPUS_CREDENTIAL_STORE=file',
+    // The boot caches live under ~/.platypus, not PLATYPUS_HOME; keep this
     // branch's writes out of the real ones.
-    `export IMPECCABLE_UPDATE_CACHE=${shellQuote(path.join(home, 'update-check.json'))}`,
-    `export IMPECCABLE_STALENESS_CACHE=${shellQuote(path.join(home, 'staleness-check.json'))}`,
-    // `impeccable ...` typed in this shell runs the branch, not the npm shim.
-    'impeccable() { "$IMPECCABLE_BIN" "$@"; }',
+    `export PLATYPUS_UPDATE_CACHE=${shellQuote(path.join(home, 'update-check.json'))}`,
+    `export PLATYPUS_STALENESS_CACHE=${shellQuote(path.join(home, 'staleness-check.json'))}`,
+    // `platypus ...` typed in this shell runs the branch, not the npm shim.
+    'platypus() { "$PLATYPUS_BIN" "$@"; }',
     '',
   ];
   fs.writeFileSync(file, lines.join('\n'));
@@ -297,15 +297,15 @@ function tryBranch(branch, project, { providers, replace }) {
   }
 
   step('Building the engine (first run takes several minutes)');
-  run('cargo', ['build', '--release', '-p', 'impeccable'], { cwd: src, env: { ...process.env, CARGO_TARGET_DIR: target } });
-  const bin = path.join(target, 'release', process.platform === 'win32' ? 'impeccable.exe' : 'impeccable');
+  run('cargo', ['build', '--release', '-p', 'platypus'], { cwd: src, env: { ...process.env, CARGO_TARGET_DIR: target } });
+  const bin = path.join(target, 'release', process.platform === 'win32' ? 'platypus.exe' : 'platypus');
   const probe = spawnSync(bin, ['engine-probe'], { encoding: 'utf8' });
   if (probe.status !== 0) die(`the built engine did not answer engine-probe: ${probe.stderr}`);
   console.log(`  ${probe.stdout.trim()}`);
 
   step('Building the skill from the branch');
   run('bun', ['install', '--frozen-lockfile'], { cwd: src });
-  run('bun', ['run', 'build'], { cwd: src, env: { ...process.env, IMPECCABLE_BIN: bin } });
+  run('bun', ['run', 'build'], { cwd: src, env: { ...process.env, PLATYPUS_BIN: bin } });
   const universal = path.join(src, 'dist', 'universal');
   if (!fs.existsSync(universal)) die(`the build wrote no ${universal}`);
   const skills = skillPaths(universal).filter(inScope);
@@ -327,7 +327,7 @@ function tryBranch(branch, project, { providers, replace }) {
   fs.mkdirSync(home, { recursive: true });
   // HOME is the scratch home too, so nothing `link` resolves under the user's
   // home (user-level harness folders) can be touched.
-  const linkEnv = { ...process.env, HOME: home, USERPROFILE: home, IMPECCABLE_HOME: home, IMPECCABLE_CREDENTIAL_STORE: 'file', IMPECCABLE_BIN: bin };
+  const linkEnv = { ...process.env, HOME: home, USERPROFILE: home, PLATYPUS_HOME: home, PLATYPUS_CREDENTIAL_STORE: 'file', PLATYPUS_BIN: bin };
   for (const rel of commands) if (!manifest.copies.includes(rel)) manifest.copies.push(rel);
   save();
   run(bin, ['link', `--source=${src}`, '-y', `--providers=${dirs.join(',')}`], { cwd: projectRoot, env: linkEnv });
@@ -350,12 +350,12 @@ function tryBranch(branch, project, { providers, replace }) {
   console.log(`  Linked: ${links.join(', ') || '(nothing new)'}`);
   console.log('\nStart your agent from a shell with the branch environment:');
   console.log(`  cd ${shellQuote(projectRoot)} && source ${shellQuote(env)} && claude`);
-  console.log('  (or codex, or `impeccable <verb>` in that shell, which runs the branch engine)');
+  console.log('  (or codex, or `platypus <verb>` in that shell, which runs the branch engine)');
   console.log('\nNotes:');
   console.log('  · Sign-ins made there land in the scratch home with the file store, never your keychain.');
   console.log('  · The branch engine runs with the scratch home as HOME, so the MCP entries login and loop connect add stay there, not in your agents\' real configs.');
-  console.log('  · Settings changed there (telemetry, --channel) go to the scratch home\'s .impeccable/config.json, not your real one.');
-  console.log('  · A user-level impeccable skill (~/.claude/skills, ~/.agents/skills) still loads beside the project copy.');
+  console.log('  · Settings changed there (telemetry, --channel) go to the scratch home\'s .platypus/config.json, not your real one.');
+  console.log('  · A user-level platypus skill (~/.claude/skills, ~/.agents/skills) still loads beside the project copy.');
   console.log('  · Pick up new commits on the branch by running the same command again.');
   console.log(`\nUndo: node scripts/try-branch.mjs --undo ${branch}`);
   console.log(`  removes the links, restores anything --replace moved, removes the worktree and deletes ${dir}`);

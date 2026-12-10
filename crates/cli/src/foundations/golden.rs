@@ -1,7 +1,7 @@
 //! Cross revision goldens for the disk and listing scans. Run explicitly with
-//! `IMPECCABLE_FOUNDATIONS_GOLDEN=/path/a:/path/b cargo test -p impeccable foundations_golden -- --ignored --nocapture`.
+//! `PLATYPUS_FOUNDATIONS_GOLDEN=/path/a:/path/b cargo test -p platypus foundations_golden -- --ignored --nocapture`.
 use super::local;
-use impeccable_foundations_scan::{ListingOptions, State};
+use platypus_foundations_scan::{ListingOptions, State};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -87,7 +87,7 @@ fn listing(root: &Path, secrets: bool) -> (BTreeMap<String, State>, usize, usize
     let mut contents = BTreeMap::new();
     let mut max_alive = 0;
     loop {
-        let out = impeccable_foundations_scan::scan_listing(
+        let out = platypus_foundations_scan::scan_listing(
             &files,
             &contents,
             ListingOptions {
@@ -137,7 +137,7 @@ fn listing(root: &Path, secrets: bool) -> (BTreeMap<String, State>, usize, usize
 #[test]
 #[ignore = "run against the pinned local clones to capture cross-revision goldens"]
 fn foundations_golden() {
-    let roots = std::env::var("IMPECCABLE_FOUNDATIONS_GOLDEN").expect("roots env var");
+    let roots = std::env::var("PLATYPUS_FOUNDATIONS_GOLDEN").expect("roots env var");
     let mut output = Vec::new();
     let mut memory = Vec::new();
     for root in roots.split(':').filter(|s| !s.is_empty()) {

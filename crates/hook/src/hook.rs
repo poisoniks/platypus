@@ -1,9 +1,9 @@
-//! JS: skill/scripts/hook.mjs (`impeccable hook`) and hook-lib.mjs
+//! JS: skill/scripts/hook.mjs (`platypus hook`) and hook-lib.mjs
 //! `runHook` / `runStopHook`: the PostToolUse per-edit pass and the Stop deep
 //! pass. Always exits 0; stdout is one JSON document or nothing.
 
-use impeccable_core::findings::Finding;
-use impeccable_core::js;
+use platypus_core::findings::Finding;
+use platypus_core::js;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
@@ -82,7 +82,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
     audit.insert("ts".into(), Value::String(iso_now()));
     audit.insert("event".into(), Value::String("PostToolUse".into()));
 
-    if depth_is_set(rt.env("IMPECCABLE_HOOK_DEPTH")) || depth_is_set(rt.env("CLAUDE_HOOK_DEPTH")) {
+    if depth_is_set(rt.env("PLATYPUS_HOOK_DEPTH")) || depth_is_set(rt.env("CLAUDE_HOOK_DEPTH")) {
         return result(
             &audit,
             vec![
@@ -91,7 +91,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             ],
         );
     }
-    if truthy(rt.env("IMPECCABLE_HOOK_DISABLED")) {
+    if truthy(rt.env("PLATYPUS_HOOK_DISABLED")) {
         return result(
             &audit,
             vec![
@@ -193,7 +193,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         );
     }
 
-    // Several Impeccable hooks can fire for one edit (home and project
+    // Several Platypus hooks can fire for one edit (home and project
     // manifests, a plugin and a project hook): only the first scans.
     if crate::hook_claim::claim_event(rt, &raw_event, &project_cwd, &primary_files) == crate::hook_claim::Claim::Duplicate {
         return result(
@@ -228,7 +228,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
     let mut suppression_winner: Option<String> = None;
     let mut clean_ack_deduped = false;
     let mut skipped_bytes: u64 = 0;
-    let quiet_mode = truthy(rt.env("IMPECCABLE_HOOK_QUIET")) || config.quiet;
+    let quiet_mode = truthy(rt.env("PLATYPUS_HOOK_QUIET")) || config.quiet;
     let mut last_skip = "no-scannable-file";
     let mut live_preview_edit: Option<String> = None;
     let mut suppressed_hit = false;
@@ -520,7 +520,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         || note_flipped
         || (harness == "antigravity" && !fresh_groups.is_empty())
         || (cache_dirty
-            && (exists(&jsp::join(&[&project_cwd, ".impeccable"])) || exists(&get_cache_path(&project_cwd))));
+            && (exists(&jsp::join(&[&project_cwd, ".platypus"])) || exists(&get_cache_path(&project_cwd))));
     if wants_persist && persist_cache(rt, &project_cwd, &cache) {
         record_session_root(rt, harness, &session_value, &project_cwd);
     }
@@ -637,7 +637,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
     audit.insert("ts".into(), Value::String(iso_now()));
     audit.insert("event".into(), Value::String("Stop".into()));
 
-    if depth_is_set(rt.env("IMPECCABLE_HOOK_DEPTH")) || depth_is_set(rt.env("CLAUDE_HOOK_DEPTH")) {
+    if depth_is_set(rt.env("PLATYPUS_HOOK_DEPTH")) || depth_is_set(rt.env("CLAUDE_HOOK_DEPTH")) {
         return result(
             &audit,
             vec![
@@ -646,7 +646,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             ],
         );
     }
-    if truthy(rt.env("IMPECCABLE_HOOK_DISABLED")) {
+    if truthy(rt.env("PLATYPUS_HOOK_DISABLED")) {
         return result(
             &audit,
             vec![
@@ -928,7 +928,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
     if emitting.is_empty() {
         for pass in passes.iter().filter(|p| {
             p.dirty
-                && (exists(&jsp::join(&[&p.cwd, ".impeccable"])) || exists(&get_cache_path(&p.cwd)))
+                && (exists(&jsp::join(&[&p.cwd, ".platypus"])) || exists(&get_cache_path(&p.cwd)))
         }) {
             persist_cache(rt, &pass.cwd, &pass.cache);
         }
@@ -1045,21 +1045,21 @@ fn is_stop_event(stdin: &str) -> bool {
 fn antigravity_stdin(rt: &Runtime, stdin: &str) -> bool {
     match serde_json::from_str::<Value>(stdin) {
         Ok(Value::Object(o)) => resolve_harness(rt, Some(&o)) == "antigravity",
-        _ => rt.env("IMPECCABLE_HOOK_HARNESS") == Some("antigravity"),
+        _ => rt.env("PLATYPUS_HOOK_HARNESS") == Some("antigravity"),
     }
 }
 
-/// `impeccable hook` (hook.mjs main). Returns the exit code (always 0).
-pub fn run(rt: &Runtime, stdin: &str, io: &mut impeccable_common::Io) -> i32 {
+/// `platypus hook` (hook.mjs main). Returns the exit code (always 0).
+pub fn run(rt: &Runtime, stdin: &str, io: &mut platypus_common::Io) -> i32 {
     run_with_session_lines(rt, stdin, io, &mut |_| {})
 }
 
-pub fn run_with_session_lines(rt: &Runtime, stdin: &str, io: &mut impeccable_common::Io,
-    lines: &mut dyn FnMut(&mut impeccable_common::Io)) -> i32 {
+pub fn run_with_session_lines(rt: &Runtime, stdin: &str, io: &mut platypus_common::Io,
+    lines: &mut dyn FnMut(&mut platypus_common::Io)) -> i32 {
     if let Ok(Value::Object(event)) = serde_json::from_str::<Value>(stdin) {
         if event.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart") {
             let cwd = rt.resolve(&[event.get("cwd").and_then(Value::as_str).unwrap_or(&rt.proc_cwd)]);
-            if !truthy(rt.env("IMPECCABLE_HOOK_DISABLED")) && resolve_harness(rt, Some(&event)) == "claude"
+            if !truthy(rt.env("PLATYPUS_HOOK_DISABLED")) && resolve_harness(rt, Some(&event)) == "claude"
                 && read_config(&cwd).enabled {
                 let original = io.cwd.clone();
                 io.cwd = std::path::PathBuf::from(&cwd);
@@ -1069,7 +1069,7 @@ pub fn run_with_session_lines(rt: &Runtime, stdin: &str, io: &mut impeccable_com
             return 0;
         }
     }
-    // JS: process.env.IMPECCABLE_HOOK_DEPTH = process.env.IMPECCABLE_HOOK_DEPTH || '1'
+    // JS: process.env.PLATYPUS_HOOK_DEPTH = process.env.PLATYPUS_HOOK_DEPTH || '1'
     // is exported for child processes; this binary spawns none, so the
     // pre-mutation snapshot in `rt.env` is the only value that matters.
     let result = if is_stop_event(stdin) {

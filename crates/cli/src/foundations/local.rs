@@ -1,11 +1,11 @@
 //! The Foundations file checks over a checkout: the scan itself lives in
-//! `impeccable-foundations-scan`; this is its disk source (one bounded,
+//! `platypus-foundations-scan`; this is its disk source (one bounded,
 //! offline walk of the root, capped reads, and git's tracked files under a
-//! deadline). Runs in a full `detect` and `impeccable foundations` only,
+//! deadline). Runs in a full `detect` and `platypus foundations` only,
 //! never in the edit hook.
 
-pub use impeccable_foundations_scan::Report;
-use impeccable_foundations_scan::{Kind, Source, Tracked, MAX_BYTES, MAX_FILE, TOP_CONFIG};
+pub use platypus_foundations_scan::Report;
+use platypus_foundations_scan::{Kind, Source, Tracked, MAX_BYTES, MAX_FILE, TOP_CONFIG};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 const GIT_DEADLINE: Duration = Duration::from_secs(3);
 
 pub fn scan(root: &Path) -> Report {
-    impeccable_foundations_scan::scan(&Disk {
+    platypus_foundations_scan::scan(&Disk {
         root: root.to_path_buf(),
         top_config: false,
     })
@@ -30,7 +30,7 @@ impl Source for Disk {
         if self.top_config {
             return (self.config_files(), false);
         }
-        impeccable_foundations_scan::walk(|dir, budget| {
+        platypus_foundations_scan::walk(|dir, budget| {
             let entries = std::fs::read_dir(self.root.join(dir)).ok()?;
             let mut entries: Vec<_> = entries.flatten().take(budget).collect();
             entries.sort_by_key(|e| e.file_name());
@@ -211,10 +211,10 @@ mod tests {
             .collect();
         let mut contents = BTreeMap::new();
         for pass in 1.. {
-            let out = impeccable_foundations_scan::scan_listing(
+            let out = platypus_foundations_scan::scan_listing(
                 &files,
                 &contents,
-                impeccable_foundations_scan::ListingOptions::default(),
+                platypus_foundations_scan::ListingOptions::default(),
             );
             if out.wanted.is_empty() {
                 let items = out
@@ -276,7 +276,7 @@ mod tests {
                 ("dist/bundle.js", "x".into()),
             ],
             vec![
-                ("index.html", "<!doctype html><html><head><link rel=\"stylesheet\" href=\"style.css\"><link rel=\"icon\" href=\"/favicon.ico\"></head><body><p class=\"impeccable-ignore\">Hi</p></body></html>".into()),
+                ("index.html", "<!doctype html><html><head><link rel=\"stylesheet\" href=\"style.css\"><link rel=\"icon\" href=\"/favicon.ico\"></head><body><p class=\"platypus-ignore\">Hi</p></body></html>".into()),
                 ("about/index.html", "<!doctype html><link rel=\"stylesheet\" href=\"/css/a.css\"><link rel=\"stylesheet\" href=\"../missing.css\">".into()),
                 ("css/a.css", "@keyframes spin { to { opacity: 0 } }\n".into()),
                 ("style.css", ".a { animation: spin 1s; }\n".into()),
@@ -296,7 +296,7 @@ mod tests {
         ];
         for (i, files) in fixtures.iter().enumerate() {
             let dir = std::env::temp_dir().join(format!(
-                "impeccable-foundations-listing-{}-{i}",
+                "platypus-foundations-listing-{}-{i}",
                 std::process::id()
             ));
             for (path, body) in files {

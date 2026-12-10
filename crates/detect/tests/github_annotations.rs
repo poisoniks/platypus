@@ -1,14 +1,14 @@
-//! `impeccable detect --github` writes Actions workflow commands and skips
+//! `platypus detect --github` writes Actions workflow commands and skips
 //! the human-readable findings stream.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use impeccable_common::Io;
-use impeccable_core::findings::{finding, Finding};
-use impeccable_core::registry::Antipattern;
-use impeccable_core::rule_pack::RulePack;
-use impeccable_detect::cli::run_detect_with_pack;
+use platypus_common::Io;
+use platypus_core::findings::{finding, Finding};
+use platypus_core::registry::Antipattern;
+use platypus_core::rule_pack::RulePack;
+use platypus_detect::cli::run_detect_with_pack;
 
 #[derive(Debug)]
 struct CannedPack;
@@ -67,7 +67,7 @@ fn stage_card(dir: &Path) {
 
 #[test]
 fn github_writes_annotations_to_stdout() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-ann-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-ann-{}", std::process::id()));
     stage_card_with(&dir, &["side-tab|border-left: 4px|1"]);
     let (code, out, err) = run_with(
         &dir,
@@ -85,7 +85,7 @@ fn github_writes_annotations_to_stdout() {
 
 #[test]
 fn github_conflicts_with_json() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-json-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-json-{}", std::process::id()));
     stage_card(&dir);
     let (code, out, err) = run_with(
         &dir,
@@ -109,14 +109,14 @@ fn github_help_wins() {
     );
     assert_eq!(code, 0, "{err}");
     assert!(err.is_empty(), "{err}");
-    assert!(out.starts_with("Usage: impeccable detect"));
+    assert!(out.starts_with("Usage: platypus detect"));
     assert!(out.contains("--github"));
     assert!(!out.contains("::warning"));
 }
 
 #[test]
 fn github_quiet_still_annotates() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-quiet-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-quiet-{}", std::process::id()));
     stage_card_with(&dir, &["side-tab|snip|4"]);
     let (code, out, err) = run_with(
         &dir,
@@ -132,7 +132,7 @@ fn github_quiet_still_annotates() {
 
 #[test]
 fn github_no_advisory_drops_notices() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-adv-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-adv-{}", std::process::id()));
     stage_card_with(&dir, &["side-tab|primary|1", "em-dash-overuse|—|2"]);
     let (code, out, err) = run_with(
         &dir,
@@ -149,7 +149,7 @@ fn github_no_advisory_drops_notices() {
 
 #[test]
 fn github_advisory_is_notice_and_does_not_fail() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-notice-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-notice-{}", std::process::id()));
     stage_card_with(&dir, &["em-dash-overuse|—|2"]);
     let (code, out, err) = run_with(
         &dir,
@@ -164,7 +164,7 @@ fn github_advisory_is_notice_and_does_not_fail() {
 
 #[test]
 fn github_error_severity_is_an_error_annotation() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-err-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-err-{}", std::process::id()));
     stage_card_with(&dir, &["script-error|TypeError: x|9"]);
     let (code, out, err) = run_with(
         &dir,
@@ -179,7 +179,7 @@ fn github_error_severity_is_an_error_annotation() {
 
 #[test]
 fn github_clean_scan_is_silent() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-clean-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-clean-{}", std::process::id()));
     stage_card(&dir);
     let (code, out, err) = run_with(
         &dir,
@@ -195,7 +195,7 @@ fn github_clean_scan_is_silent() {
 
 #[test]
 fn github_workspace_relativizes_nested_cwd() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-ws-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-ws-{}", std::process::id()));
     let nested = dir.join("packages").join("web");
     stage_card_with(&nested, &["side-tab|snip|1"]);
     let mut env = HashMap::new();
@@ -219,7 +219,7 @@ fn github_workspace_relativizes_nested_cwd() {
 
 #[test]
 fn github_conflicts_with_list_rules() {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-list-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-list-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for args in [&["--list-rules", "--github"][..], &["--list-rules", "--github", "--json"][..]] {
         let (code, out, err) = run_with(&dir, args, None, HashMap::new());
@@ -247,7 +247,7 @@ fn run_tty(dir: &Path, args: &[&str]) -> (i32, String, String) {
 }
 
 fn stage_many(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("impeccable-gh-many-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-gh-many-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..501 {
         std::fs::write(dir.join(format!("f{i}.css")), "body { margin: 0; }\n").unwrap();

@@ -1,6 +1,6 @@
 {
   "stdout": "",
-  "stderr": "<WS>/.impeccable/design-full.md already exists: nothing written. Move it aside first.\n",
+  "stderr": "<WS>/.platypus/design-full.md already exists: nothing written. Move it aside first.\n",
   "exit": 1,
   "signal": null,
   "files": {

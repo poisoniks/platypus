@@ -1,9 +1,9 @@
 /**
- * Locate the impeccable engine binary for tests that drive verbs end to end.
+ * Locate the platypus engine binary for tests that drive verbs end to end.
  *
- * Order: $IMPECCABLE_BIN, then skill/scripts/bin/<os>-<arch>/impeccable[.exe]
- * (what `bun run fetch:engine` writes), then target/release/impeccable[.exe]
- * (what `cargo build --release -p impeccable` writes, so a local source build
+ * Order: $PLATYPUS_BIN, then skill/scripts/bin/<os>-<arch>/platypus[.exe]
+ * (what `bun run fetch:engine` writes), then target/release/platypus[.exe]
+ * (what `cargo build --release -p platypus` writes, so a local source build
  * is picked up without any extra step). Returns null when none exists so a
  * suite can skip cleanly instead of failing on a machine without the engine.
  */
@@ -22,10 +22,10 @@ export function engineTarget() {
 }
 
 export function findEngineBinary() {
-  const fromEnv = process.env.IMPECCABLE_BIN;
+  const fromEnv = process.env.PLATYPUS_BIN;
   if (fromEnv && fs.existsSync(fromEnv)) return path.resolve(fromEnv);
   const target = engineTarget();
-  const exe = target.startsWith('windows-') ? 'impeccable.exe' : 'impeccable';
+  const exe = target.startsWith('windows-') ? 'platypus.exe' : 'platypus';
   const candidates = [
     path.join(REPO_ROOT, 'skill', 'scripts', 'bin', target, exe),
     path.join(REPO_ROOT, 'target', 'release', exe),
@@ -34,18 +34,18 @@ export function findEngineBinary() {
 }
 
 export const ENGINE_MISSING_MESSAGE =
-  'engine binary not found: run `cargo build --release -p impeccable` or `bun run fetch:engine`, or set IMPECCABLE_BIN';
+  'engine binary not found: run `cargo build --release -p platypus` or `bun run fetch:engine`, or set PLATYPUS_BIN';
 
 /** Environment the launcher would export for the binary when run from this repo's skill dir. */
 export function engineEnv(bin, extra = {}) {
   return {
     // Provider keys stay with the harness; a test that needs one passes it in extra.
     ...withoutProviderKeys(process.env),
-    IMPECCABLE_SKILL_DIR: path.join(REPO_ROOT, 'skill'),
-    IMPECCABLE_SELF: bin,
+    PLATYPUS_SKILL_DIR: path.join(REPO_ROOT, 'skill'),
+    PLATYPUS_SELF: bin,
     ...extra,
     // Any roll API request a test makes is tagged as test traffic. Set last,
     // so neither the shell nor a test's extras can untag it.
-    IMPECCABLE_TELEMETRY_CHANNEL: 'test',
+    PLATYPUS_TELEMETRY_CHANNEL: 'test',
   };
 }

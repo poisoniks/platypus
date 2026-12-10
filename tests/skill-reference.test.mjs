@@ -14,7 +14,7 @@ describe('skill reference authoring contracts', () => {
   it('never puts page text inside a shell command when saving a report (#1715)', () => {
     for (const file of ['audit.md', 'critique.md']) {
       const text = readFileSync(join(ROOT, 'skill/reference', file), 'utf-8');
-      assert.doesNotMatch(text, /IMPECCABLE_(CRITIQUE|REPORT)_META=/, file);
+      assert.doesNotMatch(text, /PLATYPUS_(CRITIQUE|REPORT)_META=/, file);
       assert.match(text, /--meta /, file);
     }
   });
@@ -57,7 +57,7 @@ describe('skill reference authoring contracts', () => {
 
   it('collects the existing-DESIGN.md choice before the documenter writes', () => {
     const newWork = readFileSync(join(ROOT, 'skill/reference/new-work.md'), 'utf-8').replace(/\r\n?/g, '\n');
-    const documenter = readFileSync(join(ROOT, 'skill/agents/impeccable-documenter.md'), 'utf-8').replace(/\r\n?/g, '\n');
+    const documenter = readFileSync(join(ROOT, 'skill/agents/platypus-documenter.md'), 'utf-8').replace(/\r\n?/g, '\n');
     const handoff = newWork.match(/After the last correction[\s\S]*?<!-- rule:skill-documenter-records-the-world -->/)?.[0] ?? '';
     const inputContract = documenter.match(/## Input Contract\n([\s\S]*?)\n## Workflow/)?.[1] ?? '';
 
@@ -85,7 +85,7 @@ describe('skill reference authoring contracts', () => {
     const sinceLastRun = critique.match(/### Deliver the Report\n[\s\S]*?\n### Since Last Run\n([\s\S]*?)\n### Persist the Snapshot/)?.[1] ?? '';
 
     assert.match(assessmentA, /every defect as its own finding/);
-    assert.doesNotMatch(assessmentA, /snapshot|\.impeccable\/critique/);
+    assert.doesNotMatch(assessmentA, /snapshot|\.platypus\/critique/);
     assert.match(critique, /#### All Findings\n/);
     assert.match(sinceLastRun, /`closed: true`/, 'the earlier snapshot is opened after the report is delivered and before this run is saved');
   });

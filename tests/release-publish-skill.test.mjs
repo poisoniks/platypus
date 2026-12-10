@@ -17,7 +17,7 @@ import { publicKeyHex } from '../scripts/sign-bundle.mjs';
 
 const RECORDED = [
   '# Engine binary digests',
-  ...['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'windows-x64.exe'].map((t, i) => `4.14.0 impeccable-${t} ${String(i).repeat(64)}`),
+  ...['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'windows-x64.exe'].map((t, i) => `4.14.0 platypus-${t} ${String(i).repeat(64)}`),
   '',
 ].join('\n');
 
@@ -28,7 +28,7 @@ describe('release publish-skill steps', () => {
 
   it('patches every bundle copy and the npm package in place', { skip: process.platform === 'win32' && 'Unix modes' }, async () => {
     const dist = path.join(tmp, 'dist');
-    for (const p of ['.claude/skills/impeccable/scripts', '.agents/skills/impeccable/scripts']) {
+    for (const p of ['.claude/skills/platypus/scripts', '.agents/skills/platypus/scripts']) {
       fs.mkdirSync(path.join(dist, 'universal', p), { recursive: true });
       fs.writeFileSync(path.join(dist, 'universal', p, 'engine-checksums.txt'), 'old\n');
     }
@@ -41,12 +41,12 @@ describe('release publish-skill steps', () => {
     const r = patchArchives({ zipPath: path.join(dist, 'universal.zip'), tgzPath: path.join(tmp, tgzName), text: RECORDED });
     assert.equal(r.zip.length, 2);
     assert.deepEqual(r.tgz, ['package/skill/scripts/engine-checksums.txt']);
-    assert.equal(readZipEntry(fs.readFileSync(path.join(dist, 'universal.zip')), '.agents/skills/impeccable/scripts/engine-checksums.txt').toString(), RECORDED);
+    assert.equal(readZipEntry(fs.readFileSync(path.join(dist, 'universal.zip')), '.agents/skills/platypus/scripts/engine-checksums.txt').toString(), RECORDED);
   });
 
   it('accepts only five recorded lines for one engine version', () => {
     assert.equal(checkRecorded(RECORDED), '4.14.0');
-    assert.throws(() => checkRecorded(RECORDED.replace(/^4\.14\.0 impeccable-linux-x64/m, '4.13.9 impeccable-linux-x64')), /five lines for one engine version/);
+    assert.throws(() => checkRecorded(RECORDED.replace(/^4\.14\.0 platypus-linux-x64/m, '4.13.9 platypus-linux-x64')), /five lines for one engine version/);
     assert.throws(() => checkRecorded(RECORDED.split('\n').slice(0, 4).join('\n')), /five lines/);
   });
 

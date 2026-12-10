@@ -3,7 +3,7 @@
 //! / `update` / `run` plus the install-plan prompts
 //! (`chooseInstallPlan` and friends) and `decideHookInstall`.
 
-use impeccable_common::Io;
+use platypus_common::Io;
 use serde_json::Value;
 
 use crate::bundle::{self, download};
@@ -20,19 +20,19 @@ use crate::{Flow, R};
 const SUBCOMMAND_HELP: &[(&str, &str)] = &[
     (
         "install",
-        "Usage: impeccable install [options]\n\nInstall compiled Impeccable skills into project or user-level harness folders.\n\nOptions:\n  -y, --yes              Accept detected defaults without prompting\n  --providers=<names>    Comma-separated harnesses to install\n  --scope=<scope>        Install scope: project or global\n  --project              Install into the current project\n  --user, --global       Install at the user level\n  --no-hooks             Install skills without provider hook manifests\n  --force                Replace an existing installation\n  --channel=<name>       Release channel to follow and save: stable or beta\n  -h, --help             Show this help message",
+        "Usage: platypus install [options]\n\nInstall compiled Platypus skills into project or user-level harness folders.\n\nOptions:\n  -y, --yes              Accept detected defaults without prompting\n  --providers=<names>    Comma-separated harnesses to install\n  --scope=<scope>        Install scope: project or global\n  --project              Install into the current project\n  --user, --global       Install at the user level\n  --no-hooks             Install skills without provider hook manifests\n  --force                Replace an existing installation\n  --channel=<name>       Release channel to follow and save: stable or beta\n  -h, --help             Show this help message",
     ),
     (
         "link",
-        "Usage: impeccable link [options]\n\nLink Impeccable skills from a local checkout or submodule.\n\nOptions:\n  --source=<path>        Source checkout (default: .impeccable)\n  --providers=<names>    Comma-separated harnesses to link\n  -y, --yes              Accept detected defaults without prompting\n  --force                Replace existing skill folders with links\n  -h, --help             Show this help message",
+        "Usage: platypus link [options]\n\nLink Platypus skills from a local checkout or submodule.\n\nOptions:\n  --source=<path>        Source checkout (default: .platypus)\n  --providers=<names>    Comma-separated harnesses to link\n  -y, --yes              Accept detected defaults without prompting\n  --force                Replace existing skill folders with links\n  -h, --help             Show this help message",
     ),
     (
         "update",
-        "Usage: impeccable update [options]\n\nUpdate an existing Impeccable skill installation.\n\nOptions:\n  -y, --yes              Accept detected defaults without prompting\n  --providers=<names>    Comma-separated harnesses to update\n  --scope=<scope>        Update scope: project or global\n  --project              Update the current project installation\n  --user, --global       Update the user-level installation\n  --no-hooks             Update skills without changing hook manifests\n  --force                Replace installed skill files\n  --channel=<name>       Release channel to follow and save: stable or beta\n  -h, --help             Show this help message",
+        "Usage: platypus update [options]\n\nUpdate an existing Platypus skill installation.\n\nOptions:\n  -y, --yes              Accept detected defaults without prompting\n  --providers=<names>    Comma-separated harnesses to update\n  --scope=<scope>        Update scope: project or global\n  --project              Update the current project installation\n  --user, --global       Update the user-level installation\n  --no-hooks             Update skills without changing hook manifests\n  --force                Replace installed skill files\n  --channel=<name>       Release channel to follow and save: stable or beta\n  -h, --help             Show this help message",
     ),
     (
         "check",
-        "Usage: impeccable check [options]\n\nCheck whether installed Impeccable skills are up to date.\n\nOptions:\n  -h, --help             Show this help message",
+        "Usage: platypus check [options]\n\nCheck whether installed Platypus skills are up to date.\n\nOptions:\n  -h, --help             Show this help message",
     ),
 ];
 
@@ -57,7 +57,7 @@ pub fn run(args: &[String], io: &mut Io) -> R<()> {
         "check" => check(io),
         other => {
             io.err(&format!("Unknown skills command: {other}\n"));
-            io.err("Run 'impeccable --help' for available commands.\n");
+            io.err("Run 'platypus --help' for available commands.\n");
             Err(Flow::Exit(1))
         }
     }
@@ -71,10 +71,10 @@ fn ctx(io: &Io) -> (Sys, Prompt) {
 
 /// `--channel stable|beta` on install and update: refuses anything else before a
 /// write or a fetch, saves a valid choice in the user config (beside `telemetry`,
-/// under its lock), and makes this run follow it whatever `IMPECCABLE_CHANNEL`
+/// under its lock), and makes this run follow it whatever `PLATYPUS_CHANNEL`
 /// says. No flag changes nothing and prints nothing.
 fn apply_channel_flag(sys: &mut Sys, flags: &[String], io: &mut Io) -> R<()> {
-    use impeccable_context::channel::{save, Channel};
+    use platypus_context::channel::{save, Channel};
     let named = flags.iter().any(|f| f == "--channel" || f.starts_with("--channel="));
     if !named {
         return Ok(());
@@ -89,7 +89,7 @@ fn apply_channel_flag(sys: &mut Sys, flags: &[String], io: &mut Io) -> R<()> {
         err(io, &format!("Could not save the release channel: {e}"));
         return Err(Flow::Exit(1));
     }
-    sys.env.insert("IMPECCABLE_CHANNEL".into(), channel.as_str().into());
+    sys.env.insert("PLATYPUS_CHANNEL".into(), channel.as_str().into());
     out(io, match channel {
         Channel::Beta => "Following the beta channel: every release, before it reaches stable. Switch back with --channel stable.",
         Channel::Stable => "Following the stable channel.",
@@ -119,7 +119,7 @@ fn hook_paths_line(sys: &Sys, dests: &[String]) -> String {
 /// JS: showHelp()
 fn show_help(io: &mut Io) -> R<()> {
     let Some(host) = crate::providers::update_host(&io.env) else {
-        err(io, "Remote command list is unavailable offline; set IMPECCABLE_UPDATE_HOST or use /impeccable in your AI harness.");
+        err(io, "Remote command list is unavailable offline; set PLATYPUS_UPDATE_HOST or use /platypus in your AI harness.");
         return Err(Flow::Exit(1));
     };
     let commands: Vec<Value> = match download(&format!("{host}/api/commands"))
@@ -136,10 +136,10 @@ fn show_help(io: &mut Io) -> R<()> {
         let len = utf16_len(s);
         format!("{s}{}", " ".repeat(n.saturating_sub(len)))
     };
-    out(io, "\n  Impeccable Skills & Commands\n");
-    out(io, "  Install:  npx impeccable install");
-    out(io, "  Link:     npx impeccable link --source=.impeccable");
-    out(io, "  Update:   npx impeccable update");
+    out(io, "\n  Platypus Skills & Commands\n");
+    out(io, "  Install:  npx @poisoniks/platypus install");
+    out(io, "  Link:     npx @poisoniks/platypus link --source=.platypus");
+    out(io, "  Update:   npx @poisoniks/platypus update");
     out(io, "  Docs:     https://github.com/poisoniks/platypus\n");
     out(io, &format!("  {} Description", pad("Command", 22)));
     out(io, &format!("  {} {}", "-".repeat(22), "-".repeat(52)));
@@ -191,11 +191,11 @@ fn check(io: &mut Io) -> R<()> {
         None
     };
     if sys.is_already_installed(&root, scope).is_none() {
-        out(io, "Impeccable is not installed in this project.");
-        out(io, "Run `npx impeccable install` to install.");
+        out(io, "Platypus is not installed in this project.");
+        out(io, "Run `npx @poisoniks/platypus install` to install.");
         return Err(Flow::Exit(0));
     }
-    let providers = sys.find_impeccable_providers(&root, scope);
+    let providers = sys.find_platypus_providers(&root, scope);
     out(io, "Checking for updates...\n");
     let result = (|| -> Result<bool, String> {
         let bundle_dir = bundle::download_and_extract_bundle(&sys)?;
@@ -210,7 +210,7 @@ fn check(io: &mut Io) -> R<()> {
         }
         Ok(false) => {
             out(io, "Updates available.");
-            out(io, "Run `npx impeccable update` to update.");
+            out(io, "Run `npx @poisoniks/platypus update` to update.");
         }
         Err(e) => {
             err(io, &format!("Could not check for updates: {e}"));
@@ -241,7 +241,7 @@ fn print_install_intro(prompt: &Prompt, io: &mut Io) {
     if !prompt.interactive() {
         return;
     }
-    out(io, &format!("{} {}", prompt.accent(&prompt.bold("impeccable")), prompt.dim("install")));
+    out(io, &format!("{} {}", prompt.accent(&prompt.bold("platypus")), prompt.dim("install")));
     out(io, "");
 }
 
@@ -344,7 +344,7 @@ fn prompt_for_providers(prompt: &mut Prompt, io: &mut Io, defaults: &[&Detection
         // No terminal and no more answers (an agent's shell, a script, CI): asking again would loop forever.
         if prompt.stdin_exhausted() {
             return Err(Flow::Throw(
-                "No harness chosen and no more input to read. Run npx impeccable install -y, or name them with --providers=claude,codex.".into(),
+                "No harness chosen and no more input to read. Run npx @poisoniks/platypus install -y, or name them with --providers=claude,codex.".into(),
             ));
         }
         if !invalid.is_empty() {
@@ -508,7 +508,7 @@ fn report_hook_targets(sys: &Sys, io: &mut Io, written: &[String], wanted: &[&'s
         out(io, &format!("Installed hooks into: {}", hook_paths_line(sys, written)));
     }
     if wanted.contains(&".hermes") && hook_manifest::hermes_plugin_installed(sys) && !hook_manifest::hermes_plugin_enabled(sys) {
-        out(io, "Enable the Hermes plugin once: hermes plugins enable impeccable-design-hook (a running gateway reloads it; otherwise restart Hermes).");
+        out(io, "Enable the Hermes plugin once: hermes plugins enable platypus-arch-hook (a running gateway reloads it; otherwise restart Hermes).");
     }
 }
 
@@ -561,10 +561,10 @@ fn repair_update_hook_manifests(sys: &crate::providers::Sys, hook_root: &str, sk
     Ok(())
 }
 
-/// An Impeccable skill under `<root>/.codex/skills`, which `update` never
+/// An Platypus skill under `<root>/.codex/skills`, which `update` never
 /// refreshes: `.codex/skills` is not an install target. Codex reads repository
 /// skills from `.agents/skills` only (its loader joins that onto each directory
-/// from the project root to the cwd), and the user-level install Impeccable
+/// from the project root to the cwd), and the user-level install Platypus
 /// maintains is `~/.agents/skills`, so a copy there (an unzipped bundle, a
 /// hand copy) stays at the version it was. `managed` holds the real paths of
 /// the skills dirs this run updates: an entry that resolves into one of them
@@ -575,7 +575,7 @@ fn repair_update_hook_manifests(sys: &crate::providers::Sys, hook_root: &str, sk
 fn unmanaged_codex_skill(root: &str, managed: &[String]) -> Option<String> {
     let skills_dir = util::jsp::join(&[root, ".codex", "skills"]);
     util::read_dir_names(&skills_dir)?.into_iter().find(|n| {
-        if !is_impeccable_skill_name(n) || !is_skill_dir(&skills_dir, n) {
+        if !is_platypus_skill_name(n) || !is_skill_dir(&skills_dir, n) {
             return false;
         }
         let skill_dir = util::jsp::join(&[&skills_dir, n]);
@@ -597,18 +597,18 @@ fn note_unmanaged_codex_skill(sys: &Sys, io: &mut Io, root: &str, user: bool, ha
     let Some(name) = unmanaged_codex_skill(root, managed) else { return };
     let shown = if user { format!("{}/.codex/skills/{name}", sys.format_path_for_display(root)) } else { format!(".codex/skills/{name}") };
     let reads = if user {
-        "the user-level install Impeccable maintains is ~/.agents/skills/impeccable"
+        "the user-level install Platypus maintains is ~/.agents/skills/platypus"
     } else {
         "Codex reads repository skills from .agents/skills, so that copy is never loaded"
     };
-    let install = if user { "`npx impeccable install --providers=codex --scope=global`" } else { "`npx impeccable install --providers=codex`" };
+    let install = if user { "`npx @poisoniks/platypus install --providers=codex --scope=global`" } else { "`npx @poisoniks/platypus install --providers=codex`" };
     let tail = if user { " so Codex loads one copy" } else { "" };
     let step = if has_agents {
         format!("Delete {shown}{tail}")
     } else {
         format!("Run {install} to install it there, then delete {shown}{tail}")
     };
-    out(io, &format!("Found an Impeccable skill at {shown}, which update does not manage: {reads}. {step}."));
+    out(io, &format!("Found an Platypus skill at {shown}, which update does not manage: {reads}. {step}."));
 }
 
 /// Ends an update with the doctor pass over the project: the skill just
@@ -618,9 +618,9 @@ fn note_unmanaged_codex_skill(sys: &Sys, io: &mut Io, root: &str, user: bool, ha
 /// version ends by sending the user to the `doctor` command there.
 fn report_doctor(sys: &Sys, io: &mut Io, root: &str, providers: &[&'static str], scope: Option<Scope>, updated: bool) {
     let skill_dirs: Vec<String> =
-        sys.deduplicate_providers(root, providers, scope).into_iter().map(|(_, dir)| util::jsp::join(&[&dir, "impeccable"])).collect();
+        sys.deduplicate_providers(root, providers, scope).into_iter().map(|(_, dir)| util::jsp::join(&[&dir, "platypus"])).collect();
     let cwd = io.cwd.to_string_lossy().into_owned();
-    if let Some((report, command)) = impeccable_context::doctor::report_for_skills(&skill_dirs, &cwd, &io.env) {
+    if let Some((report, command)) = platypus_context::doctor::report_for_skills(&skill_dirs, &cwd, &io.env) {
         out(io, &format!("\n{}", report.trim_end()));
         if updated {
             out(io, &format!("\nNext step: run {command} doctor in your coding agent. It checks this project's setup against the version you just installed and offers the fixes."));
@@ -655,7 +655,7 @@ fn link(flags: &[String], io: &mut Io) -> R<()> {
     if !yes {
         out(io, &format!("Source checkout: {}", source.checkout_root));
         out(io, &format!("Target harness folder(s): {}", targets.join(", ")));
-        let ans = prompt.ask(io, &format!("Link impeccable skills into {} folder(s)? (Y/n) ", targets.len()))?;
+        let ans = prompt.ask(io, &format!("Link platypus skills into {} folder(s)? (Y/n) ", targets.len()))?;
         if ans == "n" || ans == "no" {
             out(io, "Aborted. Re-run with --providers=<names> to choose explicitly (e.g. --providers=claude,cursor).");
             return Err(Flow::Exit(0));
@@ -705,7 +705,7 @@ fn link(flags: &[String], io: &mut Io) -> R<()> {
     if result.skipped > 0 {
         parts.push(format!("{} skipped", result.skipped));
     }
-    out(io, &format!("Linked impeccable into: {} ({}).", targets.join(", "), parts.join(", ")));
+    out(io, &format!("Linked platypus into: {} ({}).", targets.join(", "), parts.join(", ")));
     out(io, "Update with `git submodule update --remote` from your project root, then rerun this command if new skills are added.\n");
     Ok(())
 }
@@ -767,7 +767,7 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
     };
 
     if let (Some(existing), true) = (existing, !force && missing_selected_targets.len() < targets.len()) {
-        out(io, &format!("Impeccable skills are already installed (found in {existing}/)."));
+        out(io, &format!("Platypus skills are already installed (found in {existing}/)."));
         let selected_installed: Vec<&'static str> = targets.iter().copied().filter(|p| installed_targets.contains(p)).collect();
         let linked_targets = sys.find_linked_providers(&install_root, &selected_installed, scope_opt);
         let copy_targets: Vec<&'static str> = selected_installed.iter().copied().filter(|p| !linked_targets.contains(p)).collect();
@@ -777,7 +777,7 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
         let outcome: Result<(), String> = (|| {
             if !linked_targets.is_empty() {
                 out(io, &format!("Linked skills found in: {}", linked_targets.join(", ")));
-                out(io, "Update the source checkout with `git submodule update --remote`, then rerun `npx impeccable link --source=.impeccable` if new skills are added.");
+                out(io, "Update the source checkout with `git submodule update --remote`, then rerun `npx @poisoniks/platypus link --source=.platypus` if new skills are added.");
                 if !copy_targets.is_empty() {
                     out(io, &format!("Continuing with copied installs in: {}\n", copy_targets.join(", ")));
                 }
@@ -812,7 +812,7 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
             let bdir = bundle_dir.clone().unwrap_or_default();
 
             if !update_check_skipped && !copy_targets.is_empty() && !bundle::is_up_to_date(&sys, &install_root, &copy_targets, &bdir, scope_opt, scope_opt)? {
-                sys.migrate_unprefix_impeccable(&install_root, scope_opt, PROVIDER_DIRS);
+                sys.migrate_unprefix_platypus(&install_root, scope_opt, PROVIDER_DIRS);
                 let refreshed = bundle::refresh_provider_skills(&sys, &bdir, &install_root, &copy_targets, scope_opt)?;
                 updated = refreshed.len();
                 let agents = bundle::copy_provider_agents(&sys, &bdir, &install_root, &copy_targets, scope_opt)?;
@@ -836,7 +836,7 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
                 }
                 if !copied.written.is_empty() {
                     out(io, &format!(
-                        "Installed impeccable into: {} ({})",
+                        "Installed platypus into: {} ({})",
                         missing_selected_targets.join(", "),
                         if scope == Scope::User { "global" } else { "project" }
                     ));
@@ -915,12 +915,12 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
 
     let want_hooks = install_hooks && decide_hook_install(&sys, &mut prompt, io, &hook_root, &targets, yes, scope == Scope::User)?;
 
-    // A person at a terminal watches it download in place (impeccable_common::steps); anything else the plain line.
-    let steps = impeccable_common::steps::Steps::new(io);
+    // A person at a terminal watches it download in place (platypus_common::steps); anything else the plain line.
+    let steps = platypus_common::steps::Steps::new(io);
     let downloading = match &steps {
-        Some(steps) => Some(steps.progress(io, "Downloading impeccable skills")),
+        Some(steps) => Some(steps.progress(io, "Downloading platypus skills")),
         None => {
-            out(io, "\nDownloading impeccable skills...");
+            out(io, "\nDownloading platypus skills...");
             None
         }
     };
@@ -933,7 +933,7 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
         }
     };
 
-    sys.migrate_unprefix_impeccable(&install_root, scope_opt, PROVIDER_DIRS);
+    sys.migrate_unprefix_platypus(&install_root, scope_opt, PROVIDER_DIRS);
 
     let outcome: Result<(bundle::CopySkillsResult, Vec<bundle::AgentResult>, Vec<String>), String> = (|| {
         let copied = bundle::copy_provider_skills(&sys, &bundle_dir, &install_root, &targets, scope_opt)?;
@@ -967,8 +967,8 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
     } else {
         let installed = format!("{} ({})", targets.join(", "), if scope == Scope::User { "global" } else { "project" });
         match (&steps, downloading) {
-            (Some(steps), Some(downloading)) => downloading.done(steps, io, &format!("Installed impeccable into {installed}"), &[]),
-            _ => out(io, &format!("Installed impeccable into: {installed}")),
+            (Some(steps), Some(downloading)) => downloading.done(steps, io, &format!("Installed platypus into {installed}"), &[]),
+            _ => out(io, &format!("Installed platypus into: {installed}")),
         }
     }
     if !copied.preserved_links.is_empty() {
@@ -979,8 +979,8 @@ fn install(flags: &[String], io: &mut Io) -> R<()> {
     report_hook_targets(&sys, io, &hook_targets, if want_hooks { &targets } else { &[] });
     name_global_copy(&sys, io, &install_root, scope, &targets);
     match &steps {
-        Some(steps) => steps.done(io, "Done", &["Now type /impeccable init in your AI coding agent's chat (not in this terminal) to set up design context."]),
-        None => out(io, "\nDone! Now type /impeccable init in your AI coding agent's chat (not in this terminal) to set up design context.\n"),
+        Some(steps) => steps.done(io, "Done", &["Now type /platypus init in your AI coding agent's chat (not in this terminal) to set up design context."]),
+        None => out(io, "\nDone! Now type /platypus init in your AI coding agent's chat (not in this terminal) to set up design context.\n"),
     }
     Ok(())
 }
@@ -1005,7 +1005,7 @@ fn name_global_copy(sys: &Sys, io: &mut Io, root: &str, scope: Scope, targets: &
 fn global_copy_line(project: bool, provider: &str, global: Option<String>, here: Option<String>) -> Option<String> {
     let (global, here) = (global?, here?);
     (project && global != here).then(|| format!(
-        "\n{} also has Impeccable {global} installed for all projects and may use it instead of {here}. Update it with: npx impeccable update --user --providers={}",
+        "\n{} also has Platypus {global} installed for all projects and may use it instead of {here}. Update it with: npx @poisoniks/platypus update --user --providers={}",
         provider_display_name(provider),
         provider_input_name(provider)
     ))
@@ -1052,9 +1052,9 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
                 } else {
                     format!("this project ({project_root})")
                 };
-                out(io, &format!("No impeccable skill folders found at the {where_}."));
+                out(io, &format!("No platypus skill folders found at the {where_}."));
             }
-            None => out(io, "No impeccable skill folders found in this project or at the user level."),
+            None => out(io, "No platypus skill folders found in this project or at the user level."),
         }
         let home_rooted = sys.is_home_dir(&project_root);
         if codex_in_scope && explicit_scope != Some(Scope::User) && !home_rooted {
@@ -1063,7 +1063,7 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
         if codex_in_scope && explicit_scope != Some(Scope::Project) {
             note_unmanaged_codex_skill(&sys, io, &home, true, false, &[]);
         }
-        out(io, "Run `npx impeccable install` to install first.");
+        out(io, "Run `npx @poisoniks/platypus install` to install first.");
         return Err(Flow::Exit(1));
     };
 
@@ -1074,7 +1074,7 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
     let (root, scope, agent_scope, providers, scope_label) = match target {
         UpdateTarget::Resolved { root, scope, agent_scope, providers, scope_label } => (root, scope, agent_scope, providers, scope_label),
         UpdateTarget::Ambiguous { project_providers, user_providers } => {
-            out(io, "Impeccable is installed both here and at the user level:");
+            out(io, "Platypus is installed both here and at the user level:");
             out(io, &format!("  project    {project_root}  ({})", project_providers.join(", ")));
             out(io, &format!("  user level {}  ({})", sys.format_path_for_display(&home), user_providers.join(", ")));
             let mut pick_user = false;
@@ -1111,7 +1111,7 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
 
     if !linked_providers.is_empty() {
         out(io, &format!("Linked skills found in: {}", linked_providers.join(", ")));
-        out(io, "Update the source checkout with `git submodule update --remote`, then rerun `npx impeccable link --source=.impeccable` if new skills are added.");
+        out(io, "Update the source checkout with `git submodule update --remote`, then rerun `npx @poisoniks/platypus link --source=.platypus` if new skills are added.");
         if copy_providers.is_empty() {
             return Err(Flow::Exit(0));
         }
@@ -1190,9 +1190,9 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
     }
 
     let outcome: R<()> = (|| {
-        let migrated = sys.migrate_unprefix_impeccable(&root, scope, &providers);
+        let migrated = sys.migrate_unprefix_platypus(&root, scope, &providers);
         if migrated > 0 {
-            out(io, "Migrated a prefixed install back to /impeccable (the i- prefix is no longer used).");
+            out(io, "Migrated a prefixed install back to /platypus (the i- prefix is no longer used).");
         }
         let refreshed = bundle::refresh_provider_skills(&sys, &tmp_dir, &root, &copy_providers, scope).map_err(Flow::Throw)?;
         let agents = bundle::copy_provider_agents(&sys, &tmp_dir, &root, &copy_providers, agent_scope).map_err(Flow::Throw)?;
@@ -1249,7 +1249,7 @@ mod offline_install_tests {
 
     use crate::bundle::{test_seam, BundleError};
     use crate::engine_binary::platform_tag;
-    use impeccable_common::Io;
+    use platypus_common::Io;
 
     struct Fixture {
         root: String,
@@ -1265,7 +1265,7 @@ mod offline_install_tests {
 
     fn fixture(name: &str) -> Fixture {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("impeccable-{name}-{}-{nanos}", std::process::id())).to_string_lossy().into_owned();
+        let root = std::env::temp_dir().join(format!("platypus-{name}-{}-{nanos}", std::process::id())).to_string_lossy().into_owned();
         let project = format!("{root}/project");
         let home = format!("{root}/home");
         let tmp = format!("{root}/tmp");
@@ -1301,14 +1301,14 @@ mod offline_install_tests {
     fn install_existing(fx: &Fixture) -> Option<String> {
         let (os, arch) = platform_tag()?;
         let bundle = format!("{}/bundle", fx.root);
-        let skill = format!("{bundle}/.claude/skills/impeccable");
+        let skill = format!("{bundle}/.claude/skills/platypus");
         std::fs::create_dir_all(format!("{skill}/scripts/bin/{os}-{arch}")).unwrap();
-        std::fs::write(format!("{skill}/SKILL.md"), "---\nname: impeccable\nversion: 9.9.9\n---\n# impeccable\n").unwrap();
+        std::fs::write(format!("{skill}/SKILL.md"), "---\nname: platypus\nversion: 9.9.9\n---\n# platypus\n").unwrap();
         // A staged engine binary keeps install_engine_binaries off the network.
-        std::fs::write(format!("{skill}/scripts/bin/{os}-{arch}/impeccable"), "#!/bin/sh\nexit 0\n").unwrap();
-        let (code, stdout, stderr) = run(fx, &[("IMPECCABLE_BUNDLE_PATH", &bundle)]);
+        std::fs::write(format!("{skill}/scripts/bin/{os}-{arch}/platypus"), "#!/bin/sh\nexit 0\n").unwrap();
+        let (code, stdout, stderr) = run(fx, &[("PLATYPUS_BUNDLE_PATH", &bundle)]);
         assert_eq!(code, 0, "seed install failed.\nstdout:\n{stdout}\nstderr:\n{stderr}");
-        Some(format!("{}/.claude/skills/impeccable/SKILL.md", fx.project))
+        Some(format!("{}/.claude/skills/platypus/SKILL.md", fx.project))
     }
 
     #[test]
@@ -1348,7 +1348,7 @@ mod offline_install_tests {
         assert_eq!(code, 1, "stdout:\n{stdout}\nstderr:\n{stderr}");
         assert!(stderr.contains("Download failed: Could not download skill bundle: Network Error"), "{stderr}");
         assert!(!stderr.contains("verify"), "{stderr}");
-        assert!(!std::path::Path::new(&format!("{}/.claude/skills/impeccable", fx.project)).exists());
+        assert!(!std::path::Path::new(&format!("{}/.claude/skills/platypus", fx.project)).exists());
     }
 
     /// Runs `args` with `dir` made read-only, the way a coding agent's sandbox
@@ -1376,17 +1376,17 @@ mod offline_install_tests {
     #[cfg(unix)]
     #[test]
     fn a_refused_copy_into_the_project_says_the_sandbox_blocked_it() {
-        // Catches (#1785): Codex's sandbox refusing `.agents/skills/impeccable`, reported as a bare EACCES.
+        // Catches (#1785): Codex's sandbox refusing `.agents/skills/platypus`, reported as a bare EACCES.
         let fx = fixture("denied-install");
         let bundle = format!("{}/bundle", fx.root);
-        std::fs::create_dir_all(format!("{bundle}/.claude/skills/impeccable")).unwrap();
-        std::fs::write(format!("{bundle}/.claude/skills/impeccable/SKILL.md"), "---\nname: impeccable\n---\n").unwrap();
+        std::fs::create_dir_all(format!("{bundle}/.claude/skills/platypus")).unwrap();
+        std::fs::write(format!("{bundle}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\n---\n").unwrap();
         let provider = format!("{}/.claude", fx.project);
         std::fs::create_dir(&provider).unwrap();
         let args = ["install", "-y", "--providers=claude", "--scope=project", "--no-hooks"];
-        let Some((code, stdout, stderr)) = run_read_only(&fx, &provider, &args, &[("IMPECCABLE_BUNDLE_PATH", &bundle)]) else { return };
+        let Some((code, stdout, stderr)) = run_read_only(&fx, &provider, &args, &[("PLATYPUS_BUNDLE_PATH", &bundle)]) else { return };
         assert_eq!(code, 1, "stdout:\n{stdout}\nstderr:\n{stderr}");
-        assert_names_the_sandbox(&stderr, "Install failed", "/.claude/skills/impeccable");
+        assert_names_the_sandbox(&stderr, "Install failed", "/.claude/skills/platypus");
     }
 
     #[cfg(unix)]
@@ -1398,25 +1398,25 @@ mod offline_install_tests {
         }
         // A file the installed copy lacks, so the update has to create one in the skill dir.
         let bundle = format!("{}/bundle", fx.root);
-        std::fs::write(format!("{bundle}/.claude/skills/impeccable/NEW.md"), "new\n").unwrap();
-        let skill = format!("{}/.claude/skills/impeccable", fx.project);
+        std::fs::write(format!("{bundle}/.claude/skills/platypus/NEW.md"), "new\n").unwrap();
+        let skill = format!("{}/.claude/skills/platypus", fx.project);
         let args = ["update", "-y", "--project", "--no-hooks"];
-        let Some((code, stdout, stderr)) = run_read_only(&fx, &skill, &args, &[("IMPECCABLE_BUNDLE_PATH", &bundle)]) else { return };
+        let Some((code, stdout, stderr)) = run_read_only(&fx, &skill, &args, &[("PLATYPUS_BUNDLE_PATH", &bundle)]) else { return };
         assert_eq!(code, 1, "stdout:\n{stdout}\nstderr:\n{stderr}");
-        assert_names_the_sandbox(&stderr, "Update failed", "/.claude/skills/impeccable/NEW.md");
+        assert_names_the_sandbox(&stderr, "Update failed", "/.claude/skills/platypus/NEW.md");
     }
 
     #[cfg(unix)]
     #[test]
     fn an_unreadable_local_bundle_gets_no_write_advice() {
-        // Catches (#1791 review): a refused read of the IMPECCABLE_BUNDLE_PATH archive told as a blocked write.
+        // Catches (#1791 review): a refused read of the PLATYPUS_BUNDLE_PATH archive told as a blocked write.
         use std::os::unix::fs::PermissionsExt;
         let fx = fixture("unreadable-bundle");
         let zip = format!("{}/bundle.zip", fx.root);
         std::fs::write(&zip, "never read").unwrap();
         std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o000)).unwrap();
         let enforced = std::fs::read(&zip).is_err();
-        let (code, stdout, stderr) = run(&fx, &[("IMPECCABLE_BUNDLE_PATH", &zip)]);
+        let (code, stdout, stderr) = run(&fx, &[("PLATYPUS_BUNDLE_PATH", &zip)]);
         std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o644)).unwrap();
         if !enforced {
             return; // root ignores the mode
@@ -1438,7 +1438,7 @@ mod global_copy_tests {
         let v = |s: &str| Some(s.to_string());
         let line = global_copy_line(true, ".agents", v("4.8.0"), v("4.9.1")).unwrap();
         assert!(
-            line.contains("Codex CLI") && line.contains("4.8.0") && line.contains("npx impeccable update --user --providers=codex"),
+            line.contains("Codex CLI") && line.contains("4.8.0") && line.contains("npx @poisoniks/platypus update --user --providers=codex"),
             "{line}"
         );
         assert_eq!(global_copy_line(true, ".claude", v("4.9.1"), v("4.9.1")), None);

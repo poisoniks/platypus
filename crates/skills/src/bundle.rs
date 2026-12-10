@@ -8,7 +8,7 @@
 
 use std::io::Read;
 
-use impeccable_common::Io;
+use platypus_common::Io;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -58,7 +58,7 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn download_agent(url: &str, connect: std::time::Duration, idle: std::time::Duration) -> ureq::AgentBuilder {
-    impeccable_context::http::agent_builder(url)
+    platypus_context::http::agent_builder(url)
         .timeout_connect(connect)
         .timeout_read(idle)
         .timeout_write(idle)
@@ -81,7 +81,7 @@ fn describe_io_error(e: &std::io::Error, url: &str, idle: std::time::Duration) -
 /// [`MAX_DOWNLOAD_BYTES`]; a longer response is an error, not a truncation.
 pub fn download(url: &str) -> Result<Vec<u8>, String> {
     // Redirects are followed hop by hop so each host gets its own proxy choice.
-    match impeccable_context::http::get_following(url, 5, |b| {
+    match platypus_context::http::get_following(url, 5, |b| {
         b.timeout_connect(CONNECT_TIMEOUT).timeout_read(IDLE_TIMEOUT).timeout_write(IDLE_TIMEOUT)
     }) {
         // A 3xx left over (hops ran out, no usable Location, an https to http
@@ -342,7 +342,7 @@ fn extract_zip_from<R: Read + std::io::Seek>(reader: R, target_dir: &str, cwd: &
         // Preserve the zip's unix mode (std::fs::write drops it), and make
         // the launcher and staged engine binaries executable even when the
         // zip carries no unix modes (a zip built on Windows): a 0644
-        // `scripts/impeccable` fails every hook and Setup call with
+        // `scripts/platypus` fails every hook and Setup call with
         // "Permission denied".
         #[cfg(unix)]
         {
@@ -350,7 +350,7 @@ fn extract_zip_from<R: Read + std::io::Seek>(reader: R, target_dir: &str, cwd: &
             let mode = entry.unix_mode().unwrap_or(0) & 0o7777;
             if mode != 0 {
                 let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode));
-            } else if entry_path.ends_with("scripts/impeccable") || entry_path.contains("scripts/bin/") {
+            } else if entry_path.ends_with("scripts/platypus") || entry_path.contains("scripts/bin/") {
                 let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
             }
         }
@@ -366,7 +366,7 @@ pub fn download_and_extract_bundle(sys: &Sys) -> Result<String, BundleError> {
     if let Some(forced) = test_seam::take() {
         return forced;
     }
-    if let Some(local) = sys.env.get("IMPECCABLE_BUNDLE_PATH").filter(|v| !v.is_empty()) {
+    if let Some(local) = sys.env.get("PLATYPUS_BUNDLE_PATH").filter(|v| !v.is_empty()) {
         return copy_or_extract_local_bundle(sys, local).map_err(BundleError::Local);
     }
     download_remote_bundle(sys, &mut ureq_fetch, bundle_signature::trusted_keys())
@@ -404,7 +404,7 @@ pub enum BundleError {
     /// Staging, saving, reading back or extracting the bundle on this machine failed
     /// (disk space, permissions, an entry the extractor refuses).
     Unpack(String),
-    /// An `IMPECCABLE_BUNDLE_PATH` bundle could not be read.
+    /// An `PLATYPUS_BUNDLE_PATH` bundle could not be read.
     Local(String),
     /// A download host answered with a server error (5xx): an outage on its
     /// side, which neither a retry right away nor a newer CLI fixes.
@@ -501,13 +501,13 @@ impl From<BundleError> for String {
 
 /// The resolver that redirects to the signed release for this install's channel.
 /// Stable asks exactly what engines before channels asked; beta adds
-/// `?channel=beta`. `IMPECCABLE_UPDATE_HOST` (the boot update check's host) moves
+/// `?channel=beta`. `PLATYPUS_UPDATE_HOST` (the boot update check's host) moves
 /// it too, so a staging or preview deploy can serve both; the bundle is still
 /// verified against the compiled keyring wherever it came from.
 fn bundle_resolver_url(env: &util::Env) -> Option<String> {
     let host = update_host(env)?;
-    let channel = impeccable_context::channel::resolve(env);
-    Some(format!("{host}/api/download/bundle/universal{}", impeccable_context::channel::bundle_query(channel)))
+    let channel = platypus_context::channel::resolve(env);
+    Some(format!("{host}/api/download/bundle/universal{}", platypus_context::channel::bundle_query(channel)))
 }
 
 fn download_remote_bundle(
@@ -525,10 +525,10 @@ fn download_and_extract_signed_bundle(
 ) -> Result<String, BundleError> {
     use BundleError::{Download, Unpack, Verify};
     let resolver = bundle_resolver_url(&sys.env).ok_or_else(|| {
-        Download("Remote bundle host is not configured; pass --from <path> or set IMPECCABLE_UPDATE_HOST".into())
+        Download("Remote bundle host is not configured; pass --from <path> or set PLATYPUS_UPDATE_HOST".into())
     })?;
     let tmp = util::tmpdir(&sys.env);
-    let staging = util::mkdtemp(&jsp::join(&[&tmp, "impeccable-update-"])).map_err(Unpack)?;
+    let staging = util::mkdtemp(&jsp::join(&[&tmp, "platypus-update-"])).map_err(Unpack)?;
     let tmp_zip = jsp::join(&[&staging, "bundle.zip"]);
     let tmp_signature = jsp::join(&[&staging, "bundle.sig.json"]);
     let result = (|| -> Result<(), BundleError> {
@@ -579,7 +579,7 @@ fn copy_or_extract_local_bundle(sys: &Sys, source_value: &str) -> Result<String,
         return Err(format!("Local bundle not found: {source}"));
     }
     let tmp = util::tmpdir(&sys.env);
-    let staging = util::mkdtemp(&jsp::join(&[&tmp, "impeccable-local-bundle-"]))?;
+    let staging = util::mkdtemp(&jsp::join(&[&tmp, "platypus-local-bundle-"]))?;
     let result = (|| -> Result<(), String> {
         if util::is_dir(&source) {
             util::copy_dir(&source, &staging)
@@ -685,7 +685,7 @@ pub fn is_up_to_date(sys: &Sys, root: &str, providers: &[&str], bundle_dir: &str
                 }
             }
         }
-        // Provider command artifacts (OpenCode's `commands/impeccable.md`) are
+        // Provider command artifacts (OpenCode's `commands/platypus.md`) are
         // part of "current" too: an install whose skills match but whose
         // bridge is missing or drifted must refresh, otherwise
         // reinstall/update report success while the slash command stays
@@ -922,7 +922,7 @@ struct AgentArtifact {
 
 fn agent_artifact(provider: &str) -> Option<AgentArtifact> {
     match provider {
-        // Claude Code's agents live at `.claude/agents/impeccable-*.md`;
+        // Claude Code's agents live at `.claude/agents/platypus-*.md`;
         // project agents take precedence over user agents (upstream 7b945856).
         ".claude" => Some(AgentArtifact {
             ext: ".md",
@@ -1027,7 +1027,7 @@ pub fn report_provider_agents(sys: &Sys, io: &mut Io, results: &[AgentResult]) {
                 sys.format_path_for_display(&result.user_dir),
                 result.shadowed.join(", ")
             ));
-            io.err("Run `npx impeccable update --user` to refresh them, or remove them so the project agents apply.\n");
+            io.err("Run `npx @poisoniks/platypus update --user` to refresh them, or remove them so the project agents apply.\n");
         }
     }
 }
@@ -1039,7 +1039,7 @@ pub struct LinkSource {
 
 /// JS: resolveLinkSource(sourceValue, root)
 pub fn resolve_link_source(source_value: Option<&str>, root: &str) -> Result<LinkSource, String> {
-    let source_path = source_value.unwrap_or(".impeccable");
+    let source_path = source_value.unwrap_or(".platypus");
     let checkout_root = if jsp::is_absolute(source_path) {
         source_path.to_string()
     } else {
@@ -1134,7 +1134,7 @@ mod tests {
 
     #[test]
     fn bundle_resolver_follows_channel_and_update_host() {
-        let home = std::env::temp_dir().join(format!("impeccable-bundle-channel-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("platypus-bundle-channel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let h = home.to_string_lossy().into_owned();
@@ -1143,23 +1143,23 @@ mod tests {
             e.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
             e
         };
-        // Without IMPECCABLE_UPDATE_HOST, remote bundle resolution stays off.
+        // Without PLATYPUS_UPDATE_HOST, remote bundle resolution stays off.
         assert_eq!(bundle_resolver_url(&env(&[])), None);
         assert_eq!(
-            bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev/")])),
+            bundle_resolver_url(&env(&[("PLATYPUS_UPDATE_HOST", "https://preview.example.dev/")])),
             Some("https://preview.example.dev/api/download/bundle/universal".to_string())
         );
         assert_eq!(
-            bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev/"), ("IMPECCABLE_CHANNEL", "beta")])),
+            bundle_resolver_url(&env(&[("PLATYPUS_UPDATE_HOST", "https://preview.example.dev/"), ("PLATYPUS_CHANNEL", "beta")])),
             Some("https://preview.example.dev/api/download/bundle/universal?channel=beta".to_string())
         );
         assert_eq!(
-            bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev"), ("IMPECCABLE_CHANNEL", "nightly")])),
+            bundle_resolver_url(&env(&[("PLATYPUS_UPDATE_HOST", "https://preview.example.dev"), ("PLATYPUS_CHANNEL", "nightly")])),
             Some("https://preview.example.dev/api/download/bundle/universal".to_string())
         );
         // A saved channel counts like the variable.
-        impeccable_context::channel::save(&env(&[]), impeccable_context::channel::Channel::Beta).ok().unwrap();
-        assert!(bundle_resolver_url(&env(&[("IMPECCABLE_UPDATE_HOST", "https://preview.example.dev")])).unwrap().ends_with("?channel=beta"));
+        platypus_context::channel::save(&env(&[]), platypus_context::channel::Channel::Beta).ok().unwrap();
+        assert!(bundle_resolver_url(&env(&[("PLATYPUS_UPDATE_HOST", "https://preview.example.dev")])).unwrap().ends_with("?channel=beta"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -1212,7 +1212,7 @@ mod tests {
     fn tmp_dir(tag: &str) -> String {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "impeccable-bundle-{tag}-{}-{}",
+            "platypus-bundle-{tag}-{}-{}",
             std::process::id(),
             SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
@@ -1328,7 +1328,7 @@ mod tests {
         }
         for case in ["connect", "zip-stall"] {
             let root = tmp_dir(case);
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("PLATYPUS_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut fetch = |url: &str| -> Result<FetchResponse, String> {
                 match (case, url) {
                     ("connect", _) => Err("connection refused".into()),
@@ -1342,14 +1342,14 @@ mod tests {
             assert!(error.to_string().starts_with("Could not download skill bundle: "), "{case}: {error}");
             util::rm_rf(&root);
         }
-        let unwritable = Sys::new([("TMPDIR".into(), "/nonexistent/impeccable".into()), ("TEMP".into(), "/nonexistent/impeccable".into()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), "/".into());
+        let unwritable = Sys::new([("TMPDIR".into(), "/nonexistent/platypus".into()), ("TEMP".into(), "/nonexistent/platypus".into()), ("PLATYPUS_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), "/".into());
         let mut fetch = |_: &str| -> Result<FetchResponse, String> { panic!("staging fails before any request") };
         let error = download_remote_bundle(&unwritable, &mut fetch, Ok(Default::default())).unwrap_err();
         assert!(matches!(error, BundleError::Unpack(_)), "{error}");
         let mut fetch = |_: &str| -> Result<FetchResponse, String> {
             Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(b"zip".to_vec())) })
         };
-        let error = download_file_capped("https://example.com/b.zip", "/nonexistent/impeccable/b.zip", &mut fetch, MAX_DOWNLOAD_BYTES).unwrap_err();
+        let error = download_file_capped("https://example.com/b.zip", "/nonexistent/platypus/b.zip", &mut fetch, MAX_DOWNLOAD_BYTES).unwrap_err();
         assert!(matches!(error, BundleError::Unpack(_)), "a failed save is not a download failure: {error}");
         assert!(!BundleError::Local("Local bundle not found: x".into()).is_fatal_over_existing_install());
         assert!(!BundleError::Download("connection refused".into()).is_fatal_over_existing_install());
@@ -1363,11 +1363,11 @@ mod tests {
         // Catches (#1785): Cursor's sandbox refusing `.cursor/agents` in the staging dir, told as "retry or update the CLI".
         use std::os::unix::fs::PermissionsExt;
         let root = tmp_dir("denied");
-        let staging = format!("{root}/impeccable-update-xjzicl");
+        let staging = format!("{root}/platypus-update-xjzicl");
         std::fs::create_dir(&staging).unwrap();
         std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o555)).unwrap();
         let writable = std::fs::create_dir(format!("{staging}/probe")).is_ok();
-        let detail = extract_zip(&zip_bytes(&[(".cursor/agents/impeccable.md", b"agent")]), &staging, "/");
+        let detail = extract_zip(&zip_bytes(&[(".cursor/agents/platypus.md", b"agent")]), &staging, "/");
         std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
         util::rm_rf(&root);
         if writable {
@@ -1385,8 +1385,8 @@ mod tests {
         assert!(error.to_string().contains("Nothing was installed."), "{error}");
         assert!(!error.is_fatal_over_existing_install());
         // EPERM, what macOS sandboxes return, reads the same.
-        let eperm = util::node_error("mkdir", "/p/.agents/skills/impeccable", &std::io::Error::from_raw_os_error(libc::EPERM));
-        assert!(util::write_denied_advice(&eperm).is_some_and(|a| a.contains("blocked writing to /p/.agents/skills/impeccable.")), "{eperm}");
+        let eperm = util::node_error("mkdir", "/p/.agents/skills/platypus", &std::io::Error::from_raw_os_error(libc::EPERM));
+        assert!(util::write_denied_advice(&eperm).is_some_and(|a| a.contains("blocked writing to /p/.agents/skills/platypus.")), "{eperm}");
         // Anything else keeps the retry advice, and a line that already wraps the error is left alone.
         assert!(BundleError::Unpack("No space left on device (os error 28)".into()).to_string().contains("retry or update the CLI"));
         assert_eq!(util::write_denied_advice(&format!("Install failed: {eperm}")), None);
@@ -1405,7 +1405,7 @@ mod tests {
             ("updates.example.test", "updates.example.test", None),
         ] {
             let root = tmp_dir(&format!("outage-{failing}"));
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("PLATYPUS_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut fetch = |url: &str| -> Result<FetchResponse, String> {
                 let host = url::Url::parse(url).unwrap().host_str().unwrap().to_string();
                 let (status, location) = if host == failing {
@@ -1440,7 +1440,7 @@ mod tests {
     fn release_resolution_accepts_standard_redirects_only() {
         for status in [200, 300, 301, 302, 303, 304, 305, 306, 307, 308, 404] {
             let root = tmp_dir(&format!("redirect-{status}"));
-            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("IMPECCABLE_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
+            let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone()), ("PLATYPUS_UPDATE_HOST".into(), "https://updates.example.test".into())].into(), root.clone());
             let mut requests = 0;
             let mut fetch = |_: &str| -> Result<FetchResponse, String> {
                 requests += 1;
@@ -1475,9 +1475,9 @@ mod tests {
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let keys = [("test-only".into(), hex(key.public_key().as_ref()))].into();
-        let zip = zip_bytes(&[(".claude/skills/impeccable/SKILL.md", b"verified skill")]);
+        let zip = zip_bytes(&[(".claude/skills/platypus/SKILL.md", b"verified skill")]);
         let digest = format!("{:x}", Sha256::digest(&zip));
-        let payload = format!("impeccable-skill-bundle-v1\ntest-only\nskill-v4.2.0\nuniversal.zip\n{}\n{digest}\n", zip.len());
+        let payload = format!("platypus-skill-bundle-v1\ntest-only\nskill-v4.2.0\nuniversal.zip\n{}\n{digest}\n", zip.len());
         let signature = serde_json::to_vec(&serde_json::json!({
             "schema": 1, "keyId": "test-only", "version": "4.2.0", "artifact": "universal.zip",
             "size": zip.len(), "sha256": digest, "signature": hex(key.sign(payload.as_bytes()).as_ref()),
@@ -1490,10 +1490,10 @@ mod tests {
             let installed = format!("{root}/existing-skill.md");
             std::fs::write(&installed, "user's existing skill").unwrap();
             let host = "https://updates.example.test";
-            let mut env: util::Env = [("TMPDIR".into(), temp.clone()), ("TEMP".into(), temp.clone()), ("HOME".into(), temp.clone()), ("USERPROFILE".into(), temp.clone()), ("IMPECCABLE_UPDATE_HOST".into(), host.into())].into();
+            let mut env: util::Env = [("TMPDIR".into(), temp.clone()), ("TEMP".into(), temp.clone()), ("HOME".into(), temp.clone()), ("USERPROFILE".into(), temp.clone()), ("PLATYPUS_UPDATE_HOST".into(), host.into())].into();
             // The beta channel asks the resolver for the beta release, then verifies it exactly as stable.
             if case == "valid-beta" {
-                env.insert("IMPECCABLE_CHANNEL".into(), "beta".into());
+                env.insert("PLATYPUS_CHANNEL".into(), "beta".into());
             }
             let sys = Sys::new(env, root.clone());
             let resolver = if case == "valid-beta" {
@@ -1528,7 +1528,7 @@ mod tests {
             let result = download_and_extract_signed_bundle(&sys, &mut fetch, &keys);
             if case.starts_with("valid") {
                 let staging = result.unwrap();
-                assert_eq!(std::fs::read_to_string(format!("{staging}/.claude/skills/impeccable/SKILL.md")).unwrap(), "verified skill");
+                assert_eq!(std::fs::read_to_string(format!("{staging}/.claude/skills/platypus/SKILL.md")).unwrap(), "verified skill");
                 assert!(!util::exists(&format!("{staging}/bundle.zip")));
                 assert!(!util::exists(&format!("{staging}/bundle.sig.json")));
                 util::rm_rf(&staging);

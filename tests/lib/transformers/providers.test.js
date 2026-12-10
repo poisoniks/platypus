@@ -77,12 +77,12 @@ for (const [key, config] of Object.entries(PROVIDERS)) {
 
     if (key === 'muse') {
       test('emits the Muse workspace/custom-skills layout with name + description only', () => {
-        const skills = [{ name: 'test', description: 'Test', body: 'Run {{scripts_path}}/impeccable context.' }];
+        const skills = [{ name: 'test', description: 'Test', body: 'Run {{scripts_path}}/platypus context.' }];
         transform(skills, TEST_DIR, { skillsVersion: '9.9.9' });
         const musePath = path.join(TEST_DIR, 'muse/workspace/custom-skills/test/SKILL.md');
         expect(fs.existsSync(musePath)).toBe(true);
         const content = fs.readFileSync(musePath, 'utf-8');
-        expect(content).toContain('workspace/custom-skills/test/scripts/impeccable context');
+        expect(content).toContain('workspace/custom-skills/test/scripts/platypus context');
         expect(content).toContain('name: test');
         expect(content).toContain('description: Test');
         // Version rides under metadata; no harness-specific fields leak in.
@@ -101,7 +101,7 @@ for (const [key, config] of Object.entries(PROVIDERS)) {
           body: 'Ask {{model}}.',
           userInvocable: true,
           argumentHint: '[target]',
-          allowedTools: ['Bash(npx impeccable *)'],
+          allowedTools: ['Bash(npx @poisoniks/platypus *)'],
         }], TEST_DIR);
         const content = fs.readFileSync(skillPath(config, 'test'), 'utf-8');
         expect(content).toContain('argument-hint: "[target]"');
@@ -114,20 +114,20 @@ for (const [key, config] of Object.entries(PROVIDERS)) {
     if (key === 'dsh') {
       test('uses DSH tools and resource paths without installing unsupported hooks or agents', () => {
         transform([{
-          name: 'impeccable',
+          name: 'platypus',
           description: 'Test',
           userInvocable: true,
           allowedTools: 'Bash',
-          body: '{{ask_instruction}} Run `{{scripts_path}}/impeccable context`.',
-          references: [{ name: 'polish', content: 'Run `{{scripts_path}}/impeccable detect`.', filePath: '/fake/polish.md' }],
+          body: '{{ask_instruction}} Run `{{scripts_path}}/platypus context`.',
+          references: [{ name: 'polish', content: 'Run `{{scripts_path}}/platypus detect`.', filePath: '/fake/polish.md' }],
         }], TEST_DIR);
-        const content = fs.readFileSync(skillPath(config, 'impeccable'), 'utf8');
+        const content = fs.readFileSync(skillPath(config, 'platypus'), 'utf8');
         expect(content).toContain('Ask with the ask_user_question tool');
-        expect(content).toContain('.dsh/skills/impeccable/scripts/impeccable context');
+        expect(content).toContain('.dsh/skills/platypus/scripts/platypus context');
         expect(parseFrontmatter(content).frontmatter['allowed-tools']).toBeUndefined();
         const root = path.join(TEST_DIR, 'dsh', '.dsh');
-        expect(fs.readFileSync(path.join(root, 'skills/impeccable/reference/polish.md'), 'utf8'))
-          .toContain('.dsh/skills/impeccable/scripts/impeccable detect');
+        expect(fs.readFileSync(path.join(root, 'skills/platypus/reference/polish.md'), 'utf8'))
+          .toContain('.dsh/skills/platypus/scripts/platypus detect');
         expect(fs.readdirSync(root)).toEqual(['skills']);
         expect(config.emitHooks).toBeUndefined();
         expect(config.agentFormat).toBeUndefined();

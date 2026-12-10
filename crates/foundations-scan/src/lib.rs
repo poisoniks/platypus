@@ -3,7 +3,7 @@
 //! `Failing`, or nothing (not sent) when the files can't prove either way.
 //!
 //! Every file is reached through a [`Source`]: the CLI's reads a checkout
-//! (`impeccable foundations`, a full `detect`), and [`ListingScan`] accepts a
+//! (`platypus foundations`, a full `detect`), and [`ListingScan`] accepts a
 //! repository's tree listing and streamed blobs for hosts without a filesystem
 //! (a wasm32 Worker). [`scan_listing`] remains as a map-based convenience
 //! wrapper. Nothing here touches the filesystem, a process, a thread or the
@@ -308,8 +308,8 @@ impl FileFacts {
         let evidence = evidence_text(path, text);
         let mut facts = Self {
             bytes: text.len(),
-            inline_ignore: text.contains("impeccable-disable")
-                || text.contains("impeccable-ignore"),
+            inline_ignore: text.contains("platypus-disable")
+                || text.contains("platypus-ignore"),
             ..Self::default()
         };
 

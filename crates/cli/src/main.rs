@@ -1,4 +1,4 @@
-//! `impeccable` binary: verb router.
+//! `platypus` binary: verb router.
 //!
 //! Every skill script and CLI subcommand is a verb here. Verb crates expose
 //! `run(args: &[String], io: &mut Io) -> i32` (exit code) and never call
@@ -9,12 +9,12 @@
 
 use std::io::Write;
 
-use impeccable_common::Io;
+use platypus_common::Io;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut io = Io::stdio();
-    let code = impeccable::run(&args, &mut io, impeccable::InstalledPack::NONE);
+    let code = platypus::run(&args, &mut io, platypus::InstalledPack::NONE);
     let _ = io.stdout.flush();
     let _ = io.stderr.flush();
     std::process::exit(code);

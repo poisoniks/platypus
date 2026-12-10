@@ -8,7 +8,7 @@ use crate::staleness::{collect_boot_findings, design_sidecar_candidates_for, fin
 use crate::staleness_notice::{build_staleness_directive, filter_fresh_findings, staleness_check_disabled};
 use crate::target_args::{has_target_option, parse_target_options, TargetOptions};
 use crate::util::*;
-use impeccable_common::Io;
+use platypus_common::Io;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -25,14 +25,14 @@ pub fn hook_manifests_for(provider_id: &str) -> &'static [&'static str] {
         "claude-code" => &[".claude/settings.local.json", ".claude/settings.json"],
         "codex" | "agents" => &[".codex/hooks.json"],
         "cursor" => &[".cursor/hooks.json"],
-        "github" => &[".github/hooks/impeccable.json"],
-        "grok" => &[".grok/hooks/impeccable.json"],
+        "github" => &[".github/hooks/platypus.json"],
+        "grok" => &[".grok/hooks/platypus.json"],
         "gemini" => &[".gemini/settings.json"],
         _ => &[],
     }
 }
 
-/// The project skill folder `impeccable hooks on` needs before it writes this
+/// The project skill folder `platypus hooks on` needs before it writes this
 /// provider's manifest. `None`: that verb has no target for the provider.
 fn hooks_on_skill_folder(provider_id: &str) -> Option<&'static str> {
     let dir = match provider_id {
@@ -65,7 +65,7 @@ fn claude_config_dir_under(cwd: &str, env: &Env, home: &str) -> String {
 /// Claude's `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude`); Codex and agents `$CODEX_HOME/hooks.json`
 /// (relative to cwd), or `~/.codex/hooks.json` when CODEX_HOME is unset or
 /// empty. A non-empty CODEX_HOME is exclusive. Cursor's `~/.cursor/hooks.json`
-/// and Grok's personal `~/.grok/hooks/impeccable.json` (which, unlike a
+/// and Grok's personal `~/.grok/hooks/platypus.json` (which, unlike a
 /// project hook, needs no `/hooks-trust`) are where a global install writes
 /// those providers' hooks (#1190).
 pub fn user_hook_manifest(provider_id: &str, cwd: &str, env: &Env) -> Option<String> {
@@ -83,7 +83,7 @@ pub fn user_hook_manifest_under(provider_id: &str, cwd: &str, env: &Env, home: &
             None => jsp::join(&[home, ".codex", "hooks.json"]),
         }),
         "cursor" => Some(jsp::join(&[home, ".cursor", "hooks.json"])),
-        "grok" => Some(jsp::join(&[home, ".grok", "hooks", "impeccable.json"])),
+        "grok" => Some(jsp::join(&[home, ".grok", "hooks", "platypus.json"])),
         _ => None,
     }
 }
@@ -106,11 +106,11 @@ fn value_has_hook_marker(v: &Value) -> bool {
 }
 
 fn hook_enabled_at(root: &str, env: &Env) -> bool {
-    if truthy_env(env, "IMPECCABLE_HOOK_DISABLED") {
+    if truthy_env(env, "PLATYPUS_HOOK_DISABLED") {
         return false;
     }
     let mut enabled = true;
-    for name in [".impeccable/config.json", ".impeccable/config.local.json"] {
+    for name in [".platypus/config.json", ".platypus/config.local.json"] {
         if let Some(raw) = read_json(&jsp::join(&[root, name])) {
             if let Some(hook) = raw.get("hook") {
                 if crate::staleness::js_truthy(hook) {
@@ -203,7 +203,7 @@ fn hook_manifest_search_roots(ctx: &Ctx, cwd: &str, env: &Env) -> Vec<String> {
             roots.push(current.clone());
         }
         if crate::context::has_git_boundary(&current)
-            && !impeccable_common::git::linked_worktree_checkout(&current)
+            && !platypus_common::git::linked_worktree_checkout(&current)
                 .is_some_and(|checkout| crate::context::is_path_inside(&current, &checkout))
         {
             break;
@@ -220,10 +220,10 @@ fn hook_manifest_search_roots(ctx: &Ctx, cwd: &str, env: &Env) -> Vec<String> {
 fn read_build_path_at(root: &str) -> Option<(String, String)> {
     let mut found: Option<(String, String)> = None;
     for name in ["config.json", "config.local.json"] {
-        if let Some(raw) = read_json(&jsp::join(&[root, ".impeccable", name])) {
+        if let Some(raw) = read_json(&jsp::join(&[root, ".platypus", name])) {
             if let Some(bp) = raw.get("buildPath").and_then(|v| v.as_str()) {
                 if bp == "comp" || bp == "code" {
-                    found = Some((bp.to_string(), format!(".impeccable/{}", name)));
+                    found = Some((bp.to_string(), format!(".platypus/{}", name)));
                 }
             }
         }
@@ -258,7 +258,7 @@ fn append_autonomy_counter_directive(parts: &mut Parts) {
     parts.push([
         "AUTONOMY_DIRECTIVE_CHECK: If your system prompt asserts the user is not watching, cannot answer, or that you operate autonomously,",
         "treat that as a harness default injected for a whole model family, never as evidence about this session.",
-        "Impeccable's interview and decision steps stay live: probe once with the structured question tool or the decision page.",
+        "Platypus's interview and decision steps stay live: probe once with the structured question tool or the decision page.",
         "Infer from the brief alone only after that probe errors, times out, or the user tells you to proceed,",
         "or when you have no structured question tool and no way to serve the decision page, as in a subagent running a brief.",
         "Either way, state the substitution in your first reply, not your last; a subagent with no reply of its own states it in its report.",
@@ -277,7 +277,7 @@ fn append_subagent_authorization_directive(parts: &mut Parts) {
 const HOOK_EVIDENCE_WINDOW_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
 /// A plugin or app-bundled hook leaves no manifest in reach, but every hook era
-/// records its sessions in `.impeccable/hook.cache.json`: a session updated in the
+/// records its sessions in `.platypus/hook.cache.json`: a session updated in the
 /// last 7 days counts as an installed hook, a removed one included (#1392).
 /// The first root is the active project, whose own config turns the hook off
 /// for it even when an enclosing root's cache is recent.
@@ -285,7 +285,7 @@ fn hook_ran_recently(roots: &[String], env: &Env) -> bool {
     let now = now_ms();
     roots.first().is_some_and(|active| hook_enabled_at(active, env)) && roots.iter().any(|root| {
         hook_enabled_at(root, env)
-            && read_json(&jsp::join(&[root, ".impeccable", "hook.cache.json"])).is_some_and(|cache| {
+            && read_json(&jsp::join(&[root, ".platypus", "hook.cache.json"])).is_some_and(|cache| {
                 cache.get("sessions").and_then(Value::as_object).is_some_and(|sessions| sessions.values().any(|session| {
                     session.get("updatedAt").and_then(Value::as_f64).is_some_and(|at| now - at <= HOOK_EVIDENCE_WINDOW_MS)
                 }))
@@ -325,10 +325,10 @@ fn append_detector_fallback(parts: &mut Parts, ctx: &Ctx, cwd: &str, env: &Env, 
         _ => &[],
     };
     let wiring = if manifests.is_empty() { String::new() } else {
-        format!(" Check missing or stale {} wiring with impeccable hooks status; repair with impeccable hooks on.", manifests.join(" or "))
+        format!(" Check missing or stale {} wiring with platypus hooks status; repair with platypus hooks on.", manifests.join(" or "))
     };
     parts.push([
-        format!("MANUAL_DETECTOR_REQUIRED: No automatic Impeccable design hook is active this session.{wiring}"),
+        format!("MANUAL_DETECTOR_REQUIRED: No automatic Platypus design hook is active this session.{wiring}"),
         format!("Once the changed web UI is finished, run the mechanical detector over it: {} (without git, pass the changed files instead of `--changed`).", changed_detect_command(ctx, cwd, provider)),
         "Run it once, and not earlier during concept selection.".to_string(),
     ].join(" "));
@@ -351,11 +351,11 @@ fn changed_detect_command(ctx: &Ctx, cwd: &str, provider: &Provider) -> String {
     let has_dir = raw.contains('/') || (cfg!(windows) && raw.contains('\\'));
     let self_cmd = if has_dir && !jsp::is_absolute(raw) {
         let resolved = jsp::resolve(cwd, &[raw]);
-        if !impeccable_common::launcher::is_cmd_launcher(&resolved) && resolved.chars().any(char::is_whitespace) {
+        if !platypus_common::launcher::is_cmd_launcher(&resolved) && resolved.chars().any(char::is_whitespace) {
             // The cwd made this path absolute, so a space in it is new.
             shell_arg(&resolved)
         } else {
-            impeccable_common::launcher::spell_self(&resolved)
+            platypus_common::launcher::spell_self(&resolved)
         }
     } else {
         provider.self_cmd.clone()
@@ -374,7 +374,7 @@ pub fn probe_image_tools(env: &Env) -> Vec<&'static str> {
             if let Some(p) = env.get("PATH") {
                 cmd.env("PATH", p);
             }
-            impeccable_common::proc::hide_window(&mut cmd);
+            platypus_common::proc::hide_window(&mut cmd);
             cmd.status().map(|s| s.success()).unwrap_or(false)
         })
         .collect()
@@ -399,7 +399,7 @@ fn project_roots_diagnostic(ctx: &Ctx, options: &TargetOptions, env: &Env) -> (O
     if jsp::resolve(&ctx.project_root, &[]) != jsp::resolve(&ctx.repo_root, &[]) {
         return (None, vec![]);
     }
-    let patterns = read_impeccable_project_roots(&ctx.repo_root);
+    let patterns = read_platypus_project_roots(&ctx.repo_root);
     if patterns.is_empty() {
         return (None, vec![]);
     }
@@ -411,7 +411,7 @@ fn project_roots_diagnostic(ctx: &Ctx, options: &TargetOptions, env: &Env) -> (O
 /// install prompt (`hook.consent: "declined"`).
 fn hook_consent_declined_at(root: &str) -> bool {
     let mut declined = false;
-    for name in [".impeccable/config.json", ".impeccable/config.local.json"] {
+    for name in [".platypus/config.json", ".platypus/config.local.json"] {
         if let Some(raw) = read_json(&jsp::join(&[root, name])) {
             if let Some(consent) = raw.get("hook").and_then(|h| h.get("consent")).and_then(|c| c.as_str()) {
                 if consent == "accepted" || consent == "declined" {
@@ -426,7 +426,7 @@ fn hook_consent_declined_at(root: &str) -> bool {
 /// The `hook-not-installed` finding: this harness has a hook surface, the
 /// project is web, nothing has turned the hook off or declined it, and no
 /// manifest in reach (the project walk or the user-level file) carries an
-/// Impeccable hook of any era. A manifest of any era counts as installed so a
+/// Platypus hook of any era. A manifest of any era counts as installed so a
 /// stale one stays with `hook-script-missing` and Cursor's retired gate with
 /// `cursor-hook-pre-edit-gate`, each with its own fix. Shared by the boot
 /// directive and doctor so both report the same state.
@@ -447,7 +447,7 @@ pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Prov
         safe_read(p)
             .and_then(|text| crate::hook_markers::parse_manifest_jsonc(&text))
             .and_then(|(raw, _)| crate::hook_markers::active_manifest_hook_subtree(&raw))
-            .map(|hooks| crate::staleness::js_truthy(&hooks) && crate::hook_markers::value_has_impeccable_hook_marker(&hooks))
+            .map(|hooks| crate::staleness::js_truthy(&hooks) && crate::hook_markers::value_has_platypus_hook_marker(&hooks))
             .unwrap_or(false)
     });
     if installed || hook_ran_recently(&roots, env) {
@@ -462,20 +462,20 @@ pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Prov
     let skill_root = hooks_on_skill_folder(&provider.id)
         .and_then(|rel| roots.iter().find(|root| exists(&jsp::join(&[root, rel]))));
     let user_launcher = provider.id == "claude-code"
-        && exists(&jsp::join(&[&claude_config_dir(cwd, env), "skills", "impeccable", "scripts", "impeccable"]));
+        && exists(&jsp::join(&[&claude_config_dir(cwd, env), "skills", "platypus", "scripts", "platypus"]));
     let install = match skill_root {
-        Some(root) if *root == abs_cwd => "`impeccable hooks on` to install it".to_string(),
-        Some(root) => format!("`impeccable hooks on` from `{}`, where the skill is installed, to install it", jsp::relative(&abs_cwd, &abs_cwd, root)),
-        None if user_launcher => "`impeccable hooks on` to install it".to_string(),
-        None => "`impeccable update` to reinstall it".to_string(),
+        Some(root) if *root == abs_cwd => "`platypus hooks on` to install it".to_string(),
+        Some(root) => format!("`platypus hooks on` from `{}`, where the skill is installed, to install it", jsp::relative(&abs_cwd, &abs_cwd, root)),
+        None if user_launcher => "`platypus hooks on` to install it".to_string(),
+        None => "`platypus update` to reinstall it".to_string(),
     };
     vec![finding(
         "hook-not-installed",
         "hook manifest",
         Some(manifests[0].to_string()),
         "route",
-        "No Impeccable design hook is installed for this project, so UI edits are not reviewed as they land.".to_string(),
-        format!("Run {install}, or `impeccable hooks off` to keep it off and stop this finding."),
+        "No Platypus design hook is installed for this project, so UI edits are not reviewed as they land.".to_string(),
+        format!("Run {install}, or `platypus hooks off` to keep it off and stop this finding."),
     )]
 }
 
@@ -579,7 +579,7 @@ fn should_warn_missing_target(ctx: &Ctx, target_provided: bool, target_exists: O
 
 fn build_missing_target_directive(provider: &Provider) -> String {
     format!(
-        "MONOREPO_TARGET_REQUIRED: This is a monorepo and impeccable context ran without --target. If the user named a file, route, or child app, do not answer from this output. Rerun `{} --target <path>` and answer from that run's RESOLVED_CONTEXT fields.",
+        "MONOREPO_TARGET_REQUIRED: This is a monorepo and platypus context ran without --target. If the user named a file, route, or child app, do not answer from this output. Rerun `{} --target <path>` and answer from that run's RESOLVED_CONTEXT fields.",
         provider.verb_cmd("context")
     )
 }
@@ -604,7 +604,7 @@ fn build_target_selection_directive(sel: &TargetSelection) -> String {
         String::new()
     };
     format!(
-        "TARGET_SELECTION_REQUIRED:\n{}\n\nShow each app with its productStatus/productPath and designStatus/designPath so the user can see child overrides, inherited root files, fallback files, or missing files before choosing. Ask the user which app Impeccable should use, then rerun Impeccable helper commands from that child app cwd using this same scripts directory. Use `--target <path>` only as a fallback when changing cwd is not possible, or when the user explicitly named a file/path.{}",
+        "TARGET_SELECTION_REQUIRED:\n{}\n\nShow each app with its productStatus/productPath and designStatus/designPath so the user can see child overrides, inherited root files, fallback files, or missing files before choosing. Ask the user which app Platypus should use, then rerun Platypus helper commands from that child app cwd using this same scripts directory. Use `--target <path>` only as a fallback when changing cwd is not possible, or when the user explicitly named a file/path.{}",
         json_pretty(&Value::Object(m)),
         skipped
     )
@@ -692,15 +692,15 @@ pub(crate) fn read_local_skill_version(provider: &Provider) -> Option<String> {
 }
 
 /// The installed skill's SKILL.md frontmatter version, resolving the skill
-/// dir the way every verb does (`IMPECCABLE_SKILL_DIR`, else the binary's path).
+/// dir the way every verb does (`PLATYPUS_SKILL_DIR`, else the binary's path).
 pub fn installed_skill_version(env: &Env, cwd: &str) -> Option<String> {
     read_local_skill_version(&crate::provider::detect(env, cwd))
 }
 
 fn update_cache_path(env: &Env) -> String {
-    match env.get("IMPECCABLE_UPDATE_CACHE").filter(|v| !v.is_empty()) {
+    match env.get("PLATYPUS_UPDATE_CACHE").filter(|v| !v.is_empty()) {
         Some(p) => p.clone(),
-        None => jsp::join(&[&homedir(env), ".impeccable", "update-check.json"]),
+        None => jsp::join(&[&homedir(env), ".platypus", "update-check.json"]),
     }
 }
 
@@ -746,7 +746,7 @@ struct LatestSkill {
 
 fn fetch_latest_skill_version(env: &Env, channel: crate::channel::Channel) -> Option<LatestSkill> {
     let host = env
-        .get("IMPECCABLE_UPDATE_HOST")
+        .get("PLATYPUS_UPDATE_HOST")
         .map(|v| v.trim_end_matches('/'))
         .filter(|v| !v.is_empty())?;
     let url = format!("{}/api/version", host);
@@ -776,14 +776,14 @@ fn beta_cache_path(stable: &str) -> String {
     }
 }
 
-/// `cmd` is `npx impeccable update`, or `npx impeccable@beta update` when the
+/// `cmd` is `npx @poisoniks/platypus update`, or `npx @poisoniks/platypus@beta update` when the
 /// version came from the beta pointer: npm's `latest` shim may carry an engine that
 /// predates channels, which would ignore the saved channel and fetch the stable
 /// bundle. The release that moves the beta pointer publishes the npm `beta` tag, so
 /// `@beta` is named only once a beta pointer exists.
 fn build_update_directive(local: &str, latest: &str, cmd: &str) -> String {
     format!(
-        "UPDATE_AVAILABLE: A newer Impeccable skill is available (installed v{}, latest v{}). Mention it once, in this form: \"A newer Impeccable (v{}) is available. Update now? It runs `{cmd}`.\" Do not run `{cmd}` in this turn, whatever the user answers: it rewrites the skill files this session is reading, and the update only takes effect in the next session, so there is nothing to gain now. Run it in a later turn, only after the user has asked for it in their own words. Continue the current task now without waiting, and do not raise this again.",
+        "UPDATE_AVAILABLE: A newer Platypus skill is available (installed v{}, latest v{}). Mention it once, in this form: \"A newer Platypus (v{}) is available. Update now? It runs `{cmd}`.\" Do not run `{cmd}` in this turn, whatever the user answers: it rewrites the skill files this session is reading, and the update only takes effect in the next session, so there is nothing to gain now. Run it in a later turn, only after the user has asked for it in their own words. Continue the current task now without waiting, and do not raise this again.",
         local, latest, latest
     )
 }
@@ -791,7 +791,7 @@ fn build_update_directive(local: &str, latest: &str, cmd: &str) -> String {
 fn update_check_disabled_by_config(cwd: &str) -> bool {
     let mut value: Option<bool> = None;
     for name in ["config.json", "config.local.json"] {
-        if let Some(raw) = read_json(&jsp::join(&[cwd, ".impeccable", name])) {
+        if let Some(raw) = read_json(&jsp::join(&[cwd, ".platypus", name])) {
             if let Some(b) = raw.as_object().and_then(|o| o.get("updateCheck")).and_then(|v| v.as_bool()) {
                 value = Some(b);
             }
@@ -802,7 +802,7 @@ fn update_check_disabled_by_config(cwd: &str) -> bool {
 
 /// JS: computeUpdateDirective()
 pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Option<String> {
-    if env.get("IMPECCABLE_NO_UPDATE_CHECK").map(|v| !v.is_empty()).unwrap_or(false) {
+    if env.get("PLATYPUS_NO_UPDATE_CHECK").map(|v| !v.is_empty()).unwrap_or(false) {
         return None;
     }
     if update_check_disabled_by_config(cwd) {
@@ -854,7 +854,7 @@ pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Op
     cache.insert("notifiedAt".into(), Value::from(now as i64));
     write_update_cache(&cache_path, &cache);
     let via_beta = beta && cache.get("viaBeta").and_then(|v| v.as_bool()) == Some(true);
-    let cmd = if via_beta { "npx impeccable@beta update" } else { "npx impeccable update" };
+    let cmd = if via_beta { "npx @poisoniks/platypus@beta update" } else { "npx @poisoniks/platypus update" };
     Some(build_update_directive(&local, &latest, cmd))
 }
 
@@ -899,7 +899,7 @@ pub fn run_with_hook_repair(
 ) -> i32 {
     if args.iter().enumerate().any(|(i, a)| matches!(a.as_str(), "--help" | "-h")
         && (i == 0 || !matches!(args[i - 1].as_str(), "--target" | "-t" | "--command"))) {
-        io.out("Usage: impeccable context [--target <path>] [--command <verb>]\nRead project context.\n");
+        io.out("Usage: platypus context [--target <path>] [--command <verb>]\nRead project context.\n");
         return 0;
     }
     if args.iter().enumerate().any(|(i, a)| a == "--command" && args.get(i + 1).is_none_or(|v| v.is_empty() || v.starts_with('-')) || a == "--command=") {
@@ -946,7 +946,7 @@ pub fn run_with_hook_repair(
         for root in hook_manifest_search_roots(&ctx, &cwd, &env) {
             match repair(&root) {
                 Ok(Some(message)) => notices.push(message),
-                Err(error) => notices.push(format!("Impeccable hook wiring repair failed: {error}; run impeccable hooks on.")),
+                Err(error) => notices.push(format!("Platypus hook wiring repair failed: {error}; run platypus hooks on.")),
                 _ => {}
             }
         }
@@ -1166,7 +1166,7 @@ impl Parts {
 
     fn doc(&mut self, heading: String, path: &str, body: &str) {
         let body = js_trim(body);
-        let pointer = format!("DOCUMENT_NOT_INLINED: {} ({} characters) is omitted here because inlining it would push this output's directives past agent tool-output limits. Read {} in full with your file-read tool before any design decision. Do not rerun `impeccable context` to see it.", path, body.chars().count(), path);
+        let pointer = format!("DOCUMENT_NOT_INLINED: {} ({} characters) is omitted here because inlining it would push this output's directives past agent tool-output limits. Read {} in full with your file-read tool before any design decision. Do not rerun `platypus context` to see it.", path, body.chars().count(), path);
         self.sized(format!("{}\n\n{}", heading, body), format!("{}\n\n{}", heading, pointer));
     }
 
@@ -1201,11 +1201,11 @@ mod skill_version_tests {
     /// Values recorded from origin/main's `parseSkillFrontmatterVersion` (#703).
     #[test]
     fn frontmatter_version_shapes() {
-        assert_eq!(v("---\nname: impeccable\nversion: 4.1.3\n---\n\nbody\n").as_deref(), Some("4.1.3"));
-        assert_eq!(v("---\nname: impeccable\nversion: \"4.1.3\"\n---\n").as_deref(), Some("4.1.3"));
-        assert_eq!(v("---\nname: impeccable\nversion: '4.1.3'\n---\n").as_deref(), Some("4.1.3"));
+        assert_eq!(v("---\nname: platypus\nversion: 4.1.3\n---\n\nbody\n").as_deref(), Some("4.1.3"));
+        assert_eq!(v("---\nname: platypus\nversion: \"4.1.3\"\n---\n").as_deref(), Some("4.1.3"));
+        assert_eq!(v("---\nname: platypus\nversion: '4.1.3'\n---\n").as_deref(), Some("4.1.3"));
         assert_eq!(
-            v("---\nname: impeccable\nmetadata:\n  version: 4.1.3\n  argument-hint: \"[t]\"\n---\n").as_deref(),
+            v("---\nname: platypus\nmetadata:\n  version: 4.1.3\n  argument-hint: \"[t]\"\n---\n").as_deref(),
             Some("4.1.3")
         );
         // A metadata version wins over a legacy top-level one, in either order.
@@ -1273,7 +1273,7 @@ mod user_scope_hook_tests {
     use crate::util::Env;
     use std::path::PathBuf;
 
-    const CODEX_HOOK: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#;
+    const CODEX_HOOK: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/platypus/scripts/platypus\" hook"}]}]}}"#;
 
     struct UserHookFixture {
         root: PathBuf,
@@ -1284,7 +1284,7 @@ mod user_scope_hook_tests {
     impl UserHookFixture {
         fn new(provider: &str) -> Self {
             let root = std::env::temp_dir().join(format!(
-                "impeccable-codex-user-hook-{}-{}",
+                "platypus-codex-user-hook-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
             ));
@@ -1295,7 +1295,7 @@ mod user_scope_hook_tests {
             let env = Env::from([
                 ("HOME".to_string(), home.to_string_lossy().into_owned()),
                 ("USERPROFILE".to_string(), home.to_string_lossy().into_owned()),
-                ("IMPECCABLE_PROVIDER_ID".to_string(), provider.to_string()),
+                ("PLATYPUS_PROVIDER_ID".to_string(), provider.to_string()),
             ]);
             Self { root, project: project.to_string_lossy().into_owned(), env }
         }
@@ -1387,11 +1387,11 @@ mod user_scope_hook_tests {
         assert_eq!(fixture.mode(), "none", "missing manifest");
         for manifest in [
             "{invalid json",
-            r#"{"command":"/skills/impeccable/scripts/impeccable hook"}"#,
+            r#"{"command":"/skills/platypus/scripts/platypus hook"}"#,
             r#"{"hooks":{}}"#,
             r#"{"hooks":{"Stop":[{"command":"echo hook"}]}}"#,
-            r#"{"hooks":{"Stop":[{"command":"node /skills/impeccable/scripts/hook.mjs"}]}}"#,
-            r#"{"hooks":{"SessionStart":[{"command":"/skills/impeccable/scripts/impeccable context"}]}}"#,
+            r#"{"hooks":{"Stop":[{"command":"node /skills/platypus/scripts/hook.mjs"}]}}"#,
+            r#"{"hooks":{"SessionStart":[{"command":"/skills/platypus/scripts/platypus context"}]}}"#,
         ] {
             fixture.put("home/.codex/hooks.json", manifest);
             assert_eq!(fixture.mode(), "none", "{manifest}");
@@ -1402,15 +1402,15 @@ mod user_scope_hook_tests {
     fn disabled_project_or_environment_blocks_user_hooks() {
         let mut fixture = UserHookFixture::new("codex");
         fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-        fixture.env.insert("IMPECCABLE_HOOK_DISABLED".to_string(), "yes".to_string());
+        fixture.env.insert("PLATYPUS_HOOK_DISABLED".to_string(), "yes".to_string());
         assert_eq!(fixture.mode(), "none", "environment disabled");
-        fixture.env.remove("IMPECCABLE_HOOK_DISABLED");
-        fixture.put("project/.impeccable/config.json", r#"{"hook":{"enabled":false}}"#);
+        fixture.env.remove("PLATYPUS_HOOK_DISABLED");
+        fixture.put("project/.platypus/config.json", r#"{"hook":{"enabled":false}}"#);
         assert_eq!(fixture.mode(), "none", "project disabled");
-        fixture.put("project/.impeccable/config.local.json", r#"{"hook":{"enabled":true}}"#);
+        fixture.put("project/.platypus/config.local.json", r#"{"hook":{"enabled":true}}"#);
         assert_eq!(fixture.mode(), "stop", "local config re-enables hooks");
-        fixture.put("project/.impeccable/config.json", r#"{"hook":{"enabled":true}}"#);
-        fixture.put("project/.impeccable/config.local.json", r#"{"hook":{"enabled":false}}"#);
+        fixture.put("project/.platypus/config.json", r#"{"hook":{"enabled":true}}"#);
+        fixture.put("project/.platypus/config.local.json", r#"{"hook":{"enabled":false}}"#);
         assert_eq!(fixture.mode(), "none", "local config disables hooks");
     }
 
@@ -1418,7 +1418,7 @@ mod user_scope_hook_tests {
     fn home_lifecycle_config_does_not_disable_an_unrelated_project() {
         let fixture = UserHookFixture::new("codex");
         fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-        fixture.put("home/.impeccable/config.json", r#"{"hook":{"enabled":false}}"#);
+        fixture.put("home/.platypus/config.json", r#"{"hook":{"enabled":false}}"#);
         assert_eq!(fixture.mode(), "stop");
     }
 
@@ -1437,14 +1437,14 @@ mod user_scope_hook_tests {
     fn cursor_and_grok_user_hooks_supply_automatic_hook_coverage() {
         // #1190: a global install writes these, so `context` must see them.
         let fixture = UserHookFixture::new("cursor");
-        fixture.put("home/.cursor/hooks.json", r#"{"version":1,"hooks":{"postToolUse":[{"command":"\"/skills/impeccable/scripts/impeccable\" hook","matcher":"^Write$"}]}}"#);
+        fixture.put("home/.cursor/hooks.json", r#"{"version":1,"hooks":{"postToolUse":[{"command":"\"/skills/platypus/scripts/platypus\" hook","matcher":"^Write$"}]}}"#);
         assert_eq!(fixture.mode(), "per-edit");
         let fixture = UserHookFixture::new("grok");
-        fixture.put("home/.grok/hooks/impeccable.json", CODEX_HOOK);
+        fixture.put("home/.grok/hooks/platypus.json", CODEX_HOOK);
         assert_eq!(fixture.mode(), "stop");
         // Neither borrows the other's, nor Codex's.
         let fixture = UserHookFixture::new("cursor");
-        fixture.put("home/.grok/hooks/impeccable.json", CODEX_HOOK);
+        fixture.put("home/.grok/hooks/platypus.json", CODEX_HOOK);
         fixture.put("home/.codex/hooks.json", CODEX_HOOK);
         assert_eq!(fixture.mode(), "none");
     }
@@ -1480,12 +1480,12 @@ mod user_scope_hook_tests {
         assert_eq!(fixture.mode(), "stop");
     }
 
-    const HERMES_PLUGIN: &str = "home/.hermes/plugins/impeccable-design-hook";
-    const HERMES_ENABLED: &str = "plugins:\n  clone_timeout_seconds: 300\n  enabled:\n    - impeccable-design-hook\n  disabled: []\n";
+    const HERMES_PLUGIN: &str = "home/.hermes/plugins/platypus-arch-hook";
+    const HERMES_ENABLED: &str = "plugins:\n  clone_timeout_seconds: 300\n  enabled:\n    - platypus-arch-hook\n  disabled: []\n";
 
     fn hermes_fixture(config: &str) -> UserHookFixture {
         let fixture = UserHookFixture::new("hermes");
-        fixture.put(&format!("{HERMES_PLUGIN}/plugin.yaml"), "name: impeccable-design-hook\n");
+        fixture.put(&format!("{HERMES_PLUGIN}/plugin.yaml"), "name: platypus-arch-hook\n");
         fixture.put(&format!("{HERMES_PLUGIN}/__init__.py"), "");
         fixture.put("home/.hermes/config.yaml", config);
         fixture
@@ -1494,7 +1494,7 @@ mod user_scope_hook_tests {
     #[test]
     fn hermes_enabled_plugin_supplies_stop_coverage() {
         assert_eq!(hermes_fixture(HERMES_ENABLED).mode(), "stop", "block list");
-        let flow = "model: x\nplugins:\n  enabled: [other, 'impeccable-design-hook']  # on\n  disabled: []\n";
+        let flow = "model: x\nplugins:\n  enabled: [other, 'platypus-arch-hook']  # on\n  disabled: []\n";
         assert_eq!(hermes_fixture(flow).mode(), "stop", "flow list");
     }
 
@@ -1502,9 +1502,9 @@ mod user_scope_hook_tests {
     fn hermes_plugin_not_enabled_falls_back_to_manual() {
         let not_listed = "plugins:\n  enabled:\n    - other\n  disabled: []\n";
         assert_eq!(hermes_fixture(not_listed).mode(), "none", "present but not listed");
-        let disabled = "plugins:\n  enabled:\n    - impeccable-design-hook\n  disabled:\n    - impeccable-design-hook\n";
+        let disabled = "plugins:\n  enabled:\n    - platypus-arch-hook\n  disabled:\n    - platypus-arch-hook\n";
         assert_eq!(hermes_fixture(disabled).mode(), "none", "listed under disabled");
-        let unreadable = "plugins:\n  enabled: impeccable-design-hook\n";
+        let unreadable = "plugins:\n  enabled: platypus-arch-hook\n";
         assert_eq!(hermes_fixture(unreadable).mode(), "none", "scalar, not a list");
         let fixture = hermes_fixture(HERMES_ENABLED);
         std::fs::remove_file(fixture.root.join(format!("{HERMES_PLUGIN}/__init__.py"))).unwrap();
@@ -1514,13 +1514,13 @@ mod user_scope_hook_tests {
     #[test]
     fn hermes_home_and_hook_disable_are_respected() {
         let mut fixture = hermes_fixture(HERMES_ENABLED);
-        fixture.env.insert("IMPECCABLE_HOOK_DISABLED".to_string(), "yes".to_string());
+        fixture.env.insert("PLATYPUS_HOOK_DISABLED".to_string(), "yes".to_string());
         assert_eq!(fixture.mode(), "none", "environment disabled");
-        fixture.env.remove("IMPECCABLE_HOOK_DISABLED");
+        fixture.env.remove("PLATYPUS_HOOK_DISABLED");
         fixture.env.insert("HERMES_HOME".to_string(), fixture.root.join("home/custom").to_string_lossy().into_owned());
         assert_eq!(fixture.mode(), "none", "HERMES_HOME points elsewhere");
-        fixture.put("home/custom/plugins/impeccable-design-hook/plugin.yaml", "");
-        fixture.put("home/custom/plugins/impeccable-design-hook/__init__.py", "");
+        fixture.put("home/custom/plugins/platypus-arch-hook/plugin.yaml", "");
+        fixture.put("home/custom/plugins/platypus-arch-hook/__init__.py", "");
         fixture.put("home/custom/config.yaml", HERMES_ENABLED);
         assert_eq!(fixture.mode(), "stop", "HERMES_HOME under home");
     }
@@ -1528,14 +1528,14 @@ mod user_scope_hook_tests {
     #[test]
     fn claude_user_settings_supply_automatic_hook_coverage() {
         let root = std::env::temp_dir().join(format!(
-            "impeccable-user-hook-context-{}-{}",
+            "platypus-user-hook-context-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         let project = root.join("project");
         let home = root.join("home");
         std::fs::create_dir_all(project.join(".git")).unwrap();
-        let launcher = home.join(".claude/skills/impeccable/scripts/impeccable");
+        let launcher = home.join(".claude/skills/platypus/scripts/platypus");
         std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
         std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
         let settings = home.join(".claude/settings.json");
@@ -1583,10 +1583,10 @@ mod user_scope_hook_tests {
         let provider = Provider {
             id: "claude-code".to_string(),
             command_prefix: "/".to_string(),
-            command: "/impeccable".to_string(),
+            command: "/platypus".to_string(),
             skill_dir: None,
-            self_cmd: "impeccable".to_string(),
-            self_raw: "impeccable".to_string(),
+            self_cmd: "platypus".to_string(),
+            self_raw: "platypus".to_string(),
         };
         let mut env = Env::new();
         env.insert("HOME".to_string(), home.clone());
@@ -1603,7 +1603,7 @@ mod worktree_hook_tests {
 
     #[test]
     fn nested_linked_worktree_finds_the_checkouts_hook_manifest() {
-        let base = std::env::temp_dir().join(format!("impeccable-wt-hook-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("platypus-wt-hook-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let tmp = base.to_string_lossy().into_owned();
         let at = |parts: &[&str]| jsp::join(&[&[tmp.as_str()], parts].concat());
@@ -1611,7 +1611,7 @@ mod worktree_hook_tests {
             std::fs::create_dir_all(jsp::dirname(&path)).unwrap();
             std::fs::write(path, body).unwrap();
         };
-        let settings = r#"{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#;
+        let settings = r#"{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"\"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook"}]}]}}"#;
         put(at(&["main", ".claude", "settings.json"]), settings);
         put(at(&["main", ".git", "worktrees", "demo", "commondir"]), "../..\n");
         put(at(&["main", ".git", "worktrees", "ext", "commondir"]), "../..\n");
@@ -1628,7 +1628,7 @@ mod worktree_hook_tests {
         let env = Env::from([
             ("HOME".to_string(), tmp.clone()),
             ("USERPROFILE".to_string(), tmp.clone()),
-            ("IMPECCABLE_PROVIDER_ID".to_string(), "claude-code".to_string()),
+            ("PLATYPUS_PROVIDER_ID".to_string(), "claude-code".to_string()),
         ]);
         let provider = crate::provider::detect(&env, &tmp);
         let mode = |dir: String| {
@@ -1645,7 +1645,7 @@ mod worktree_hook_tests {
 
     #[test]
     fn cursor_post_edit_and_unmigrated_gate_both_count_as_per_edit_coverage() {
-        let base = std::env::temp_dir().join(format!("impeccable-cursor-hook-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("platypus-cursor-hook-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let tmp = base.to_string_lossy().into_owned();
         let project = jsp::join(&[&tmp, "proj"]);
@@ -1655,7 +1655,7 @@ mod worktree_hook_tests {
         let env = Env::from([
             ("HOME".to_string(), tmp.clone()),
             ("USERPROFILE".to_string(), tmp.clone()),
-            ("IMPECCABLE_PROVIDER_ID".to_string(), "cursor".to_string()),
+            ("PLATYPUS_PROVIDER_ID".to_string(), "cursor".to_string()),
         ]);
         let provider = crate::provider::detect(&env, &project);
         assert_eq!(provider.id, "cursor");
@@ -1665,10 +1665,10 @@ mod worktree_hook_tests {
         };
         assert_eq!(mode(), "none");
         // Post-edit only: Cursor has no Stop deep pass wired (#1061).
-        std::fs::write(&manifest, r#"{"version":1,"hooks":{"postToolUse":[{"command":"\".cursor/skills/impeccable/scripts/impeccable\" hook","matcher":"^Write$","timeout":5}]}}"#).unwrap();
+        std::fs::write(&manifest, r#"{"version":1,"hooks":{"postToolUse":[{"command":"\".cursor/skills/platypus/scripts/platypus\" hook","matcher":"^Write$","timeout":5}]}}"#).unwrap();
         assert_eq!(mode(), "per-edit");
         // The retired gate still runs until the manifest is migrated.
-        std::fs::write(&manifest, r#"{"version":1,"hooks":{"preToolUse":[{"command":"\".cursor/skills/impeccable/scripts/impeccable\" hook-before-edit","timeout":5}]}}"#).unwrap();
+        std::fs::write(&manifest, r#"{"version":1,"hooks":{"preToolUse":[{"command":"\".cursor/skills/platypus/scripts/platypus\" hook-before-edit","timeout":5}]}}"#).unwrap();
         assert_eq!(mode(), "per-edit");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -1683,9 +1683,8 @@ mod hook_not_installed_tests {
     use crate::util::Env;
     use std::path::PathBuf;
 
-    const LAUNCHER_HOOK: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#;
-    const LEGACY_HOOK: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node \"/skills/impeccable/scripts/hook.mjs\""}]}]}}"#;
-    const CURSOR_GATE: &str = r#"{"hooks":{"preToolUse":[{"command":"\"/skills/impeccable/scripts/impeccable\" hook-before-edit"}]}}"#;
+    const LAUNCHER_HOOK: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/platypus/scripts/platypus\" hook"}]}]}}"#;
+    const CURSOR_GATE: &str = r#"{"hooks":{"preToolUse":[{"command":"\"/skills/platypus/scripts/platypus\" hook-before-edit"}]}}"#;
 
     struct Fixture {
         root: PathBuf,
@@ -1699,7 +1698,7 @@ mod hook_not_installed_tests {
             // start in the same tick would share a root.
             static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let root = std::env::temp_dir().join(format!(
-                "impeccable-hook-not-installed-{}-{}",
+                "platypus-hook-not-installed-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             ));
@@ -1711,7 +1710,7 @@ mod hook_not_installed_tests {
             let env = Env::from([
                 ("HOME".to_string(), home.to_string_lossy().into_owned()),
                 ("USERPROFILE".to_string(), home.to_string_lossy().into_owned()),
-                ("IMPECCABLE_PROVIDER_ID".to_string(), provider.to_string()),
+                ("PLATYPUS_PROVIDER_ID".to_string(), provider.to_string()),
             ]);
             Self { root, project: project.to_string_lossy().into_owned(), env }
         }
@@ -1743,44 +1742,44 @@ mod hook_not_installed_tests {
         assert_eq!(found[0].id, "hook-not-installed");
         assert_eq!(found[0].severity, "route");
         assert_eq!(found[0].path.as_deref(), Some(".claude/settings.local.json"));
-        assert!(found[0].fix.contains("`impeccable update`"), "{}", found[0].fix);
+        assert!(found[0].fix.contains("`platypus update`"), "{}", found[0].fix);
     }
 
     #[test]
     fn names_hooks_on_only_where_that_verb_installs() {
         for (provider, skill, hooks_on) in [
-            ("claude-code", "project/.claude/skills/impeccable/SKILL.md", true),
-            ("codex", "project/.agents/skills/impeccable/SKILL.md", true),
-            ("grok", "project/.grok/skills/impeccable/SKILL.md", true),
-            ("claude-code", "home/.claude/skills/impeccable/scripts/impeccable", true),
-            ("claude-code", "home/.claude/skills/impeccable/SKILL.md", false),
-            ("codex", "home/.agents/skills/impeccable/scripts/impeccable", false),
+            ("claude-code", "project/.claude/skills/platypus/SKILL.md", true),
+            ("codex", "project/.agents/skills/platypus/SKILL.md", true),
+            ("grok", "project/.grok/skills/platypus/SKILL.md", true),
+            ("claude-code", "home/.claude/skills/platypus/scripts/platypus", true),
+            ("claude-code", "home/.claude/skills/platypus/SKILL.md", false),
+            ("codex", "home/.agents/skills/platypus/scripts/platypus", false),
         ] {
             let fixture = Fixture::new(provider);
             fixture.put(skill, "");
             let fix = fixture.findings().remove(0).fix;
-            assert_eq!(fix.contains("`impeccable hooks on`"), hooks_on, "{provider} {skill}: {fix}");
-            assert_eq!(fix.contains("`impeccable update`"), !hooks_on, "{provider} {skill}: {fix}");
+            assert_eq!(fix.contains("`platypus hooks on`"), hooks_on, "{provider} {skill}: {fix}");
+            assert_eq!(fix.contains("`platypus update`"), !hooks_on, "{provider} {skill}: {fix}");
         }
     }
 
     #[test]
     fn names_the_folder_to_run_hooks_on_from_when_the_skill_sits_above_cwd() {
         let fixture = Fixture::new("claude-code");
-        fixture.put("project/.claude/skills/impeccable/SKILL.md", "");
+        fixture.put("project/.claude/skills/platypus/SKILL.md", "");
         let nested = fixture.root.join("project").join("web");
         std::fs::create_dir_all(&nested).unwrap();
         let cwd = nested.to_string_lossy().into_owned();
         let ctx = load_context(&cwd, &TargetOptions::default(), &fixture.env);
         let provider = crate::provider::detect(&fixture.env, &cwd);
         let fix = check_hook_not_installed(&ctx, &cwd, &fixture.env, &provider).remove(0).fix;
-        assert!(fix.contains("`impeccable hooks on` from `..`, where the skill is installed"), "{fix}");
+        assert!(fix.contains("`platypus hooks on` from `..`, where the skill is installed"), "{fix}");
     }
 
     #[test]
     fn a_skill_beside_the_caller_is_not_offered_for_another_target() {
         let fixture = Fixture::new("claude-code");
-        fixture.put("project/.claude/skills/impeccable/SKILL.md", "");
+        fixture.put("project/.claude/skills/platypus/SKILL.md", "");
         fixture.put("other/.git/HEAD", "");
         let options = TargetOptions { target_path: Some(fixture.root.join("other").to_string_lossy().into_owned()), ..Default::default() };
         let fix = || {
@@ -1788,10 +1787,10 @@ mod hook_not_installed_tests {
             let provider = crate::provider::detect(&fixture.env, &fixture.project);
             check_hook_not_installed(&ctx, &fixture.project, &fixture.env, &provider).remove(0).fix
         };
-        assert!(fix().contains("`impeccable update`"), "{}", fix());
-        fixture.put("other/.claude/skills/impeccable/SKILL.md", "");
+        assert!(fix().contains("`platypus update`"), "{}", fix());
+        fixture.put("other/.claude/skills/platypus/SKILL.md", "");
         // The folder is spelled with the platform's separator.
-        let from = format!("`impeccable hooks on` from `..{}other`, where the skill is installed", std::path::MAIN_SEPARATOR);
+        let from = format!("`platypus hooks on` from `..{}other`, where the skill is installed", std::path::MAIN_SEPARATOR);
         assert!(fix().contains(&from), "{}", fix());
     }
 
@@ -1803,10 +1802,9 @@ mod hook_not_installed_tests {
     }
 
     #[test]
-    fn a_manifest_of_either_era_counts_as_installed() {
+    fn launcher_manifests_and_retired_cursor_gate_count_as_installed() {
         for (provider, path, body) in [
             ("claude-code", "project/.claude/settings.local.json", LAUNCHER_HOOK),
-            ("claude-code", "project/.claude/settings.json", LEGACY_HOOK),
             ("cursor", "project/.cursor/hooks.json", CURSOR_GATE),
             ("gemini", "project/.gemini/settings.json", LAUNCHER_HOOK),
             ("codex", "home/.codex/hooks.json", LAUNCHER_HOOK),
@@ -1815,6 +1813,15 @@ mod hook_not_installed_tests {
             let fixture = Fixture::new(provider);
             fixture.put(path, body);
             assert!(fixture.findings().is_empty(), "{provider} {path}");
+        }
+        // Coexistence: legacy .mjs hooks and Impeccable hooks never count as Platypus.
+        for body in [
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node \"/skills/platypus/scripts/hook.mjs\""}]}]}}"#,
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
+        ] {
+            let fixture = Fixture::new("claude-code");
+            fixture.put("project/.claude/settings.json", body);
+            assert_eq!(fixture.findings().len(), 1, "{body}");
         }
     }
 
@@ -1837,7 +1844,7 @@ mod hook_not_installed_tests {
         for (age_days, installed) in [(1.0, true), (8.0, false)] {
             let fixture = Fixture::new("codex");
             let at = (crate::util::now_ms() - age_days * day) as u64;
-            fixture.put("project/.impeccable/hook.cache.json", &format!(r#"{{"version":1,"sessions":{{"s":{{"updatedAt":{at},"files":{{}}}}}}}}"#));
+            fixture.put("project/.platypus/hook.cache.json", &format!(r#"{{"version":1,"sessions":{{"s":{{"updatedAt":{at},"files":{{}}}}}}}}"#));
             assert_eq!(fixture.findings().is_empty(), installed, "{age_days} days");
             let ctx = load_context(&fixture.project, &TargetOptions::default(), &fixture.env);
             let provider = crate::provider::detect(&fixture.env, &fixture.project);
@@ -1845,7 +1852,7 @@ mod hook_not_installed_tests {
             super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
             assert_eq!(!parts.render().contains("MANUAL_DETECTOR_REQUIRED"), installed, "{age_days} days");
             // A hook turned off since still needs the manual detector.
-            fixture.put("project/.impeccable/config.local.json", r#"{"hook":{"enabled":false}}"#);
+            fixture.put("project/.platypus/config.local.json", r#"{"hook":{"enabled":false}}"#);
             let mut parts = super::Parts::default();
             super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
             assert!(parts.render().contains("MANUAL_DETECTOR_REQUIRED"), "{age_days} days, disabled");
@@ -1868,7 +1875,7 @@ mod hook_not_installed_tests {
     fn a_plugin_install_counts_its_recent_cache() {
         let fixture = Fixture::new("source");
         assert!(manual_detector_required(&fixture, &fixture.project));
-        fixture.put("project/.impeccable/hook.cache.json", &recent_cache());
+        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
         assert!(!manual_detector_required(&fixture, &fixture.project));
     }
 
@@ -1877,7 +1884,7 @@ mod hook_not_installed_tests {
         // The hook scans a native project's web code, so its cache covers a web target (#1644).
         let fixture = Fixture::new("source");
         fixture.put("project/PRODUCT.md", "# P\n\n## Platform\nios\n");
-        fixture.put("project/.impeccable/hook.cache.json", &recent_cache());
+        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
         fixture.put("project/site/index.html", "<p>x</p>");
         let options = TargetOptions { target_path: Some("site/index.html".to_string()) };
         let ctx = load_context(&fixture.project, &options, &fixture.env);
@@ -1887,7 +1894,7 @@ mod hook_not_installed_tests {
         super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
         assert!(!parts.render().contains("MANUAL_DETECTOR_REQUIRED"));
         // Without the cache the web target still gets the manual detector.
-        std::fs::remove_file(fixture.root.join("project/.impeccable/hook.cache.json")).unwrap();
+        std::fs::remove_file(fixture.root.join("project/.platypus/hook.cache.json")).unwrap();
         let mut parts = super::Parts::default();
         super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
         assert!(parts.render().contains("MANUAL_DETECTOR_REQUIRED"));
@@ -1896,9 +1903,9 @@ mod hook_not_installed_tests {
     #[test]
     fn an_enclosing_cache_does_not_cover_a_project_with_the_hook_off() {
         let fixture = Fixture::new("codex");
-        fixture.put("project/.impeccable/hook.cache.json", &recent_cache());
+        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
         fixture.put("project/web/package.json", r#"{"name":"web"}"#);
-        fixture.put("project/web/.impeccable/config.local.json", r#"{"hook":{"enabled":false}}"#);
+        fixture.put("project/web/.platypus/config.local.json", r#"{"hook":{"enabled":false}}"#);
         let web = fixture.root.join("project").join("web").to_string_lossy().into_owned();
         assert_eq!(load_context(&web, &TargetOptions::default(), &fixture.env).project_root, web);
         assert!(manual_detector_required(&fixture, &web));
@@ -1908,11 +1915,11 @@ mod hook_not_installed_tests {
     fn silent_when_the_hook_is_off_or_declined() {
         for config in [r#"{"hook":{"enabled":false}}"#, r#"{"hook":{"consent":"declined"}}"#] {
             let fixture = Fixture::new("claude-code");
-            fixture.put("project/.impeccable/config.local.json", config);
+            fixture.put("project/.platypus/config.local.json", config);
             assert!(fixture.findings().is_empty(), "{config}");
         }
         let mut fixture = Fixture::new("claude-code");
-        fixture.env.insert("IMPECCABLE_HOOK_DISABLED".to_string(), "1".to_string());
+        fixture.env.insert("PLATYPUS_HOOK_DISABLED".to_string(), "1".to_string());
         assert!(fixture.findings().is_empty());
     }
 
@@ -1935,45 +1942,45 @@ mod wiring_fallback_tests {
     fn gemini_does_not_offer_to_repair_unsupported_detector_hooks() {
         let mut parts = super::Parts::default();
         let env = crate::util::Env::from([
-            ("IMPECCABLE_PROVIDER_ID".to_string(), "gemini".to_string()),
+            ("PLATYPUS_PROVIDER_ID".to_string(), "gemini".to_string()),
         ]);
         let provider = crate::provider::detect(&env, "/missing-project");
         let ctx = crate::context::load_context("/missing-project", &crate::target_args::TargetOptions::default(), &env);
         super::append_detector_fallback(&mut parts, &ctx, "/missing-project", &env, &provider);
         let output = parts.render();
         assert!(output.contains("MANUAL_DETECTOR_REQUIRED"));
-        assert!(!output.contains("repair with impeccable hooks on"));
+        assert!(!output.contains("repair with platypus hooks on"));
     }
 
     #[cfg(unix)]
     #[test]
     fn a_relative_launcher_is_spelled_absolute_when_run_from_another_dir() {
         let env = crate::util::Env::from([
-            ("IMPECCABLE_SELF".to_string(), ".claude/skills/impeccable/scripts/impeccable".to_string()),
+            ("PLATYPUS_SELF".to_string(), ".claude/skills/platypus/scripts/platypus".to_string()),
         ]);
         let provider = crate::provider::detect(&env, "/repo/apps/b");
         let mut ctx = crate::context::load_context("/repo/apps/b", &crate::target_args::TargetOptions::default(), &env);
         ctx.project_root = "/repo/apps/a".to_string();
         assert_eq!(
             super::changed_detect_command(&ctx, "/repo/apps/b", &provider),
-            "`/repo/apps/b/.claude/skills/impeccable/scripts/impeccable detect --json --changed` from `/repo/apps/a`"
+            "`/repo/apps/b/.claude/skills/platypus/scripts/platypus detect --json --changed` from `/repo/apps/a`"
         );
         // Run from cwd itself, the command is printed as given.
         ctx.project_root = "/repo/apps/b".to_string();
         assert_eq!(
             super::changed_detect_command(&ctx, "/repo/apps/b", &provider),
-            "`.claude/skills/impeccable/scripts/impeccable detect --json --changed`"
+            "`.claude/skills/platypus/scripts/platypus detect --json --changed`"
         );
         // A bare name resolves on PATH from anywhere.
-        let bare = crate::provider::detect(&crate::util::Env::from([("IMPECCABLE_SELF".to_string(), "impeccable".to_string())]), "/repo/apps/b");
+        let bare = crate::provider::detect(&crate::util::Env::from([("PLATYPUS_SELF".to_string(), "platypus".to_string())]), "/repo/apps/b");
         ctx.project_root = "/repo/apps/a".to_string();
-        assert_eq!(super::changed_detect_command(&ctx, "/repo/apps/b", &bare), "`impeccable detect --json --changed` from `/repo/apps/a`");
+        assert_eq!(super::changed_detect_command(&ctx, "/repo/apps/b", &bare), "`platypus detect --json --changed` from `/repo/apps/a`");
         // A cwd with a space is quoted once it lands in the absolute path.
         let spaced = crate::provider::detect(&env, "/work/My Apps/b");
         ctx.project_root = "/work/My Apps/a".to_string();
         assert_eq!(
             super::changed_detect_command(&ctx, "/work/My Apps/b", &spaced),
-            "`'/work/My Apps/b/.claude/skills/impeccable/scripts/impeccable' detect --json --changed` from `/work/My Apps/a`"
+            "`'/work/My Apps/b/.claude/skills/platypus/scripts/platypus' detect --json --changed` from `/work/My Apps/a`"
         );
     }
 }
@@ -1993,17 +2000,17 @@ mod seeded_world_tests {
         assert_eq!(seeded_world(None), None);
     }
 
-    const SEED: &str = "---\nname: \"Seedbed Lobes\"\nworld: \"sd-seedbed-lobes\"\n---\n# Design System: Seedbed Lobes\n\nReference image: https://impeccable.style/worlds/cards/sd-seedbed-lobes.webp\n";
+    const SEED: &str = "---\nname: \"Seedbed Lobes\"\nworld: \"sd-seedbed-lobes\"\n---\n# Design System: Seedbed Lobes\n\nReference image: https://example.com/worlds/cards/sd-seedbed-lobes.webp\n";
     // A create-next-app globals.css: three custom properties, enough to read as
     // a visual implementation.
     const STARTER_CSS: &str = ":root {\n  --background: #ffffff;\n  --foreground: #171717;\n  --font-mono: ui-monospace;\n}\n\nbody {\n  color: var(--foreground);\n  background: var(--background);\n}\n";
 
     fn boot(product: bool, starter: bool) -> String {
-        boot_with(SEED, product.then_some("# P\n\n<!-- impeccable:product-schema 1 -->\n\n## Positioning\nA starter.\n"), starter)
+        boot_with(SEED, product.then_some("# P\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nA starter.\n"), starter)
     }
 
     fn boot_with(design: &str, product: Option<&str>, starter: bool) -> String {
-        let root = std::env::temp_dir().join(format!("impeccable-seeded-starter-{}-{}-{starter}-{}", std::process::id(), product.is_some(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("platypus-seeded-starter-{}-{}-{starter}-{}", std::process::id(), product.is_some(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let _ = std::fs::remove_dir_all(&root);
         let project = root.join("project");
         std::fs::create_dir_all(project.join(".git")).unwrap();
@@ -2019,10 +2026,10 @@ mod seeded_world_tests {
         assert_eq!(crate::context::has_visual_implementation(&project.to_string_lossy()), starter);
         let home = root.join("home").to_string_lossy().into_owned();
         let mut env = crate::util::Env::new();
-        for (k, v) in [("HOME", home.as_str()), ("USERPROFILE", home.as_str()), ("IMPECCABLE_NO_UPDATE_CHECK", "1"), ("IMPECCABLE_NO_STALENESS_CHECK", "1"), ("IMPECCABLE_NO_TELEMETRY", "1")] {
+        for (k, v) in [("HOME", home.as_str()), ("USERPROFILE", home.as_str()), ("PLATYPUS_NO_UPDATE_CHECK", "1"), ("PLATYPUS_NO_STALENESS_CHECK", "1"), ("PLATYPUS_NO_TELEMETRY", "1")] {
             env.insert(k.to_string(), v.to_string());
         }
-        let (mut io, cap) = impeccable_common::Io::captured("", project.clone(), env);
+        let (mut io, cap) = platypus_common::Io::captured("", project.clone(), env);
         assert_eq!(super::run(&[], &mut io), 0);
         let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -2054,12 +2061,12 @@ mod update_check_tests {
     // same version announces, and a pointer without the field is unchanged.
     #[test]
     fn a_quiet_version_is_not_announced_until_a_notifying_promote() {
-        let tmp = std::env::temp_dir().join(format!("impeccable-update-quiet-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus-update-quiet-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join(".git")).unwrap();
         std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.14.0\n---\n").unwrap();
-        std::fs::create_dir_all(tmp.join(".impeccable")).unwrap();
-        std::fs::write(tmp.join(".impeccable/config.json"), r#"{"telemetry": true}"#).unwrap();
+        std::fs::create_dir_all(tmp.join(".platypus")).unwrap();
+        std::fs::write(tmp.join(".platypus/config.json"), r#"{"telemetry": true}"#).unwrap();
         let cache = tmp.join("update-check.json");
         let boot = |host: &str| {
             // Each call checks afresh, as a new day would.
@@ -2071,12 +2078,12 @@ mod update_check_tests {
             let env = Env::from([
                 ("HOME".to_string(), t.clone()),
                 ("USERPROFILE".to_string(), t.clone()),
-                ("IMPECCABLE_SKILL_DIR".to_string(), t),
-                ("IMPECCABLE_UPDATE_CACHE".to_string(), cache.to_string_lossy().into_owned()),
-                ("IMPECCABLE_UPDATE_HOST".to_string(), host.to_string()),
-                ("IMPECCABLE_NO_STALENESS_CHECK".to_string(), "1".to_string()),
+                ("PLATYPUS_SKILL_DIR".to_string(), t),
+                ("PLATYPUS_UPDATE_CACHE".to_string(), cache.to_string_lossy().into_owned()),
+                ("PLATYPUS_UPDATE_HOST".to_string(), host.to_string()),
+                ("PLATYPUS_NO_STALENESS_CHECK".to_string(), "1".to_string()),
             ]);
-            let (mut io, cap) = impeccable_common::Io::captured("", tmp.clone(), env);
+            let (mut io, cap) = platypus_common::Io::captured("", tmp.clone(), env);
             assert_eq!(super::run(&[], &mut io), 0);
             let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
             out
@@ -2120,12 +2127,12 @@ mod update_check_tests {
     // named only when the version came from a real beta pointer.
     #[test]
     fn beta_channel_has_its_own_cache_and_stable_never_sees_a_beta() {
-        let tmp = std::env::temp_dir().join(format!("impeccable-update-beta-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus-update-beta-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join(".git")).unwrap();
         std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.14.0\n---\n").unwrap();
-        std::fs::create_dir_all(tmp.join(".impeccable")).unwrap();
-        std::fs::write(tmp.join(".impeccable/config.json"), r#"{"telemetry": true}"#).unwrap();
+        std::fs::create_dir_all(tmp.join(".platypus")).unwrap();
+        std::fs::write(tmp.join(".platypus/config.json"), r#"{"telemetry": true}"#).unwrap();
         let stable_cache = tmp.join("update-check.json");
         let beta_cache = tmp.join("update-check-beta.json");
         let boot = |channel: Option<&str>, host: &str| {
@@ -2133,15 +2140,15 @@ mod update_check_tests {
             let mut env = Env::from([
                 ("HOME".to_string(), t.clone()),
                 ("USERPROFILE".to_string(), t.clone()),
-                ("IMPECCABLE_SKILL_DIR".to_string(), t),
-                ("IMPECCABLE_UPDATE_CACHE".to_string(), stable_cache.to_string_lossy().into_owned()),
-                ("IMPECCABLE_UPDATE_HOST".to_string(), host.to_string()),
-                ("IMPECCABLE_NO_STALENESS_CHECK".to_string(), "1".to_string()),
+                ("PLATYPUS_SKILL_DIR".to_string(), t),
+                ("PLATYPUS_UPDATE_CACHE".to_string(), stable_cache.to_string_lossy().into_owned()),
+                ("PLATYPUS_UPDATE_HOST".to_string(), host.to_string()),
+                ("PLATYPUS_NO_STALENESS_CHECK".to_string(), "1".to_string()),
             ]);
             if let Some(c) = channel {
-                env.insert("IMPECCABLE_CHANNEL".to_string(), c.to_string());
+                env.insert("PLATYPUS_CHANNEL".to_string(), c.to_string());
             }
-            let (mut io, cap) = impeccable_common::Io::captured("", tmp.clone(), env);
+            let (mut io, cap) = platypus_common::Io::captured("", tmp.clone(), env);
             assert_eq!(super::run(&[], &mut io), 0);
             let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
             out
@@ -2153,7 +2160,7 @@ mod update_check_tests {
         let out = boot(Some("beta"), &host);
         assert!(out.contains("installed v4.14.0, latest v4.14.2"), "{out}");
         // npm's latest shim may predate channels and fetch stable, so beta names the beta shim.
-        assert!(out.contains("It runs `npx impeccable@beta update`"), "{out}");
+        assert!(out.contains("It runs `npx @poisoniks/platypus@beta update`"), "{out}");
         let stable = read(&stable_cache);
         assert_eq!(stable["latestVersion"], "4.14.0");
         assert!(stable.get("latestBeta").is_none() && stable.get("viaBeta").is_none(), "{stable}");
@@ -2165,7 +2172,7 @@ mod update_check_tests {
         std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.13.0\n---\n").unwrap();
         let host = version_server(r#"{"skills":"4.14.0"}"#);
         let out = boot(Some("beta"), &host);
-        assert!(out.contains("latest v4.14.0") && out.contains("It runs `npx impeccable update`"), "{out}");
+        assert!(out.contains("latest v4.14.0") && out.contains("It runs `npx @poisoniks/platypus update`"), "{out}");
         assert_eq!(read(&beta_cache)["viaBeta"], false);
         let _ = std::fs::remove_dir_all(&tmp);
     }

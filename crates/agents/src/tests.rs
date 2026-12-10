@@ -19,18 +19,18 @@ fn fake_claude(root: &Path) -> (PathBuf, PathBuf) {
 }
 #[cfg(unix)]
 fn set_fake_claude(script: &Path, state: &Path) {
-    std::env::set_var("IMPECCABLE_CLAUDE_BIN", script);
+    std::env::set_var("PLATYPUS_CLAUDE_BIN", script);
     std::env::set_var("MCP_STATE", state);
 }
 #[cfg(unix)]
 fn clear_fake_claude() {
-    std::env::remove_var("IMPECCABLE_CLAUDE_BIN");
+    std::env::remove_var("PLATYPUS_CLAUDE_BIN");
     std::env::remove_var("MCP_STATE");
 }
 fn spec(harness: &str, root: PathBuf) -> Spec {
     Spec {
         version: 1,
-        owner: "impeccable-loop".into(),
+        owner: "platypus-loop".into(),
         harness: harness.into(),
         root,
         hooks: vec![],
@@ -44,7 +44,7 @@ fn spec(harness: &str, root: PathBuf) -> Spec {
 fn temp() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let p = std::env::temp_dir().join(format!(
-        "impeccable-agents-test-{}-{}",
+        "platypus-agents-test-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -58,21 +58,21 @@ fn rule_render_preserves_crlf_and_outside_bytes() {
     let out = render_rule(&s, Some(before)).unwrap();
     assert!(String::from_utf8(out)
         .unwrap()
-        .starts_with("Keep\r\n\r\n<!-- impeccable:impeccable-loop start -->"));
+        .starts_with("Keep\r\n\r\n<!-- platypus:platypus-loop start -->"));
 }
 #[test]
 fn marker_body_and_ambiguous_markers_refused() {
     let mut s = spec("claude", temp());
-    s.instruction = Some("bad <!-- impeccable:x -->".into());
+    s.instruction = Some("bad <!-- platypus:x -->".into());
     assert!(validate(&s).is_err());
     s.instruction = Some("valid".into());
     assert_eq!(
-        render_rule(&s, Some(b"<!-- impeccable:impeccable-loop start -->\nx\n"))
+        render_rule(&s, Some(b"<!-- platypus:platypus-loop start -->\nx\n"))
             .unwrap_err()
             .0,
         "ambiguous_markers"
     );
-    assert_eq!(render_rule(&s,Some(b"<!-- impeccable:impeccable-loop start -->\na\n<!-- impeccable:impeccable-loop end -->\n<!-- impeccable:impeccable-loop start -->\nb\n<!-- impeccable:impeccable-loop end -->\n")).unwrap_err().0,"ambiguous_markers");
+    assert_eq!(render_rule(&s,Some(b"<!-- platypus:platypus-loop start -->\na\n<!-- platypus:platypus-loop end -->\n<!-- platypus:platypus-loop start -->\nb\n<!-- platypus:platypus-loop end -->\n")).unwrap_err().0,"ambiguous_markers");
 }
 #[test]
 fn rule_block_removal_preserves_outside_crlf_and_blank_lines() {
@@ -344,7 +344,7 @@ fn two_owners_can_undo_in_either_order_and_keep_the_other_hook() {
         let home = temp();
         fs::write(root.join("settings.json"), b"{}\n").unwrap();
         let mut a = spec("claude", root.clone());
-        a.owner = "impeccable-design".into();
+        a.owner = "platypus-arch".into();
         a.hooks.push(Hook {
             event: "PreToolUse".into(),
             matcher: None,
@@ -354,7 +354,7 @@ fn two_owners_can_undo_in_either_order_and_keep_the_other_hook() {
             async_rewake: None,
         });
         let mut b = spec("claude", root.clone());
-        b.owner = "impeccable-loop".into();
+        b.owner = "platypus-loop".into();
         b.hooks.push(Hook {
             event: "PreToolUse".into(),
             matcher: None,
@@ -494,7 +494,7 @@ fn shared_codex_features_claim_is_restored_after_last_installation() {
         async_rewake: None,
     });
     let mut b = spec("codex", root_b.clone());
-    b.owner = "impeccable-design".into();
+    b.owner = "platypus-arch".into();
     b.hooks = a.hooks.clone();
     let ja = apply(&a, None, &home, &home.join("a"), None).unwrap();
     let pa = home.join(format!("{}.json", installation_id(&a)));
@@ -523,7 +523,7 @@ fn non_regular_target_is_refused() {
 fn private_state_directory_and_lock_have_restricted_modes() {
     use std::os::unix::fs::PermissionsExt;
     let root = temp();
-    let home = root.join(".impeccable").join("agents");
+    let home = root.join(".platypus").join("agents");
     ensure_private_home(&home).unwrap();
     assert_eq!(
         fs::metadata(&home).unwrap().permissions().mode() & 0o777,
@@ -738,7 +738,7 @@ fn apply_then_undo_restores_original_bytes() {
     let j = apply(&s, None, &home, &journal, None).unwrap();
     assert!(String::from_utf8(fs::read(root.join("CLAUDE.md")).unwrap())
         .unwrap()
-        .contains("impeccable:impeccable-loop"));
+        .contains("platypus:platypus-loop"));
     let result = undo(&s, Some(&j), &home).unwrap();
     assert!(result["conflicts"].as_array().unwrap().is_empty());
     assert_eq!(
@@ -758,7 +758,7 @@ fn no_op_reapply_keeps_compact_settings_byte_exact_undo_eligibility() {
     desired.hooks.push(Hook {
         event: "PreToolUse".into(),
         matcher: Some("Write".into()),
-        command: "impeccable-hook".into(),
+        command: "platypus-hook".into(),
         timeout: None,
         run_async: None,
         async_rewake: None,
@@ -796,7 +796,7 @@ fn changed_spec_reapply_uses_surgical_undo_and_keeps_personal_hook() {
     initial.hooks.push(Hook {
         event: "PreToolUse".into(),
         matcher: Some("Write".into()),
-        command: "impeccable-hook-v1".into(),
+        command: "platypus-hook-v1".into(),
         timeout: None,
         run_async: None,
         async_rewake: None,
@@ -807,7 +807,7 @@ fn changed_spec_reapply_uses_surgical_undo_and_keeps_personal_hook() {
     write_journal(&journal_path, &first).unwrap();
 
     let mut changed = initial.clone();
-    changed.hooks[0].command = "impeccable-hook-v2".into();
+    changed.hooks[0].command = "platypus-hook-v2".into();
     let second = apply(
         &changed,
         Some(&first),
@@ -851,7 +851,7 @@ fn reapply_uses_user_edited_file_as_new_baseline() {
     let final_text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
     assert!(final_text.contains("User addition"));
     assert!(
-        !final_text.contains("impeccable:impeccable-loop"),
+        !final_text.contains("platypus:platypus-loop"),
         "{final_text:?}"
     );
 }
@@ -918,7 +918,7 @@ fn hook_options_reach_the_harness_and_undo_removes_them() {
     let home = temp();
     let parse = |harness: &str| -> Spec {
         serde_json::from_value(json!({
-            "version": 1, "owner": "impeccable-loop", "harness": harness, "root": root,
+            "version": 1, "owner": "platypus-loop", "harness": harness, "root": root,
             "hooks": [{"event":"Stop","command":"loop wake","async":true,"asyncRewake":true,"timeout":86400}]
         }))
         .unwrap()
@@ -960,12 +960,12 @@ fn codex_mcp_approval_is_set_on_the_existing_server_and_restored_on_undo() {
         let root = temp();
         let home = temp();
         let config = root.join("config.toml");
-        let original = format!("model = 'x'\n\n[mcp_servers.impeccable]\n{line}url = \"https://example.test/mcp\" # keep\n\n[mcp_servers.other]\nurl = \"o\"\n");
+        let original = format!("model = 'x'\n\n[mcp_servers.platypus]\n{line}url = \"https://example.test/mcp\" # keep\n\n[mcp_servers.other]\nurl = \"o\"\n");
         fs::write(&config, &original).unwrap();
         let mut s = spec("codex", root.clone());
         s.instruction = None;
         s.mcp_approvals = vec![McpApproval {
-            server: "impeccable".into(),
+            server: "platypus".into(),
             mode: "approve".into(),
         }];
         s.hooks = vec![Hook {
@@ -980,7 +980,7 @@ fn codex_mcp_approval_is_set_on_the_existing_server_and_restored_on_undo() {
         let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
         let written = fs::read_to_string(&config).unwrap();
         assert_eq!(
-            render::approval_value(&written, "impeccable").as_deref(),
+            render::approval_value(&written, "platypus").as_deref(),
             Some("approve")
         );
         assert_eq!(render::approval_value(&written, "other"), None);
@@ -1000,13 +1000,13 @@ fn codex_mcp_approval_is_set_on_the_existing_server_and_restored_on_undo() {
     let root = temp();
     let mut s = spec("codex", root.clone());
     s.mcp_approvals = vec![McpApproval {
-        server: "impeccable".into(),
+        server: "platypus".into(),
         mode: "approve".into(),
     }];
     for (text, code) in [
         ("model = 'x'\n", "server_missing"),
         (
-            "mcp_servers = { impeccable = { url = 'u' } }\n",
+            "mcp_servers = { platypus = { url = 'u' } }\n",
             "invalid_settings",
         ),
     ] {
@@ -1026,11 +1026,11 @@ fn undo_removes_what_the_journal_recorded_not_the_callers_spec() {
     let root = temp();
     let home = temp();
     let config = root.join("config.toml");
-    let original = "[mcp_servers.impeccable]\nurl = \"u\"\n";
+    let original = "[mcp_servers.platypus]\nurl = \"u\"\n";
     fs::write(&config, original).unwrap();
     let mut s = spec("codex", root.clone());
     s.mcp_approvals = vec![McpApproval {
-        server: "impeccable".into(),
+        server: "platypus".into(),
         mode: "approve".into(),
     }];
     let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
@@ -1051,7 +1051,7 @@ fn undo_removes_what_the_journal_recorded_not_the_callers_spec() {
     );
     assert!(!fs::read_to_string(root.join("AGENTS.md"))
         .unwrap_or_default()
-        .contains("impeccable:"));
+        .contains("platypus:"));
 }
 #[test]
 fn reapply_refuses_an_approval_the_person_changed_and_undo_keeps_an_edited_block() {
@@ -1060,10 +1060,10 @@ fn reapply_refuses_an_approval_the_person_changed_and_undo_keeps_an_edited_block
     let root = temp();
     let home = temp();
     let config = root.join("config.toml");
-    fs::write(&config, "[mcp_servers.impeccable]\nurl = \"u\"\n").unwrap();
+    fs::write(&config, "[mcp_servers.platypus]\nurl = \"u\"\n").unwrap();
     let mut s = spec("codex", root.clone());
     s.mcp_approvals = vec![McpApproval {
-        server: "impeccable".into(),
+        server: "platypus".into(),
         mode: "approve".into(),
     }];
     let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
@@ -1094,7 +1094,7 @@ fn list_reports_every_installation_without_paths_and_marks_edited_entries() {
     let root = temp();
     let home = temp();
     let s: Spec = serde_json::from_value(json!({
-        "version": 1, "owner": "impeccable-loop", "harness": "claude", "root": root,
+        "version": 1, "owner": "platypus-loop", "harness": "claude", "root": root,
         "hooks": [{"event":"Stop","command":"secret-command /Users/someone","timeout":10},
                   {"event":"PreToolUse","matcher":"AskUserQuestion","command":"ask"}]
     }))
@@ -1115,7 +1115,7 @@ fn list_reports_every_installation_without_paths_and_marks_edited_entries() {
     let install = &report["installations"][0];
     assert_eq!(
         (install["owner"].as_str(), install["harness"].as_str()),
-        (Some("impeccable-loop"), Some("claude"))
+        (Some("platypus-loop"), Some("claude"))
     );
     assert_eq!(
         install["hooks"],
@@ -1142,11 +1142,11 @@ fn list_reports_every_installation_without_paths_and_marks_edited_entries() {
         let home = temp();
         let mut s = spec(harness, temp());
         s.instruction = None;
-        s.mcp_entries.insert("impeccable".into(), "https://example/mcp".into());
+        s.mcp_entries.insert("platypus".into(), "https://example/mcp".into());
         let path = home.join("http.json");
         let j = apply(&s, None, &home, &path, None).unwrap();
         write_journal(&path, &j).unwrap();
-        assert_eq!(list(&home).unwrap()["installations"][0]["mcpServers"], json!(["impeccable"]));
+        assert_eq!(list(&home).unwrap()["installations"][0]["mcpServers"], json!(["platypus"]));
     }
 
 }
@@ -1194,7 +1194,7 @@ fn undo_of_one_codex_owner_restores_its_approvals_in_a_shared_config() {
     a.mcp_approvals = approve(&["one"], "approve");
     let mut b = spec("codex", root_b);
     b.instruction = None;
-    b.owner = "impeccable-design".into();
+    b.owner = "platypus-arch".into();
     b.mcp_approvals = approve(&["two"], "approve");
     let ja = apply(&a, None, &home, &home.join("a"), None).unwrap();
     let pa = home.join(format!("{}.json", installation_id(&a)));
@@ -1312,13 +1312,13 @@ fn list_reports_every_installation_past_a_bad_journal_or_an_unchecked_resource()
         }
         j
     };
-    let loop_journal = committed("impeccable-loop", "loop.json");
+    let loop_journal = committed("platypus-loop", "loop.json");
     fs::write(
         home.join("loop.json"),
         serde_json::to_vec(&loop_journal).unwrap(),
     )
     .unwrap();
-    let mut design = committed("impeccable-design", "design.json");
+    let mut design = committed("platypus-arch", "design.json");
     // A resource only the harness CLI can check, with that CLI gone.
     design.resources.push(ResourceRecord {
         resource_id: "mcp:design".into(),
@@ -1326,7 +1326,7 @@ fn list_reports_every_installation_past_a_bad_journal_or_an_unchecked_resource()
         path: PathBuf::from("claude:design"),
         state: ResourceState::Created,
         original_value: None,
-        last_written_value: json!({"name":"impeccable"}),
+        last_written_value: json!({"name":"platypus"}),
         claims: vec![],
     });
     fs::write(
@@ -1336,9 +1336,9 @@ fn list_reports_every_installation_past_a_bad_journal_or_an_unchecked_resource()
     .unwrap();
     fs::write(home.join("broken.json"), b"not json").unwrap();
     fs::write(home.join("newer.json"), br#"{"version":999}"#).unwrap();
-    std::env::set_var("IMPECCABLE_CLAUDE_BIN", home.join("no-such-claude"));
+    std::env::set_var("PLATYPUS_CLAUDE_BIN", home.join("no-such-claude"));
     let report = list(&home);
-    std::env::remove_var("IMPECCABLE_CLAUDE_BIN");
+    std::env::remove_var("PLATYPUS_CLAUDE_BIN");
     let report = report.unwrap();
     assert_eq!(report["unreadableJournals"], 2);
     let owners: Vec<_> = report["installations"]
@@ -1347,7 +1347,7 @@ fn list_reports_every_installation_past_a_bad_journal_or_an_unchecked_resource()
         .iter()
         .map(|i| i["owner"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(owners, ["impeccable-design", "impeccable-loop"]);
+    assert_eq!(owners, ["platypus-arch", "platypus-loop"]);
     assert!(report["installations"][0]["resources"]
         .as_array()
         .unwrap()
@@ -1432,14 +1432,14 @@ fn staged_enable_still_restores_the_original_config_bytes() {
     let root = temp();
     let home = temp();
     let config = root.join("config.toml");
-    let original = "[mcp_servers.impeccable]\nurl = 'u'\ndefault_tools_approval_mode = 'prompt' # personal";
+    let original = "[mcp_servers.platypus]\nurl = 'u'\ndefault_tools_approval_mode = 'prompt' # personal";
     fs::write(&config, original).unwrap();
     let mut s = spec("codex", root.clone());
     s.instruction = None;
     s.hooks = vec![hook("SessionStart", "loop lifecycle")];
     let journal = home.join("journal.json");
     let first = apply(&s, None, &home, &journal, None).unwrap();
-    s.mcp_approvals = vec![McpApproval { server: "impeccable".into(), mode: "approve".into() }];
+    s.mcp_approvals = vec![McpApproval { server: "platypus".into(), mode: "approve".into() }];
     let second = apply(&s, Some(&first), &home, &journal, None).unwrap();
     let result = undo(&s, Some(&second), &home).unwrap();
     assert!(result["conflicts"].as_array().unwrap().is_empty(), "{result}");
@@ -1557,9 +1557,9 @@ fn cursor_json_resources_restore_exactly_and_preserve_later_edits() {
     let mut s = spec("cursor", root.clone());
     s.instruction = None;
     s.mcp_entries
-        .insert("impeccable".into(), "https://example/mcp".into());
+        .insert("platypus".into(), "https://example/mcp".into());
     s.mcp_approvals.push(McpApproval {
-        server: "impeccable".into(),
+        server: "platypus".into(),
         mode: "approve".into(),
     });
     s.hooks = vec![hook("stop", "loop-hook cursor lifecycle")];
@@ -1609,7 +1609,7 @@ fn copilot_hooks_and_mcp_are_journaled_including_the_created_directory() {
         let root = temp();
         let mut s = spec("copilot", root.clone());
         s.instruction = None;
-        s.mcp_entries.insert("impeccable".into(), "https://example/mcp".into());
+        s.mcp_entries.insert("platypus".into(), "https://example/mcp".into());
         s.hooks = vec![hook("agentStop", "loop-hook copilot lifecycle")];
         s.hooks[0].timeout = Some(3600);
         validate(&s).unwrap();
@@ -1621,14 +1621,14 @@ fn copilot_hooks_and_mcp_are_journaled_including_the_created_directory() {
         assert_eq!(root.join("hooks").exists(), existing_dir, "plan is read-only");
         let journal_path = home.join("journal.json");
         let j = apply(&s, None, &home, &journal_path, None).unwrap();
-        let hooks: Value = serde_json::from_slice(&fs::read(root.join("hooks/impeccable-loop.json")).unwrap()).unwrap();
+        let hooks: Value = serde_json::from_slice(&fs::read(root.join("hooks/platypus-loop.json")).unwrap()).unwrap();
         assert_eq!(hooks, json!({"version":1,"hooks":{"agentStop":[{"type":"command","bash":"loop-hook copilot lifecycle","timeoutSec":3600}]}}));
         let config: Value = serde_json::from_slice(&fs::read(&mcp).unwrap()).unwrap();
-        assert_eq!(config["mcpServers"]["impeccable"], json!({"type":"http","url":"https://example/mcp","tools":["*"]}));
+        assert_eq!(config["mcpServers"]["platypus"], json!({"type":"http","url":"https://example/mcp","tools":["*"]}));
         let j = apply(&s, Some(&j), &home, &journal_path, None).unwrap();
         assert!(undo(&s, Some(&j), &home).unwrap()["conflicts"].as_array().unwrap().is_empty());
         assert_eq!(fs::read(&mcp).unwrap(), original);
-        assert!(!root.join("hooks/impeccable-loop.json").exists());
+        assert!(!root.join("hooks/platypus-loop.json").exists());
         assert_eq!(root.join("hooks").exists(), existing_dir);
         if !existing_dir {
             for point in ["journal_intent", "after_rename", "mcp_synced"] {
@@ -1650,13 +1650,13 @@ fn opencode_plugin_is_owned_as_a_file_and_its_directory_recovers() {
     let home = temp();
     let mut s = spec("opencode", root.clone());
     s.instruction = None;
-    s.wake_plugin = Some("export const ImpeccableLoop = async () => ({});\n".into());
-    s.mcp_entries.insert("impeccable".into(), "https://example/mcp".into());
+    s.wake_plugin = Some("export const PlatypusLoop = async () => ({});\n".into());
+    s.mcp_entries.insert("platypus".into(), "https://example/mcp".into());
     validate(&s).unwrap();
     let config = root.join("opencode.json");
     let before = br#"{"$schema":"schema","mcp":{"other":{"url":"other"}}}"#;
     fs::write(&config, before).unwrap();
-    let path = root.join("plugin/impeccable-loop.ts");
+    let path = root.join("plugin/platypus-loop.ts");
     let journal_path = home.join("journal.json");
     plan(&s, None, &home).unwrap();
     assert!(!root.join("plugin").exists());
@@ -1711,7 +1711,7 @@ fn antigravity_hooks_are_one_named_hook_beside_the_persons_and_undo_takes_only_i
     let root = temp();
     fs::create_dir_all(root.join("config")).unwrap();
     let file = root.join("config/hooks.json");
-    let theirs = json!({"impeccable": {"Stop": [{"type": "command", "command": "detector", "timeout": 30}]}});
+    let theirs = json!({"platypus": {"Stop": [{"type": "command", "command": "detector", "timeout": 30}]}});
     fs::write(&file, serde_json::to_vec_pretty(&theirs).unwrap()).unwrap();
     let mut s = spec("antigravity", root.clone());
     s.instruction = None;
@@ -1724,10 +1724,10 @@ fn antigravity_hooks_are_one_named_hook_beside_the_persons_and_undo_takes_only_i
     validate(&s).unwrap();
     let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
     let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    assert_eq!(written["impeccable"], theirs["impeccable"]);
+    assert_eq!(written["platypus"], theirs["platypus"]);
     assert!(written.get("hooks").is_none());
     assert_eq!(
-        written["impeccable-loop"],
+        written["platypus-loop"],
         json!({
             "PostToolUse": [{"matcher": "call_mcp_tool|mcp_.*", "hooks": [{"type": "command", "command": "loop-hook antigravity register", "timeout": 10}]}],
             "Stop": [{"type": "command", "command": "loop-hook antigravity lifecycle", "timeout": 3600}]
@@ -1742,17 +1742,17 @@ fn antigravity_hooks_are_one_named_hook_beside_the_persons_and_undo_takes_only_i
 #[test]
 fn antigravity_server_and_line_install_into_a_fresh_root_and_undo_keeps_the_persons_servers() {
     // Catches (Greptile on #1700): a missing `config` folder failing the plan, GEMINI.md parsed as
-    // JSON, undo leaving `impeccable` behind once the person added a server, and a URL entry
+    // JSON, undo leaving `platypus` behind once the person added a server, and a URL entry
     // reaching a harness that has no URL shape.
     let home = temp();
     let root = temp();
     fs::write(root.join("GEMINI.md"), b"My notes\n").unwrap();
     let mut s = spec("antigravity", root.clone());
-    s.mcp_entries.insert("impeccable".into(), json!({"command": "/x/mcp", "args": ["mcp"], "env": {}, "disabled": false}));
+    s.mcp_entries.insert("platypus".into(), json!({"command": "/x/mcp", "args": ["mcp"], "env": {}, "disabled": false}));
     validate(&s).unwrap();
     let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
     let rules = fs::read_to_string(root.join("GEMINI.md")).unwrap();
-    assert!(rules.starts_with("My notes") && rules.contains(&format!("impeccable:{}", s.owner)), "{rules}");
+    assert!(rules.starts_with("My notes") && rules.contains(&format!("platypus:{}", s.owner)), "{rules}");
     let file = root.join("config/mcp_config.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     config["mcpServers"]["mine"] = json!({"command": "mine"});
@@ -1764,7 +1764,7 @@ fn antigravity_server_and_line_install_into_a_fresh_root_and_undo_keeps_the_pers
     assert_eq!(fs::read_to_string(root.join("GEMINI.md")).unwrap(), "My notes\n");
 
     let mut url = spec("antigravity", temp());
-    url.mcp_entries.insert("impeccable".into(), json!("https://example.test/mcp"));
+    url.mcp_entries.insert("platypus".into(), json!("https://example.test/mcp"));
     assert!(validate(&url).is_err());
 }
 
@@ -1779,7 +1779,7 @@ fn antigravity_status_sees_a_removed_server_through_a_linked_config_folder() {
     std::os::unix::fs::symlink(&dotfiles, root.join("config")).unwrap();
     let mut s = spec("antigravity", root.clone());
     s.instruction = None;
-    s.mcp_entries.insert("impeccable".into(), json!({"command": "/x/mcp", "args": ["mcp"], "env": {}, "disabled": false}));
+    s.mcp_entries.insert("platypus".into(), json!({"command": "/x/mcp", "args": ["mcp"], "env": {}, "disabled": false}));
     validate(&s).unwrap();
     let j = apply(&s, None, &home, &home.join("journal.json"), None).unwrap();
     let conflicts = |s: &Spec| -> usize {
