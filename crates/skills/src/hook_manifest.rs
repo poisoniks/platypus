@@ -353,7 +353,7 @@ pub fn value_has_platypus_hook_marker(value: &Value) -> bool {
     }
 }
 
-/// True when `value` names an Platypus hook in the launcher generation.
+/// True when `value` names a Platypus hook in the launcher generation.
 pub fn value_has_launcher_hook_marker(value: &Value) -> bool {
     match value {
         Value::String(s) => is_launcher_hook_command(s),
@@ -363,7 +363,7 @@ pub fn value_has_launcher_hook_marker(value: &Value) -> bool {
     }
 }
 
-/// True when a manifest's `hooks` subtree carries an Platypus hook only in
+/// True when a manifest's `hooks` subtree carries a Platypus hook only in
 /// the JS-era `.mjs` spelling (no launcher marker): a pre-launcher install
 /// whose hook script no longer exists after the skill update, so the hook is
 /// dead and the manifest must be rewritten to the launcher form.
@@ -560,7 +560,7 @@ fn github_keeps_portable_form(sys: &Sys, root: &str) -> bool {
     !sys.is_home_dir(root) && github_project_skill_exists(root)
 }
 
-/// True when `<root>/.github/hooks/platypus.json` runs an Platypus hook in
+/// True when `<root>/.github/hooks/platypus.json` runs a Platypus hook in
 /// the portable project form while `<root>` has no Copilot skill to run.
 fn github_manifest_names_missing_project_skill(root: &str) -> bool {
     if github_project_skill_exists(root) {
@@ -593,7 +593,7 @@ fn collect_platypus_hook_commands<'a>(value: &'a Value, out: &mut Vec<&'a str>) 
 
 /// True only when `<home>/.claude/settings.json` parses, its launcher exists,
 /// and every Platypus hook command in it is exactly the form this engine
-/// writes for a user-scope install. An Platypus marker alone is not enough:
+/// writes for a user-scope install. A Platypus marker alone is not enough:
 /// a legacy `node .../hook.mjs` entry, or one naming a launcher that is gone,
 /// is a dead hook, and counting it would skip the rewrite and let the
 /// duplicate-hook cleanup delete the project hook that still works.

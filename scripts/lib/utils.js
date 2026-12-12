@@ -680,16 +680,16 @@ function escapeRegex(str) {
 
 const EXCLUDED_FROM_SUGGESTIONS = new Set([
   'platypus',               // foundational skill, not a steering command
-  'teach-impeccable',         // deprecated shim
-  'frontend-design',          // deprecated shim
+  'teach-impeccable',       // deprecated shim
+  'frontend-design',        // deprecated shim
 ]);
 
 // Sub-commands of /platypus that should appear in {{available_commands}}.
-// These are the commands that audit/critique/etc. reference when suggesting next steps.
+// These are the 15 backend commands that audit/critique/etc. suggest as next steps.
 const PLATYPUS_SUB_COMMANDS = [
-  'adapt', 'animate', 'audit', 'bolder', 'clarify', 'colorize',
-  'critique', 'delight', 'distill', 'document', 'harden', 'layout',
-  'onboard', 'optimize', 'overdrive', 'polish', 'quieter', 'shape', 'typeset',
+  'audit', 'clarify', 'contract', 'critique', 'distill', 'document',
+  'extract', 'harden', 'init', 'observe', 'optimize', 'orchestrate',
+  'polish', 'schema', 'shape',
 ];
 
 export function replacePlaceholders(content, provider, commandNames = [], allSkillNames = []) {

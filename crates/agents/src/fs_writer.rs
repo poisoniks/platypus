@@ -49,12 +49,12 @@ pub(super) fn safe_write(
             Ok(mut file) => {
                 file.write_all(bytes).map_err(ioerr)?;
                 file.sync_all().map_err(ioerr)?;
-                if let Some(i) = identity.as_ref() {
+                if let Some(_i) = identity.as_ref() {
                     #[cfg(unix)]
                     {
                         use std::os::unix::fs::PermissionsExt;
                         let mode =
-                            fs::metadata(&i.path).map_err(ioerr)?.permissions().mode() & 0o777;
+                            fs::metadata(&_i.path).map_err(ioerr)?.permissions().mode() & 0o777;
                         fs::set_permissions(&candidate, fs::Permissions::from_mode(mode))
                             .map_err(ioerr)?;
                     }
@@ -273,6 +273,7 @@ pub(super) fn libc_uid() -> u32 {
     unsafe { geteuid() }
 }
 #[cfg(not(unix))]
+#[allow(dead_code)]
 pub(super) fn libc_uid() -> u32 {
     0
 }

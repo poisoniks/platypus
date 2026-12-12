@@ -77,7 +77,7 @@ export const PROVIDERS = {
     displayName: 'Codex',
     frontmatterFields: [],
     // Codex's validator rejects unknown top-level keys. Version remains
-    // available to Impeccable's updater under the spec-defined metadata map.
+    // available to Platypus's updater under the spec-defined metadata map.
     versionInMetadata: true,
     writeOpenAIMetadata: true,
     // No agentFormat: the Codex subagent ships nested inside the skill's own

@@ -38,7 +38,7 @@ export default [
   { id: 'skills-check-help', verb: 'check', args: ['--help'] },
   { id: 'skills-namespace-install-help', verb: 'skills', args: ['install', '--help'] },
   { id: 'skills-namespace-check-help-short', verb: 'skills', args: ['check', '-h'] },
-  // An Platypus skill under `.codex/skills` is not an install target, so
+  // A Platypus skill under `.codex/skills` is not an install target, so
   // `update` finds nothing to refresh and names the copy before the install
   // pointer (#1391). Offline: the no-target path exits before any download.
   {

@@ -1,8 +1,8 @@
 # Agent configuration engine (PR 1)
 
-`impeccable agents` manages one user installation at a time for Claude Code
-or Codex. The caller supplies an explicit account root; the engine never
-infers one from the current project.
+`platypus agents` manages one user installation at a time for Claude Code,
+Codex, Cursor, Copilot, or OpenCode. The caller supplies an explicit account
+root; the engine never infers one from the current project.
 
 ## JSON interface
 
@@ -12,7 +12,7 @@ Commands emit one JSON response with `schemaVersion: 1`. Requests use
 ```json
 {
   "version": 1,
-  "owner": "impeccable-loop",
+  "owner": "platypus-loop",
   "harness": "claude",
   "root": "/Users/example/.claude",
   "hooks": [{"event":"PreToolUse","matcher":"Edit","command":"loop-hook"}],
@@ -25,7 +25,7 @@ Hooks may also carry `timeout` (seconds), and for Claude Code `async` and
 `asyncRewake`; unset fields are omitted. Both harnesses get the same entry
 shape under `hooks.<event>`: `{"matcher"?, "hooks":[{"type":"command",
 "command", ...}]}`. Codex specs may list `mcpApprovals`
-(`[{"server":"impeccable","mode":"approve"}]`), which set
+(`[{"server":"platypus","mode":"approve"}]`), which set
 `default_tools_approval_mode` on an existing standard `[mcp_servers.<server>]`
 table; a missing server is refused (`server_missing`) and inline or dotted
 server tables need a manual edit. Undo restores the prior mode. Reapplying
@@ -58,7 +58,7 @@ rather than failing the whole report. It is read-only, takes no lock, and return
 root or instruction text, so a signed-in client may send it to a server. Like
 `status`, checking a Claude MCP server runs `claude mcp get`. Request and response schemas
 are version 1; the journal schema is version 2 under
-`~/.impeccable/agents`. Set `IMPECCABLE_AGENTS_HOME` to isolate it in tests.
+`~/.platypus/agents`. Set `PLATYPUS_AGENTS_HOME` to isolate it in tests.
 The lock wait is ten seconds.
 
 Exit codes: 0 success; 1 I/O failure; 2 invalid request; 3 lock timeout; 4
@@ -78,14 +78,14 @@ engine changed the file between them. Otherwise it removes identifiable owner ho
 entries or instruction blocks; drift it cannot identify safely is left in
 place and reported.
 
-Instruction blocks use `<!-- impeccable:<owner> start -->` and
-`<!-- impeccable:<owner> end -->`. Markers must be unique, balanced,
+Instruction blocks use `<!-- platypus:<owner> start -->` and
+`<!-- platypus:<owner> end -->`. Markers must be unique, balanced,
 standalone lines in order. The body is supplied by the caller and cannot
 contain reserved marker syntax.
 
 Claude MCP changes use the `claude` CLI with `CLAUDE_CONFIG_DIR`; Codex MCP
-changes use `codex` with `CODEX_HOME`. Tests can inject `IMPECCABLE_CLAUDE_BIN`
-and `IMPECCABLE_CODEX_BIN`. The engine observes servers with `claude mcp get`
+changes use `codex` with `CODEX_HOME`. Tests can inject `PLATYPUS_CLAUDE_BIN`
+and `PLATYPUS_CODEX_BIN`. The engine observes servers with `claude mcp get`
 or `codex mcp get --json`, records each server's last-written configuration,
 and refuses a name already owned outside the engine. Matching servers claimed
 by another owner share one resource; the CLI removes it only after the last
