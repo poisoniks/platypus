@@ -1,5 +1,5 @@
 {
-  "stdout": "::warning file=card.html,line=1,title=Side-tab accent border::[side-tab] border-left: 4px solid #ff0000%0AA bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\n",
+  "stdout": "::error file=orders.ts,line=3,title=Raw SQL string interpolation::[raw-sql-interpolation] pool.query(`SELECT id FROM orders WHERE id = '${id}'`)%0ASQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\n",
   "stderr": "",
   "exit": 2,
   "signal": null,

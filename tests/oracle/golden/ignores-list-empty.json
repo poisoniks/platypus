@@ -1,0 +1,7 @@
+{
+  "stdout": "Platypus detector ignores\n  shared file: .platypus/config.json\n  local file:  .platypus/config.local.json\n\nMerged:\n  ignoreRules:  (none)\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  architecture: enabled\n\nShared:\n  ignoreRules:  (none)\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  architecture: enabled\n\nLocal:\n  ignoreRules:  (none)\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  architecture: enabled\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

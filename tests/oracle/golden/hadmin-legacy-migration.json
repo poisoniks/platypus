@@ -7,19 +7,19 @@
       "signal": null
     },
     {
-      "stdout": "Added \"side-tab\" to detector.ignoreRules. Current: legacy-rule, side-tab\n",
+      "stdout": "Added \"raw-sql-interpolation\" to detector.ignoreRules. Current: legacy-rule, raw-sql-interpolation\n",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
-      "stdout": "Platypus architecture hook\n  state:        enabled\n  shared file:  .platypus/config.json\n  local file:   .platypus/config.local.json (not present)\n  ignoreRules:  legacy-rule, side-tab\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  maxFindings:  5\n  maxChars:     8000\n  env override: unset\n  cache file:   .platypus/hook.cache.json (not present)\n  wiring .claude: not wired (missing or stale entries)\n  wiring .agents: not wired (missing or stale entries)\n  wiring .cursor: not wired (missing or stale entries)\n  wiring .github: not wired (missing or stale entries)\n  wiring .grok: not wired (missing or stale entries)\n  wiring .gemini: not wired (missing or stale entries)\n  wiring .agent: not wired (missing or stale entries)\nenabled in config, not wired in any harness; repair with: platypus hooks on\n",
+      "stdout": "Platypus architecture hook\n  state:        enabled\n  shared file:  .platypus/config.json\n  local file:   .platypus/config.local.json (not present)\n  ignoreRules:  legacy-rule, raw-sql-interpolation\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  maxFindings:  5\n  maxChars:     8000\n  env override: unset\n  cache file:   .platypus/hook.cache.json (not present)\n  wiring .claude: not wired (missing or stale entries)\n  wiring .agents: not wired (missing or stale entries)\n  wiring .cursor: not wired (missing or stale entries)\n  wiring .github: not wired (missing or stale entries)\n  wiring .grok: not wired (missing or stale entries)\n  wiring .gemini: not wired (missing or stale entries)\n  wiring .agent: not wired (missing or stale entries)\nenabled in config, not wired in any harness; repair with: platypus hooks on\n",
       "stderr": "",
       "exit": 0,
       "signal": null
     }
   ],
   "files": {
-    ".platypus/config.json": "{\n  \"hook\": {\n    \"enabled\": true,\n    \"quiet\": true,\n    \"consent\": \"accepted\"\n  },\n  \"other\": {\n    \"keep\": 1\n  },\n  \"detector\": {\n    \"ignoreRules\": [\n      \"legacy-rule\",\n      \"side-tab\"\n    ],\n    \"ignoreFiles\": [],\n    \"ignoreValues\": [],\n    \"advisoryRules\": \"include\"\n  }\n}\n"
+    ".platypus/config.json": "{\n  \"hook\": {\n    \"enabled\": true,\n    \"quiet\": true,\n    \"consent\": \"accepted\"\n  },\n  \"other\": {\n    \"keep\": 1\n  },\n  \"detector\": {\n    \"ignoreRules\": [\n      \"legacy-rule\",\n      \"raw-sql-interpolation\"\n    ],\n    \"ignoreFiles\": [],\n    \"ignoreValues\": [],\n    \"advisoryRules\": \"include\"\n  }\n}\n"
   }
 }

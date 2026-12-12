@@ -1,12 +1,12 @@
 {
-  "description": "Impeccable design detector: immediate-tier checks after Edit/Write on UI files, full-rule deep pass on Stop.",
+  "description": "Platypus backend detector: immediate-tier checks after Edit/Write, full-rule deep pass on Stop.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook",
             "timeout": 5,
             "statusMessage": "Preparing build session"
           }
@@ -19,9 +19,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook",
             "timeout": 5,
-            "statusMessage": "Checking UI changes"
+            "statusMessage": "Checking backend changes"
           }
         ]
       }
@@ -31,9 +31,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus\" hook",
             "timeout": 30,
-            "statusMessage": "Design deep pass"
+            "statusMessage": "Architecture deep pass"
           }
         ]
       }

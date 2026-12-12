@@ -1,0 +1,7 @@
+{
+  "stdout": "[\n  {\n    \"antipattern\": \"unstructured-console-log\",\n    \"name\": \"Unstructured console.log or print in backend code\",\n    \"description\": \"Plain `console.log`/`print` call emits unstructured text without log levels or correlation context. Prefer the project's structured logger.\",\n    \"severity\": \"advisory\",\n    \"category\": \"observability\",\n    \"file\": \"<WS>/src/domain/order.ts\",\n    \"line\": 4,\n    \"snippet\": \"console.log('creating order', orderId)\",\n    \"advisory\": true\n  }\n]\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

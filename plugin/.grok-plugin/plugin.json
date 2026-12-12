@@ -1,19 +1,18 @@
 {
-  "name": "impeccable",
-  "version": "4.13.1",
-  "description": "Design fluency for frontend development. 1 skill with 24 commands (/impeccable polish, /impeccable audit, /impeccable critique, etc.) and curated anti-pattern detection.",
+  "name": "platypus",
+  "version": "0.1.0",
+  "description": "Backend engineering fluency for AI harnesses. 1 skill with 15 commands (/platypus polish, /platypus audit, /platypus critique, etc.) and curated anti-pattern detection.",
   "author": {
-    "name": "Paul Bakaus",
-    "email": "paul@paulbakaus.com"
+    "name": "Platypus Contributors"
   },
-  "homepage": "https://impeccable.style",
-  "repository": "https://github.com/pbakaus/impeccable",
+  "homepage": "https://github.com/poisoniks/platypus",
+  "repository": "https://github.com/poisoniks/platypus",
   "license": "MIT",
   "keywords": [
-    "design",
-    "frontend",
-    "ui",
-    "ux",
+    "backend",
+    "architecture",
+    "api",
+    "systems",
     "skills",
     "hooks"
   ]

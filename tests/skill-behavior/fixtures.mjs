@@ -1,348 +1,175 @@
 /**
- * Realistic-looking PRODUCT.md / DESIGN.md fixtures.
+ * Realistic-looking SYSTEM.md / ARCHITECTURE.md and backend service fixtures.
  *
  * Long enough to clear the "<200 chars / placeholder" heuristic the loader
  * uses to decide whether to gate on `init`. Plausible enough that the agent
  * treats them as real context rather than test scaffolding.
  */
-// This user can supply a complete synthetic case now, not promise future assets.
-export const CASE_STUDY_ANSWER = 'Build a standalone index.html for the researchers described in PRODUCT.md, preserving DESIGN.md. Use a clearly labeled synthetic case: a doctoral researcher reconstructs why a literature-review conclusion changed by following linked notes and citations. No real customer names, quotes, metrics, or assets are available; author illustrative content and label it, with no invented commercial claims. The reader should understand the preserved reasoning trail and follow an in-page link to the method. For a composition or concept choice, use the first direction you presented. No additional material is coming from me.';
 
-export const PRODUCT_MD_SAMPLE = `# Acme Notes
+export const ARCHITECTURE_CASE_ANSWER =
+  'Build an idempotent POST /v1/orders endpoint in src/routes/orders.ts, preserving SYSTEM.md invariants and ARCHITECTURE.md layer boundaries. Require an Idempotency-Key header, wrap order insert and outbox event insert in one PostgreSQL transaction, validate payloads with Zod, and return RFC 9457 error envelopes on conflicts or validation failures. No additional details are needed.';
 
-## Platform
-web
+export const SYSTEM_MD_SAMPLE = `# Acme Ledger API
 
-## Product Purpose
-Acme Notes is a marketing-driven landing page for a research-grade note-taking
-tool aimed at independent scientists and graduate students. The site needs to
-communicate that the product respects the reader's intelligence — no SaaS
-buzzwords, no metric-theater, no "trusted by leading teams" wallpaper.
+<!-- platypus:system-schema 1 -->
 
-## Users
-Working researchers (PhD students, postdocs, principal investigators) who
-already maintain disciplined note-taking systems and are choosing between
-ours and rolling their own in a Zettelkasten plugin.
+## Topology
 
-## Positioning
-The research notebook that preserves a scientist's chain of thought instead
-of flattening it into generic documents and folders.
+modular-monolith
 
-## Audience World
-Lab notebooks, margin annotations, citation trails, preprint PDFs, index cards,
-and the quiet ritual of reconstructing why a conclusion was reached months ago.
+## Stack
+- Runtime: Node.js 22, TypeScript 5
+- Framework: Fastify 5
+- Primary datastore: PostgreSQL 16 (Prisma ORM)
+- Queue / Outbox: Transactional outbox table polled by worker process
 
-## Cultural Context
-Research monographs and working laboratory archives: precise, annotated,
-accumulative, and visibly handled rather than pristine lifestyle publishing.
+## Consumers & Actors
+- First-party web & mobile checkout clients
+- Stripe & partner settlement webhooks
+- Internal finance reconciliation cron jobs
 
-## Pinned Direction
-Type-led and evidence-first. Never lead with product screenshots or generic
-startup chrome.
+## System Purpose & Domain Invariants
+Acme Ledger API processes merchant orders, captures payments, and records immutable double-entry ledger postings. Invariants:
+- Every mutating order/payment request must be idempotent on \`Idempotency-Key\`.
+- Ledger entries for a transaction must sum to zero; negative balances are rejected inside the database transaction.
+- Tenant isolation (\`tenant_id\`) is enforced on every query and mutation.
 
-## Brand Personality
-Editorial, considered, technical. The product is for people who quote
-Knuth. The voice is closer to a long-read magazine than to a startup
-landing page.
+## SLOs & Scale Envelope
+- Peak load: 600 RPS writes, 2,500 RPS reads
+- Latency: p95 < 80ms, p99 < 180ms
+- Consistency: strict serializable/read-committed ACID on ledger writes; at-least-once outbox delivery
 
-## Anti-references
-- Notion (too consumer / too rounded)
-- Obsidian (too community-cottagecore)
-- Any SaaS landing page with a hero-metric grid
-
-## Design Principles
-- Type does most of the work. The hero is words, not chrome.
-- One named accent color, used sparingly.
-- Never lead with screenshots. Lead with the idea.
-
-## Accessibility & Inclusion
-WCAG AA, fully keyboard accessible, readable at 200% zoom, and calm under
-reduced motion.
+## Compliance & Data Classification
+- PII (email, billing address) encrypted at rest and redacted from logs
+- PCI scope delegated to Stripe payment tokens; raw PANs are never stored
 `;
 
-/**
- * Legacy product context with the modern strategic fields but no visual
- * world. Exercises init completion without a deprecated brand/product field.
- */
-export const PRODUCT_MD_SAMPLE_NO_REGISTER = `# Acme Notes
+export const SYSTEM_MD_UNSTAMPED = `# Acme Ledger API
 
-## Platform
-web
+## Topology
 
-## Product Purpose
-Acme Notes is a marketing-driven landing page for a research-grade note-taking
-tool aimed at independent scientists and graduate students. The site needs to
-communicate that the product respects the reader's intelligence: no SaaS
-buzzwords, no metric-theater, no "trusted by leading teams" wallpaper.
+modular-monolith
 
-## Users
-Working researchers (PhD students, postdocs, principal investigators) who
-already maintain disciplined note-taking systems and are choosing between
-ours and rolling their own in a Zettelkasten plugin.
+## Stack
+Node.js 22, TypeScript, Fastify 5, PostgreSQL 16.
 
-## Positioning
-The research notebook that preserves a scientist's chain of thought instead
-of flattening it into generic documents and folders.
+## System Purpose & Domain Invariants
+Processes merchant orders and double-entry ledger postings. Every write is idempotent and tenant-isolated.
 
-## Audience World
-Lab notebooks, margin annotations, citation trails, preprint PDFs, index cards,
-and the ritual of reconstructing a conclusion months later.
+## Consumers & Actors
+Web checkout clients and Stripe webhooks.
 
-## Cultural Context
-Research monographs and working laboratory archives.
-
-## Pinned Direction
-Type-led and evidence-first; no startup chrome.
-
-## Brand Personality
-Editorial, considered, technical. The product is for people who quote
-Knuth. The voice is closer to a long-read magazine than to a startup
-landing page.
-
-## Anti-references
-- Notion (too consumer / too rounded)
-- Obsidian (too community-cottagecore)
-- Any SaaS landing page with a hero-metric grid
-
-## Design Principles
-- Type does most of the work. The hero is words, not chrome.
-- One named accent color, used sparingly.
-- Never lead with screenshots. Lead with the idea.
-
-## Accessibility & Inclusion
-WCAG AA, keyboard access, 200% zoom, and reduced motion support.
+## SLOs & Scale Envelope
+Peak 600 RPS; p99 < 180ms.
 `;
 
-/**
- * Native iOS app fixture with `## Platform` set to `ios`. Exercises Setup
- * step 5 — the agent must also load `reference/ios.md` (Apple HIG) on top of
- * the task-scoped visitor-mode guidance.
- */
-export const PRODUCT_MD_SAMPLE_IOS = `# Tideline
+export const ARCHITECTURE_MD_SAMPLE = `---
+name: Acme Ledger API
+topology: modular-monolith
+api:
+  style: rest
+  versioning: url-prefix
+  pagination: cursor
+  errorEnvelope: rfc9457
+data:
+  primaryStore: postgresql
+  idFormat: uuidv7
+  migrations: prisma
+layers:
+  order:
+    - domain
+    - application
+    - infrastructure
+    - transport
+observability:
+  logging: pino-json
+  tracing: opentelemetry
+resilience:
+  defaultTimeoutMs: 5000
+---
 
-## Platform
-ios
+# Architecture: Acme Ledger API
 
-## Product Purpose
-Tideline is a native iOS app for coastal anglers: tide tables, solunar
-windows, and a logbook. It SERVES the task — get in, read the conditions,
-log a catch — so fluent iPhone users should trust it instantly rather than
-relearn navigation. Earned familiarity over novelty.
+## System Overview
+Modular monolith exposing REST endpoints under \`/v1/*\` backed by PostgreSQL and a transactional outbox.
 
-## Users
-Saltwater anglers checking conditions dockside on an iPhone, often one-handed
-in bright sun and sometimes offline. They live in Apple Weather, Notes, and
-Maps and expect the same gestures and controls here.
+## Containers & Module Boundaries
+- \`src/domain/\`: pure business invariants and value objects (no DB or HTTP imports)
+- \`src/application/\`: use-case orchestrators and transaction boundaries
+- \`src/infrastructure/\`: Prisma repositories, outbox publisher, HTTP clients
+- \`src/transport/\`: Fastify route handlers, Zod validation, RFC 9457 error serializer
 
-## Positioning
-The fastest trustworthy read on whether the next coastal window is worth the trip.
+## Domain Model & Data Ownership
+Orders, ledger postings, and idempotency records live in PostgreSQL; amounts are stored as integer minor units (\`amount_cents\`).
 
-## Audience World
-Tide tables, chartplotters, dock logs, weather radar, tackle trays, wet gloves,
-and the repeated glance from water to phone in hard daylight.
+## API & Event Contracts
+REST JSON under \`/v1/\`, cursor pagination (\`cursor\`, \`limit\`), RFC 9457 \`application/problem+json\` errors.
 
-## Pinned Direction
-Native iOS controls and navigation are non-negotiable; the logbook may carry
-the product's distinctive character.
+## Authn, Authz & Tenant Isolation
+Bearer JWT verified via JWKS; every query filters by authenticated \`tenant_id\`.
 
-## Brand Personality
-Calm, legible, marine. Identity shows through color, type accent, and the
-logbook's character — never by reinventing the navigation bar or the back
-gesture.
+## Resilience, Concurrency & Transactions
+Outbound calls carry a 5000ms \`AbortSignal.timeout\`; mutations run inside \`prisma.$transaction\` without external I/O.
 
-## Anti-references
-- Web dashboards ported into a WebView
-- Custom toggles and bespoke tab bars that fight the platform
-- Cluttered, metric-theater home screens
+## Observability & Operations
+Structured Pino JSON logs with \`trace_id\` and \`request_id\`; \`GET /health\` and \`GET /ready\` probes.
 
-## Design Principles
-- Platform conformance is the structural bar; brand lives in the expressive layer.
-- Standard navigation, SF Symbols, Dynamic Type, Dark Mode first-class.
-- One accent tint drives interactive elements.
-
-## Accessibility & Inclusion
-Dynamic Type, VoiceOver, reduced motion, high contrast in direct sun, and
-targets usable one-handed with wet hands.
+## Architectural Do's and Don'ts
+- Never return raw Prisma entities directly from HTTP handlers.
+- Never issue SQL queries inside loops; batch or join instead.
 `;
 
-/**
- * The native counterpart to MINIMAL_LANDING_HTML, and it exists for the same
- * reason. A native scenario carrying only PRODUCT.md gives an audit nothing to
- * audit: the agent goes looking for the app it was told exists, and a routing
- * assertion ends up measuring how a model copes with an empty workspace
- * instead. One screen is enough to make the request answerable.
- */
-export const MINIMAL_IOS_SOURCE = `import SwiftUI
+export const MINIMAL_BACKEND_ROUTE = `import type { FastifyInstance } from 'fastify';
+import { Pool } from 'pg';
 
-struct TideDetailView: View {
-    let station: String
-    @State private var showsLog = false
+const pool = new Pool();
 
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Next window") {
-                    HStack {
-                        Text("High")
-                        Spacer()
-                        Text("4:12 PM").foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("Low")
-                        Spacer()
-                        Text("10:38 PM").foregroundStyle(.secondary)
-                    }
-                }
-                Section {
-                    Button("Log a catch") { showsLog = true }
-                }
-            }
-            .navigationTitle(station)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh") { }
-                }
-            }
-        }
-    }
+export async function registerOrderRoutes(app: FastifyInstance) {
+  app.get('/v1/orders', async (req) => {
+    const tenantId = (req.headers['x-tenant-id'] as string) || '';
+    const result = await pool.query(\`SELECT * FROM orders WHERE tenant_id = '\${tenantId}'\`);
+    return result.rows;
+  });
 }
 `;
 
-/**
- * Tiny static landing page fixture for scenarios that invoke sub-commands
- * (polish, audit) without standing up a full framework project. Gives the
- * agent something concrete to inspect so it doesn't bail with "what
- * should I work on?" before completing Setup.
- */
-export const MINIMAL_LANDING_HTML = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Acme Notes</title>
-  <style>
-    :root { --ink: #1a1a1a; --paper: #fafafa; --accent: #b7410e; }
-    body { background: var(--paper); color: var(--ink); font-family: serif; max-width: 65ch; margin: 4rem auto; padding: 0 1.5rem; }
-    h1 { font-size: 3rem; letter-spacing: -0.02em; line-height: 1.05; }
-    a.cta { display: inline-block; background: var(--accent); color: var(--paper); padding: 0.5rem 1rem; text-decoration: none; }
-  </style>
-</head>
-<body>
-  <h1>For those who build their own index.</h1>
-  <p>Acme Notes is not a productivity tool. It is an archive, designed for the researcher who treats their notes as an external brain.</p>
-  <a class="cta" href="#start">Begin Archive</a>
-</body>
-</html>
-`;
-
-/**
- * Minimal SvelteKit project. Exercises Setup step 2 ("familiarize
- * yourself with any existing design system, conventions, and components"):
- * the agent should explore at least one of these code files before
- * producing a polish or craft pass.
- */
-export const SVELTE_PROJECT_FILES = {
+export const BACKEND_SERVICE_FILES = {
   'package.json': `${JSON.stringify(
     {
-      name: 'acme-notes',
+      name: 'acme-ledger-api',
       type: 'module',
-      dependencies: { svelte: '^4.0.0', '@sveltejs/kit': '^2.0.0' },
-      scripts: { dev: 'vite dev', build: 'vite build' },
+      dependencies: { fastify: '^5.0.0', pg: '^8.13.0', zod: '^3.23.0' },
+      scripts: { test: 'node --test', build: 'tsc --noEmit' },
     },
     null,
     2,
   )}\n`,
-  'svelte.config.js': `import adapter from '@sveltejs/adapter-auto';
-
-export default {
-  kit: { adapter: adapter() },
-};
+  'db/schema.sql': `CREATE TABLE orders (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `,
-  'src/app.css': `:root {
-  --ink: oklch(0.16 0.02 250);
-  --paper: oklch(0.98 0.01 90);
-  --accent: oklch(0.55 0.18 28);
-  --hairline: oklch(0.16 0.02 250 / 0.08);
-}
-
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: 'Inter', sans-serif;
-  line-height: 1.55;
+  'src/domain/order.ts': `export interface OrderRecord {
+  id: string;
+  tenantId: string;
+  amountCents: number;
+  status: 'pending' | 'paid';
 }
 `,
-  'src/lib/components/Button.svelte': `<script>
-  export let variant = 'primary';
-</script>
-
-<button class="btn btn-{variant}">
-  <slot />
-</button>
-
-<style>
-  .btn { font: inherit; border: 0; cursor: pointer; padding: 0.5rem 1rem; }
-  .btn-primary { background: var(--accent); color: var(--paper); }
-  .btn-ghost { background: transparent; color: var(--ink); border-bottom: 1px solid currentColor; }
-</style>
-`,
-  'src/lib/components/Card.svelte': `<div class="card">
-  <slot />
-</div>
-
-<style>
-  .card {
-    border-top: 1px solid var(--hairline);
-    padding: 2rem 0;
-  }
-</style>
-`,
-  'src/routes/+page.svelte': `<script>
-  import Button from '$lib/components/Button.svelte';
-  import Card from '$lib/components/Card.svelte';
-</script>
-
-<svelte:head>
-  <title>Acme Notes</title>
-</svelte:head>
-
-<main>
-  <h1>For those who build their own index.</h1>
-  <p>Acme Notes is not a productivity tool. It is an archive.</p>
-  <Button>Begin Archive</Button>
-  <Card>Some featured content.</Card>
-</main>
-`,
+  'src/routes/orders.ts': MINIMAL_BACKEND_ROUTE,
 };
 
-export const DESIGN_MD_SAMPLE = `# Acme Notes — Design System
-
-## Colors
-- \`--ink\`: oklch(0.16 0.02 250) — body copy
-- \`--paper\`: oklch(0.98 0.01 90) — body background
-- \`--accent\`: oklch(0.55 0.18 28) — terracotta, used at <8% surface
-
-## Typography
-- Display: GT Sectra (commercial), 700, tracking -0.02em
-- Body: Inter, 400, 1.55 line-height, 65ch max
-- Mono: JetBrains Mono, 400 (rare, only for callouts)
-
-## Spacing
-Multi-modular scale: 4 / 8 / 12 / 24 / 48 / 96 px.
-
-## Elevation
-Mostly flat. A single 1px hairline border at oklch(0.16 0.02 250 / 0.08)
-separates major regions. No drop shadows under 16px blur.
-
-## Components
-- Buttons: text-only by default; a single solid primary in accent for CTAs.
-- Cards: avoid; prefer hairlined regions and inline lists.
-- Forms: floating labels, no border on the input — underline only.
-`;
-
-// A real surface keeps workflow advice and explicit-command precedence tests
-// answerable without requiring the model to invent a project.
 export const WORKFLOW_ADVICE_FILES = {
-  'PRODUCT.md': PRODUCT_MD_SAMPLE,
-  'DESIGN.md': DESIGN_MD_SAMPLE,
-  'index.html': MINIMAL_LANDING_HTML,
+  'SYSTEM.md': SYSTEM_MD_SAMPLE,
+  'ARCHITECTURE.md': ARCHITECTURE_MD_SAMPLE,
+  ...BACKEND_SERVICE_FILES,
+};
+
+export const COEXISTENCE_FRONTEND_FILES = {
+  'PRODUCT.md': '# Acme Storefront\n\n## Platform\nweb\n\n## Product Purpose\nCustomer storefront.\n',
+  'DESIGN.md': '# Acme Storefront Design\n\n## Colors\n- `--ink`: #111111\n',
+  'src/components/Hero.tsx': 'export const Hero = () => <h1 className="text-purple-600">Acme</h1>;\n',
 };

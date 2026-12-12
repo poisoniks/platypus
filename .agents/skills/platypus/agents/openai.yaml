@@ -1,0 +1,4 @@
+interface:
+  display_name: Platypus
+  short_description: Use when the user wants to design, review, audit, harden, optimize, simplify, or...
+  default_prompt: Use Platypus to design, critique, audit, or harden this backend.

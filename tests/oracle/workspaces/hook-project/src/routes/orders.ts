@@ -1,9 +1,8 @@
-const css = (s: TemplateStringsArray) => s;
+import { Pool } from 'pg';
 
-export const heroStyle = css`
-  .title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }
-`;
+const pool = new Pool();
 
-export const cardStyle = css`
-  .card { border-left: 4px solid #6366f1; border-radius: 8px; }
-`;
+export async function getOrder(orderId: string) {
+  console.log('fetching order', orderId);
+  return pool.query(`SELECT id, total_cents FROM orders WHERE id = '${orderId}'`);
+}

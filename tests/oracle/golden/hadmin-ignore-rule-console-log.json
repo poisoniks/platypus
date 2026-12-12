@@ -1,0 +1,9 @@
+{
+  "stdout": "Added \"unstructured-console-log\" to detector.ignoreRules. Current: unstructured-console-log\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {
+    ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreRules\": [\n      \"unstructured-console-log\"\n    ],\n    \"ignoreFiles\": [],\n    \"ignoreValues\": []\n  }\n}\n"
+  }
+}

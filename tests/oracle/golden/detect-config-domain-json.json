@@ -1,0 +1,7 @@
+{
+  "stdout": "[\n  {\n    \"antipattern\": \"layer-boundary-violation\",\n    \"name\": \"Layer boundary dependency violation\",\n    \"description\": \"Layer `domain` (index 0) imports `transport` (index 3) via `../transport/http`. Inner architectural layer imports from an outer layer in `ARCHITECTURE.md` `layers.order`. Keep dependencies pointing inward toward domain logic.\",\n    \"severity\": \"warning\",\n    \"category\": \"architecture\",\n    \"file\": \"<WS>/src/domain/order.ts\",\n    \"line\": 1,\n    \"snippet\": \"import { formatResponse } from '../transport/http';\"\n  }\n]\n",
+  "stderr": "",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

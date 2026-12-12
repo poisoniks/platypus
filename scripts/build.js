@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Build System for Cross-Provider Design Skills
+ * Build System for Cross-Provider Backend Engineering Skills
  *
  * Transforms source skills into provider-specific formats:
  * - Cursor: .cursor/skills/
@@ -63,11 +63,9 @@ function generateCounts(rootDir, skills, buildDir) {
     commandCount = activeCommands.length;
   }
 
-  // Count detection rules from the rule registry as `cargo xtask bundle`
-  // emits it. crates/live/assets/antipatterns.json is tracked, so a fresh
-  // checkout has it; extension/detector/antipatterns.json is the gitignored
-  // extension copy and only stands in for an older tree. With neither, the
-  // detection-count check is skipped rather than guessed.
+  // Count detection rules directly from the built-in Rust rule registry
+  // (crates/foundation/src/registry.rs) so `bun run build` validates count
+  // claims without requiring a separate generated JSON asset.
   const { count: detectionCount, reason: detectionReason } = readDetectionRuleCount(rootDir);
 
   // Validate counts in key files
@@ -124,45 +122,34 @@ function generateCounts(rootDir, skills, buildDir) {
   return errors;
 }
 
-const RULE_REGISTRY_PATHS = [];
+const RULE_REGISTRY_PATH = ['crates', 'foundation', 'src', 'registry.rs'];
 
 /**
- * The number of distinct rule ids in the registry, or `{ count: null, reason }`
- * when no location yields one. The reason names the actual condition and the
- * path it applies to: a registry that is present but unparseable reads very
- * differently from one that was never generated, and "no antipatterns.json"
- * for both sends anyone debugging a count failure to the wrong place.
+ * The number of distinct built-in rule ids in crates/foundation/src/registry.rs
+ * (`ANTIPATTERNS`), or `{ count: null, reason }` when the registry source is
+ * missing or unparseable.
  */
 function readDetectionRuleCount(rootDir) {
-  const problems = [];
-  for (const parts of RULE_REGISTRY_PATHS) {
-    const rel = parts.join('/');
-    const registry = path.join(rootDir, ...parts);
-    if (!fs.existsSync(registry)) continue;
-    let rules;
-    try {
-      rules = JSON.parse(fs.readFileSync(registry, 'utf-8'));
-    } catch (err) {
-      problems.push(`${rel} is not readable as JSON (${err.message})`);
-      continue;
-    }
-    // Only string ids count. A shape change (a wrapper object, a row without
-    // an id) would otherwise collapse to a Set of one `undefined` and read as
-    // a one-rule registry, which validates every count claim as stale.
-    const ids = (Array.isArray(rules) ? rules : [])
-      .map(rule => rule?.id)
-      .filter(id => typeof id === 'string' && id.length > 0);
-    if (ids.length === 0) {
-      problems.push(`${rel} carries no rule ids`);
-      continue;
-    }
-    return { count: new Set(ids).size };
+  const rel = RULE_REGISTRY_PATH.join('/');
+  const registry = path.join(rootDir, ...RULE_REGISTRY_PATH);
+  if (!fs.existsSync(registry)) {
+    return { count: null, reason: `no rule registry at ${rel}` };
   }
-  const where = RULE_REGISTRY_PATHS.map(parts => parts.join('/')).join(' or ');
-  return {
-    count: null,
-    reason: problems.length > 0 ? problems.join('; ') : `no antipatterns.json at ${where}`,
-  };
+  let source;
+  try {
+    source = fs.readFileSync(registry, 'utf-8');
+  } catch (err) {
+    return { count: null, reason: `${rel} is not readable (${err.message})` };
+  }
+  const sliceMatch = source.match(/pub\s+static\s+ANTIPATTERNS\s*:\s*&\[Antipattern\]\s*=\s*&\[([\s\S]*?)\r?\n\];/);
+  if (!sliceMatch) {
+    return { count: null, reason: `${rel} has no pub static ANTIPATTERNS slice` };
+  }
+  const ids = [...sliceMatch[1].matchAll(/^\s*id:\s*"([a-z0-9-]+)"/gm)].map(m => m[1]);
+  if (ids.length === 0) {
+    return { count: null, reason: `${rel} carries no rule ids in ANTIPATTERNS` };
+  }
+  return { count: new Set(ids).size };
 }
 
 /**
@@ -780,7 +767,7 @@ function copyDistToBuild(distDir, buildDir) {
  * Generate Cloudflare Pages config files (_headers, _redirects)
  */
 async function build() {
-  console.log('🔨 Building cross-provider design skills...\n');
+  console.log('🔨 Building cross-provider backend engineering skills...\n');
 
   // Sub-page generation, HTML bundling, and static-asset copying are now
   // handled by Astro (bun run build:site). This script focuses on skills,

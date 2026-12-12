@@ -10,8 +10,8 @@ import fs from 'node:fs';
 
 const WS = '<WS>';
 const CACHE_FILES = ['.platypus/**', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.github/hooks/platypus.json'];
-const SIDE_TAB_TS = 'const css = (s: TemplateStringsArray) => s;\nexport const card = css`.card { border-left: 4px solid #6366f1; border-radius: 8px; }`;\n';
-const GRADIENT_TS = 'const css = (s: TemplateStringsArray) => s;\nexport const title = css`.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }`;\n';
+const IMMEDIATE_SQL_TS = 'import { Pool } from "pg";\nconst pool = new Pool();\nexport async function load(id: string) {\n  return pool.query(`SELECT id FROM orders WHERE id = \'${id}\'`);\n}\n';
+const DEEP_LOG_TS = 'export function logOrder(id: string) {\n  console.log("order", id);\n}\n';
 
 const claudeEdit = (file, extra = {}) => ({
   session_id: 's1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'Edit',
@@ -24,14 +24,14 @@ export default [
     id: 'hook-stop-baseline-new-finding', workspace: 'hook-project', files: CACHE_FILES,
     normalize: [['("stopBaseline":\\{"version":1,"engine":")[^"]+', 'g', '$1<ENGINE_VERSION>']],
     setup(ws) {
-      fs.writeFileSync(`${ws}/src/routes/new.ts`, SIDE_TAB_TS);
+      fs.writeFileSync(`${ws}/src/routes/new.ts`, IMMEDIATE_SQL_TS);
     },
     steps: [
       { verb: 'hook', stdin: claudeEdit('src/routes/new.ts', {
         tool_name: 'Write',
         tool_response: {
           type: 'create', filePath: `${WS}/src/routes/new.ts`, originalFile: null,
-          content: SIDE_TAB_TS,
+          content: IMMEDIATE_SQL_TS,
         },
       }) },
       { verb: 'hook', stdin: stop() },
@@ -41,13 +41,13 @@ export default [
     id: 'hook-stop-baseline-import-only', workspace: 'hook-project', files: CACHE_FILES,
     normalize: [['("stopBaseline":\\{"version":1,"engine":")[^"]+', 'g', '$1<ENGINE_VERSION>']],
     setup(ws) {
-      fs.writeFileSync(`${ws}/src/report.ts`, "const report = `<style>body { font-family: Fraunces; }</style>`;\n");
+      fs.writeFileSync(`${ws}/src/report.ts`, DEEP_LOG_TS);
     },
     steps: [
       { verb: 'hook', stdin: claudeEdit('src/report.ts', {
         tool_response: {
           filePath: `${WS}/src/report.ts`,
-          originalFile: "import dead from 'dead';\nconst report = `<style>body { font-family: Fraunces; }</style>`;\n",
+          originalFile: `import dead from 'dead';\n${DEEP_LOG_TS}`,
           oldString: "import dead from 'dead';\n", newString: '', replaceAll: false, userModified: false,
         },
       }) },
@@ -55,15 +55,15 @@ export default [
     ],
   },
   // Stop reports only files THIS session edited (never other sessions'
-  // writes in a shared checkout), drops [attribution unknown], skips UI files
-  // and plain scripts without backend docs, and emits stale-sidecar notice once.
+  // writes in a shared checkout), skips UI files and plain scripts without
+  // backend docs, and emits stale-sidecar notice once.
   {
     id: 'hook-stop-session-only-no-discovery', workspace: 'hook-project', files: CACHE_FILES,
     setup(ws) {
       fs.mkdirSync(`${ws}/src/pipeline`, { recursive: true });
-      fs.writeFileSync(`${ws}/src/other.ts`, SIDE_TAB_TS);
-      fs.writeFileSync(`${ws}/src/pipeline/token-pairing.ts`, "export const swatch = '#ff00aa';\n");
-      fs.writeFileSync(`${ws}/src/mine.ts`, SIDE_TAB_TS);
+      fs.writeFileSync(`${ws}/src/other.ts`, IMMEDIATE_SQL_TS);
+      fs.writeFileSync(`${ws}/src/pipeline/worker.ts`, DEEP_LOG_TS);
+      fs.writeFileSync(`${ws}/src/mine.ts`, IMMEDIATE_SQL_TS);
     },
     steps: [
       { verb: 'hook', stdin: stop({ session_id: '019a0000-0000-7000-8000-000000000001' }) },
@@ -96,7 +96,7 @@ export default [
       },
     ],
   },
-  // --- hook.mjs: per-edit ---
+  // --- hook: per-edit ---
   { id: 'hook-edit-orders-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES },
   { id: 'hook-edit-clean-sql', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('db/schema.sql'), files: CACHE_FILES },
   { id: 'hook-edit-clean-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/util.ts'), files: CACHE_FILES },
@@ -120,9 +120,6 @@ export default [
   { id: 'hook-harness-github-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { sessionId: 'g1', cwd: WS, toolName: 'apply_patch', toolArgs: '*** Begin Patch\n*** Update File: src/routes/orders.ts\n@@\n-x\n+y\n*** End Patch' }, files: CACHE_FILES },
   { id: 'hook-harness-codex-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { session_id: 'c1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Update File: src/routes/orders.ts\n@@\n-x\n+y\n*** End Patch' } }, files: CACHE_FILES },
   { id: 'hook-harness-cursor-shaped', verb: 'hook', workspace: 'hook-project', stdin: { conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/orders.ts' } }, files: CACHE_FILES },
-  // The envelope Cursor 3.21 sends on postToolUse for an agent file edit
-  // (cursor-agent-exec): every edit is `tool_name: "Write"` with
-  // `tool_input: { file_path, content }`; the reply is `additional_context`.
   {
     id: 'hook-harness-cursor-post-tool-use', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     stdin: {
@@ -132,9 +129,8 @@ export default [
       tool_output: '{}', duration: 12, tool_use_id: 't1',
     },
   },
-  // Two Platypus hooks for one edit (a plugin's and the project's): the
-  // second invocation of the same tool call finds the claim and stays silent;
-  // the next tool call scans again.
+  // Two Platypus hooks for one edit: the second invocation finds the claim
+  // and stays silent; the next tool call scans again.
   {
     id: 'hook-duplicate-event-scans-once', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
@@ -153,7 +149,7 @@ export default [
   },
   {
     id: 'hook-config-ignore-rule', verb: 'hook', workspace: 'hook-project',
-    setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { ignoreRules: ['gradient-text'] } }, null, 2) + '\n'); },
+    setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { ignoreRules: ['raw-sql-interpolation'] } }, null, 2) + '\n'); },
     stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   {
@@ -200,10 +196,6 @@ export default [
       { stdin: stop({ session_id: 's2' }) },
     ],
   },
-  // Grok Build camelCase envelope (#646): the per-edit pass scans and warms
-  // the session cache without remembering findings (Grok drops PostToolUse
-  // stdout), the end_turn Stop reports the full set, the observe-only
-  // shutdown fire and a stopHookActive re-entry stay silent.
   {
     id: 'hook-session-grok-edit-then-stop', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
@@ -213,8 +205,6 @@ export default [
       { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'stop', reason: 'end_turn', stopHookActive: true } },
     ],
   },
-  // Codex Stop contract (#603): turn_id identifies Codex, whose Stop channel
-  // is a top-level decision/block instead of hookSpecificOutput.
   {
     id: 'hook-session-codex-stop-decision', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
@@ -222,9 +212,6 @@ export default [
       { stdin: stop({ session_id: 'cx1', turn_id: 't-1' }) },
     ],
   },
-
-  // Hermes (#1178): the plugin forces the harness and sends Claude-shaped
-  // events; its pre_verify gate reads the same top-level decision/block.
   {
     id: 'hook-session-hermes-stop-decision', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     env: { PLATYPUS_HOOK_HARNESS: 'hermes' },
@@ -233,12 +220,6 @@ export default [
       { stdin: stop({ session_id: 'hm1' }) },
     ],
   },
-
-  // Umbrella session (#1101): the session cwd is a plain folder holding the
-  // projects, so the per-edit pass keys each cache to the project root below
-  // it. Stop finds them through the per-user session index (in the case's
-  // isolated HOME), reports both projects, and writes nothing in the
-  // umbrella folder. The second Stop is silent.
   {
     id: 'hook-stop-umbrella-cwd', verb: 'hook', workspace: 'hook-umbrella',
     files: ['.platypus/**', 'site/.platypus/**', 'app/.platypus/**'],
@@ -250,15 +231,15 @@ export default [
     ],
   },
 
-  // --- hook-before-edit.mjs (Cursor) ---
-  { id: 'hbe-write-with-findings', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: GRADIENT_TS } }, files: CACHE_FILES },
+  // --- hook-before-edit (Cursor) ---
+  { id: 'hbe-write-with-findings', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: IMMEDIATE_SQL_TS } }, files: CACHE_FILES },
   { id: 'hbe-write-clean', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: 'export const ok = true;\n' } }, files: CACHE_FILES },
   { id: 'hbe-write-empty-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: '' } }, files: CACHE_FILES },
-  { id: 'hbe-write-non-ui', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/data.json', content: '{}' } }, files: CACHE_FILES },
-  { id: 'hbe-edit-projection', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'StrReplace', tool_input: { path: 'src/routes/orders.ts', old_string: '.card {', new_string: '.card-v2 {' } }, files: CACHE_FILES },
+  { id: 'hbe-write-non-backend', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/data.json', content: '{}' } }, files: CACHE_FILES },
+  { id: 'hbe-edit-projection', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'StrReplace', tool_input: { path: 'src/routes/orders.ts', old_string: 'WHERE id =', new_string: 'WHERE order_id =' } }, files: CACHE_FILES },
   { id: 'hbe-edit-fragment-only', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/util.ts', new_string: 'x' } }, files: CACHE_FILES },
   { id: 'hbe-edit-old-missing', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/util.ts', old_string: 'NOPE', new_string: 'x' } }, files: CACHE_FILES },
-  { id: 'hbe-shell-heredoc', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: `cat > src/x.ts <<'EOF'\n${GRADIENT_TS}EOF\n` } }, files: CACHE_FILES },
+  { id: 'hbe-shell-heredoc', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: `cat > src/x.ts <<'EOF'\n${IMMEDIATE_SQL_TS}EOF\n` } }, files: CACHE_FILES },
   { id: 'hbe-shell-redirect-no-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'echo hi > src/x.ts' } }, files: CACHE_FILES },
   { id: 'hbe-shell-cp', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cp src/routes/orders.ts src/copy.ts' } }, files: CACHE_FILES },
   { id: 'hbe-no-file', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'ls' } }, files: CACHE_FILES },
@@ -268,10 +249,10 @@ export default [
   { id: 'hbe-outside-project', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: '<REPO>/tests/x.ts', content: 'export const x = 1;\n' } }, files: CACHE_FILES },
   {
     id: 'hbe-denial-downgrade-after-6', verb: 'hook-before-edit', workspace: 'hook-project', files: CACHE_FILES,
-    steps: Array.from({ length: 8 }, () => ({ stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: GRADIENT_TS } } })),
+    steps: Array.from({ length: 8 }, () => ({ stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: IMMEDIATE_SQL_TS } } })),
   },
 
-  // --- hook-admin.mjs ---
+  // --- hook-admin ---
   { id: 'hadmin-status-default', verb: 'hook-admin', workspace: 'hook-project', args: ['status'], files: CACHE_FILES },
   { id: 'hadmin-status-noargs', verb: 'hook-admin', workspace: 'hook-project', args: [], files: CACHE_FILES },
   { id: 'hadmin-unknown-action', verb: 'hook-admin', workspace: 'hook-project', args: ['bogus'], files: CACHE_FILES },
@@ -300,39 +281,57 @@ export default [
   { id: 'hadmin-on', verb: 'hook-admin', workspace: 'hook-project', args: ['on'], files: CACHE_FILES },
   { id: 'hadmin-on-twice', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['on'] }, { args: ['on'] }, { args: ['status'] }] },
   { id: 'hadmin-off-then-status', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['off'] }, { args: ['status'] }, { args: ['on'] }, { args: ['status'] }] },
-  { id: 'hadmin-ignore-rule', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'Side-Tab', '--reason', 'because', 'reasons'], files: CACHE_FILES },
+  {
+    id: 'hadmin-on-coexists-with-impeccable', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES,
+    setup: (ws) => {
+      fs.mkdirSync(`${ws}/.claude`, { recursive: true });
+      fs.writeFileSync(`${ws}/.claude/settings.local.json`, JSON.stringify({
+        hooks: {
+          PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: '".claude/skills/impeccable/scripts/impeccable" hook' }] }],
+          Stop: [{ hooks: [{ type: 'command', command: '".claude/skills/impeccable/scripts/impeccable" hook' }] }],
+        },
+      }, null, 2) + '\n');
+      fs.mkdirSync(`${ws}/.cursor`, { recursive: true });
+      fs.writeFileSync(`${ws}/.cursor/hooks.json`, JSON.stringify({
+        version: 1,
+        hooks: { postToolUse: [{ matcher: '^Write$', command: '".cursor/skills/impeccable/scripts/impeccable" hook' }] },
+      }, null, 2) + '\n');
+      fs.mkdirSync(`${ws}/.codex/skills/platypus/scripts`, { recursive: true });
+      fs.writeFileSync(`${ws}/.codex/skills/platypus/scripts/platypus`, '#!/bin/sh\n');
+      fs.writeFileSync(`${ws}/.codex/hooks.json`, JSON.stringify({
+        hooks: { PostToolUse: [{ matcher: 'Edit|Write|apply_patch', hooks: [{ type: 'command', command: '".codex/skills/impeccable/scripts/impeccable" hook' }] }] },
+      }, null, 2) + '\n');
+    },
+    args: ['on'],
+  },
+  { id: 'hadmin-ignore-rule', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'Raw-Sql-Interpolation', '--reason', 'because', 'reasons'], files: CACHE_FILES },
   { id: 'hadmin-ignore-rule-missing', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-rule-overused-font', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'overused-font'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-rule-overused-font-all', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'overused-font', '--all-values'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-rule-unknown-flag', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'side-tab', '--nope'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-rule-console-log', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'unstructured-console-log'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-rule-console-log-all', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'unstructured-console-log', '--all-values'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-rule-unknown-flag', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-rule', 'raw-sql-interpolation', '--nope'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file', 'src/legacy/**'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file-local', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file', 'src/legacy/**', '--local'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file-both-scopes', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file', 'a/**', '--local', '--shared'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file-reason', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file', 'a/**', '--reason', 'x'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file-two-globs', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file', 'a/**', 'b/**'], files: CACHE_FILES },
   { id: 'hadmin-ignore-file-none', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-file'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-multiword', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Space', 'Grotesk', '--reason', 'user confirmed:', 'brand'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-scoped', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'design-system-font-size', '*', '--file', 'src/z.js', '--files=src/a.js', '--file', 'src/a.js'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-wildcard-unscoped', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'design-system-font-size', '*'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-wildcard-unscoped-font', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', '*'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-file-missing-glob', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter', '--file'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-file-empty', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter', '--file='], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-file-flag-as-glob', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter', '--file', '--local'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-local', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter', '--local'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-missing', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-unknown-flag', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'overused-font', 'Inter', '--wat'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-twice-updates-reason', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-value', 'overused-font', 'Inter'] }, { args: ['ignore-value', 'overused-font', 'inter', '--reason=second'] }, { args: ['status'] }] },
-  // upstream be87f5eb (#662): exact values for rules that cannot extract one are inert and refused
-  { id: 'hadmin-ignore-value-inert-exact', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'cramped-padding', 'padding: 4px 8px'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-inert-scoped', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'side-tab', 'Inter', '--file', 'a.css'], files: CACHE_FILES },
-  { id: 'hadmin-ignore-value-inert-then-wildcard', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-value', 'cramped-padding', 'padding: 4px 8px'] }, { args: ['ignore-value', 'cramped-padding', '*', '--file', 'index.html'] }, { args: ['status'] }] },
+  { id: 'hadmin-ignore-value-scoped', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/z.ts', '--files=src/a.ts', '--file', 'src/a.ts'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-wildcard-unscoped', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-file-missing-glob', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-file-empty', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file='], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-file-flag-as-glob', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', '--local'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-local', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/legacy/*.ts', '--local'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-missing', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-unknown-flag', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/a.ts', '--wat'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-twice-updates-reason', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/a.ts'] }, { args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/a.ts', '--reason=second'] }, { args: ['status'] }] },
+  { id: 'hadmin-ignore-value-inert-exact', verb: 'hook-admin', workspace: 'hook-project', args: ['ignore-value', 'raw-sql-interpolation', 'SELECT * FROM orders'], files: CACHE_FILES },
+  { id: 'hadmin-ignore-value-inert-then-wildcard', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-value', 'raw-sql-interpolation', 'SELECT * FROM orders'] }, { args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/a.ts'] }, { args: ['status'] }] },
   { id: 'hadmin-reset-empty', verb: 'hook-admin', workspace: 'hook-project', args: ['reset'], files: CACHE_FILES },
-  { id: 'hadmin-full-cycle', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-rule', 'side-tab'] }, { args: ['ignore-file', 'x/**', '--local'] }, { args: ['ignore-value', 'overused-font', 'Inter'] }, { args: ['status'] }, { args: ['reset'] }, { args: ['status'] }] },
+  { id: 'hadmin-full-cycle', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES, steps: [{ args: ['ignore-rule', 'unstructured-console-log'] }, { args: ['ignore-file', 'x/**', '--local'] }, { args: ['ignore-value', 'raw-sql-interpolation', '*', '--file', 'src/a.ts'] }, { args: ['status'] }, { args: ['reset'] }, { args: ['status'] }] },
   {
     id: 'hadmin-legacy-migration', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES,
     setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ hook: { enabled: true, quiet: true, ignoreRules: ['legacy-rule'], advisoryRules: 'include', consent: 'accepted' }, other: { keep: 1 } }, null, 2) + '\n'); },
-    steps: [{ args: ['status'] }, { args: ['ignore-rule', 'side-tab'] }, { args: ['status'] }],
+    steps: [{ args: ['status'] }, { args: ['ignore-rule', 'raw-sql-interpolation'] }, { args: ['status'] }],
   },
   {
     id: 'hadmin-malformed-config', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES,
@@ -344,8 +343,6 @@ export default [
     setup: (ws) => { fs.mkdirSync(`${ws}/.claude`, { recursive: true }); fs.writeFileSync(`${ws}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: ['Bash(ls)'] }, hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: '"old/skills/platypus/scripts/platypus" hook' }] }, { matcher: 'Write', hooks: [{ type: 'command', command: 'echo other' }] }] } }, null, 2) + '\n'); },
     args: ['on'],
   },
-  // The retired Cursor before-edit gate moves to postToolUse; the foreign
-  // preToolUse entry and the other event stay.
   {
     id: 'hadmin-on-migrates-cursor-gate', verb: 'hook-admin', workspace: 'hook-project', files: CACHE_FILES,
     setup: (ws) => { fs.mkdirSync(`${ws}/.cursor`, { recursive: true }); fs.writeFileSync(`${ws}/.cursor/hooks.json`, JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: './audit.sh', matcher: 'Shell' }, { command: '[ ! -f ".cursor/skills/platypus/scripts/platypus" ] || ".cursor/skills/platypus/scripts/platypus" hook-before-edit', timeout: 5 }], stop: [{ command: './notify.sh' }] } }, null, 2) + '\n'); },

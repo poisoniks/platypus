@@ -6,7 +6,7 @@
  *   2. Builds a neutral .claude/skills/platypus into the workspace so
  *      the launcher (`scripts/platypus`) resolves from the canonical path
  *      the skill references, and points it at an engine binary.
- *   3. Optionally writes PRODUCT.md / DESIGN.md fixtures.
+ *   3. Optionally writes SYSTEM.md / ARCHITECTURE.md fixtures.
  *   4. Inlines SKILL.md as the system prompt (placeholders stripped to
  *      neutral values so the same body works for all providers).
  *   5. Runs Vercel AI SDK generateText with workspace-scoped tools
@@ -105,7 +105,7 @@ export const SKILL_BODY = `Base directory for this skill (workspace-relative): .
  *
  * - Compile current source into an independent fixture distribution. Shell
  *   and read tools see the same resolved references, including degraded roles.
- * - `files` lets the test seed PRODUCT.md / DESIGN.md (or anything else).
+ * - `files` lets the test seed SYSTEM.md / ARCHITECTURE.md (or anything else).
  * - `skillVersion` adds a `SKILL.md` version. `platypus context` reads its
  *   own version from that sibling file, so this is required for any scenario
  *   that exercises the update-check path (the source dir has only SKILL.src.md).
@@ -252,18 +252,15 @@ function defaultSimulatedAnswer(question) {
   const options = Array.isArray(question?.options) ? question.options : [];
   const firstOption = options.find((option) => typeof option?.label === 'string')?.label;
 
-  // Option labels are model-authored and therefore the most faithful answer
-  // when the agent is asking the user to choose a proposed world or concept.
   if (firstOption) return firstOption;
-  if (/platform|web|ios|android|adaptive/.test(text)) return 'Web.';
-  if (/who|audience|user|people/.test(text)) return 'Night-shift ferry dispatchers working from noisy control rooms.';
-  if (/purpose|job|problem|outcome|success/.test(text)) return 'Help dispatchers resolve berth conflicts before they delay the overnight crossing.';
-  if (/position|different|claim|only/.test(text)) return 'It turns fragmented radio calls into one trustworthy handoff record.';
-  if (/world|tool|place|object|ritual|context/.test(text)) return 'Harbor logs, tide tables, grease-pencil berth boards, radio call signs, and sodium-lit terminals.';
-  if (/direction|feel|personality|reference|look/.test(text)) return 'Decisive, maritime, and operational; avoid generic SaaS dashboards and nautical decoration.';
-  if (/accessib|motion|contrast/.test(text)) return 'WCAG AA, keyboard access, reduced motion, and high contrast for dim control rooms.';
-  if (/scope|fidelity|breadth|interactiv|polish/.test(text)) return 'One production-ready responsive surface with working interactions.';
-  return 'Use the brief, preserve real operational content, and make the primary decision obvious.';
+  if (/topology|monolith|microservice|event|serverless/.test(text)) return 'modular-monolith';
+  if (/stack|language|framework|database|postgres|store/.test(text)) return 'Node.js 22, TypeScript, Fastify, PostgreSQL, Prisma.';
+  if (/consumer|actor|caller|client/.test(text)) return 'First-party web app, mobile clients, and Stripe webhooks.';
+  if (/purpose|invariant|capability|domain/.test(text)) return 'Idempotent order creation and double-entry ledger balance that never goes negative.';
+  if (/slo|latency|rps|throughput|scale/.test(text)) return '500 peak RPS, p99 < 150ms, strong consistency on writes.';
+  if (/compliance|pii|pci|gdpr|tenant/.test(text)) return 'PII encrypted at rest, strict tenant_id isolation, PCI delegated to Stripe.';
+  if (/mode|transact|query|stream|contract/.test(text)) return 'transact';
+  return 'Use the service brief, preserve existing API contracts, and enforce strict transactional invariants.';
 }
 
 export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contextOnlyBash = false, denyBash = false } = {}) {
@@ -393,7 +390,7 @@ export function makeTools(workspace, extraEnv = {}, simulatedUser = {}, { contex
     }),
     ask_user_question: tool({
       description:
-        'Ask the user 1-4 structured questions and wait for answers. Use this for required Platypus init, visual-world selection, and task-concept checkpoints instead of asking in prose.',
+        'Ask the user 1-4 structured questions and wait for answers. Use this for required Platypus init, service-mode selection, and architecture contract checkpoints instead of asking in prose.',
       inputSchema: z.object({
         questions: z.array(z.object({
           header: z.string().optional(),

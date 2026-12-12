@@ -1,42 +1,29 @@
 /**
  * Corpus for the context-and-helper verbs: `context`, `doctor`, `pin`,
- * `service-brief`, `critique-storage`, `architecture-compact`,
- * `architecture-lookup`, `palette`, `embed-prompt`, `context-signals`,
- * `detect-csp`, `concept-seed`, `generate-image`, `serve-question`.
+ * `service-brief`, `critique-storage`, `audit-storage`, `architecture-compact`,
+ * `architecture-lookup`, `context-signals`, and `serve-question`.
  *
  * Workspaces (tests/oracle/workspaces/ctx-*):
- *   ctx-empty          package.json only
- *   ctx-impl-only      express app + SQL schema, no SYSTEM.md
- *   ctx-product-only   stamped SYSTEM.md + express app, no ARCHITECTURE.md
- *   ctx-full           SYSTEM.md + ARCHITECTURE.md + sidecar v1 + two briefs + critique
- *   ctx-monorepo       pnpm-workspace + apps/a (own SYSTEM/ARCHITECTURE) + apps/b (inherits) + projectRoots
+ *   ctx-empty             package.json only
+ *   ctx-impl-only         express app + SQL schema, no SYSTEM.md
+ *   ctx-system-only       stamped SYSTEM.md + express app, no ARCHITECTURE.md
+ *   ctx-full              SYSTEM.md + ARCHITECTURE.md + sidecar v1 + two briefs + critique
+ *   ctx-monorepo          pnpm-workspace + apps/a (own SYSTEM/ARCHITECTURE) + apps/b (inherits) + projectRoots
  *   ctx-monorepo-tooling  turbo + workspaces: apps/api (hono), packages/jobs (express), apps/web, apps/mobile, tooling packages
- *   ctx-legacy        unstamped SYSTEM.md, root ARCHITECTURE.json sidecar v1, bad config, orphan brief
- *   ctx-csp-*          one per detect-csp shape (append-arrays, append-string, middleware, meta, none)
- *   ctx-signals        git-initialised in setup() with fixed author/committer dates
- *   ctx-pin            .claude/.agents/.cursor skills dirs with platypus installed
+ *   ctx-legacy            unstamped SYSTEM.md, root ARCHITECTURE.json sidecar v1, bad config, orphan brief
+ *   ctx-signals           git-initialised in setup() with fixed author/committer dates
+ *   ctx-pin               .claude/.agents/.cursor skills dirs with platypus installed
  *
- * Only offline, deterministic paths are exercised: no roll API, no OpenAI, no
- * browser, no listening server. Env vars that would change behaviour on the
- * recording machine (OPENAI_API_KEY, catalog/context overrides, CI) are pinned
- * per case through BASE_ENV.
+ * Only offline, deterministic paths are exercised: no browser, no listening
+ * server. Env vars that would leak from the recording host are pinned per case
+ * through BASE_ENV.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
 const WS = '<WS>';
-
-// #710: a Next.js 16 proxy request hook that sets a CSP header.
-const PROXY_CSP_SOURCE = `export function proxy() {
-  const response = new Response();
-  response.headers.set('Content-Security-Policy', "script-src 'self'");
-  return response;
-}
-`;
-const REPO = '<REPO>';
 
 // Env the recording machine may carry that would leak into output.
 const BASE_ENV = {
@@ -147,89 +134,13 @@ const gitFeature = (ws) => {
   git(ws, 'commit', '-qm', 'feature');
 };
 
-// Tiny valid rasters for embed-prompt.
-function pngChunk(type, data) {
-  const t = Buffer.from(type, 'latin1');
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
-  return Buffer.concat([len, t, data, crc]);
-}
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) { c ^= buf[i]; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); }
-  return (c ^ 0xffffffff) >>> 0;
-}
-function tinyPng() {
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-  const idat = zlib.deflateSync(Buffer.from([0, 255, 0, 0]));
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);
-}
-function tinyJpeg() {
-  // SOI, APP0 (JFIF), SOS, EOI. Enough structure for the COM reader/writer.
-  const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
-  const sos = Buffer.from([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]);
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sos, Buffer.from([0x00, 0xff, 0xd9])]);
-}
-const imagesSetup = (ws) => {
-  fs.mkdirSync(path.join(ws, 'assets/nested'), { recursive: true });
-  fs.mkdirSync(path.join(ws, 'assets/.hidden'), { recursive: true });
-  fs.mkdirSync(path.join(ws, 'assets/node_modules'), { recursive: true });
-  fs.writeFileSync(path.join(ws, 'assets/a.png'), tinyPng());
-  fs.writeFileSync(path.join(ws, 'assets/b.jpg'), tinyJpeg());
-  fs.writeFileSync(path.join(ws, 'assets/c.webp'), Buffer.from('RIFF....WEBPVP8 ', 'latin1'));
-  fs.writeFileSync(path.join(ws, 'assets/nested/d.jpeg'), tinyJpeg());
-  fs.writeFileSync(path.join(ws, 'assets/.hidden/e.png'), tinyPng());
-  fs.writeFileSync(path.join(ws, 'assets/node_modules/f.png'), tinyPng());
-  fs.writeFileSync(path.join(ws, 'assets/notes.txt'), 'not a raster\n');
-  fs.writeFileSync(path.join(ws, 'prompt.txt'), 'A prompt read from a file.\nSecond line.\n');
-};
-
-const CATALOG = `${REPO}/tests/fixtures/concept-catalog`;
-// concept-seed prints the MODE RULES block from <skill>/reference/mode-*.md.
-// Seed cases point the skill dir at a fixture so goldens do not churn every
-// time the real mode prose in skill/reference/ changes.
-const MODE_RULES_SKILL = `${REPO}/tests/fixtures/mode-rules-skill`;
-const seedEnv = (extra = {}) => env({ PLATYPUS_SKILL_DIR: MODE_RULES_SKILL, PLATYPUS_CATALOG_DIR: CATALOG, PLATYPUS_API_URL: 'http://127.0.0.1:9/api', PLATYPUS_API_TIMEOUT: '300', ...extra });
-const degradedEnv = (extra = {}) => env({ PLATYPUS_SKILL_DIR: MODE_RULES_SKILL, PLATYPUS_CATALOG_DIR: `${WS}/no-such-catalog`, PLATYPUS_API_URL: 'http://127.0.0.1:9/api', PLATYPUS_API_TIMEOUT: '300', DO_NOT_TRACK: null, PLATYPUS_NO_TELEMETRY: null, ...extra });
-
-// Two dealt catalog worlds as concept-seed records them in roll.json.
-const WORLDS = [
-  { id: 'fixture-press', board: 'https://cards.example/fixture-press.webp', hero: 'https://cards.example/fixture-press-hero.webp' },
-  { id: 'fixture-signal', board: 'https://cards.example/fixture-signal.png?v=2', hero: 'https://cards.example/fixture-signal-hero.webp' },
-];
-
-// A direction round as the eval run wrote it: comp-led with image generation, canon card, no comps.
-const DIRECTION_NO_COMPS = {
-  title: 'Choose the visual world',
+const QUESTION_PAYLOAD = {
+  title: 'Choose pagination strategy',
   options: [
-    { id: 'assigned', kind: 'assigned', label: 'Ledger', kicker: 'THE ROLL', thesis: 'One.' },
-    { id: 'model-pick', kind: 'pick', label: 'Folio', kicker: 'PLATYPUS’S PICK', thesis: 'Two.' },
-    { id: 'challenger-a', kind: 'challenger', catalogId: 'fixture-press', label: 'Rail', verdict: 'competitive', thesis: 'Three.', hero: 'https://x/a-hero.webp' },
-    { id: 'challenger-b', kind: 'challenger', catalogId: 'fixture-signal', label: 'Field', verdict: 'declined', thesis: 'Four.', hero: 'https://x/b-hero.webp' },
+    { id: 'cursor', label: 'Cursor', thesis: 'Stable under concurrent writes.' },
+    { id: 'keyset', label: 'Keyset', thesis: 'Deterministic indexed seek.' },
   ],
-  reroll: { registers: ['safer', 'bolder'] },
-  buildPath: { value: 'comp', toggle: true },
-  canon: true,
-  canonCard: { label: 'The category standard', thesis: 'Five.' },
 };
-// The same round with every owed comp declared (the declined challenger owes none).
-const DIRECTION_WITH_COMPS = {
-  ...DIRECTION_NO_COMPS,
-  options: DIRECTION_NO_COMPS.options.map((o) => (o.verdict === 'declined' ? o : { ...o, comp: `.platypus/mocks/decision/${o.id}.png` })),
-  canonCard: { ...DIRECTION_NO_COMPS.canonCard, comp: '.platypus/mocks/decision/canon.png' },
-};
-// A surface round on an established world: three dealt structures as full cards, comp-led with image generation, no canon, no comps.
-const SURFACE_NO_COMPS = {
-  title: 'Choose the structure',
-  options: [
-    { id: 'ledger', kind: 'assigned', label: 'Ledger', kicker: 'THE ROLL', thesis: 'One.' },
-    { id: 'rail', kind: 'dealt', label: 'Rail', thesis: 'Two.' },
-    { id: 'field', kind: 'dealt', label: 'Field', thesis: 'Three.' },
-  ],
-  reroll: true,
-  buildPath: { value: 'comp', toggle: true },
-};
-const QUESTION_PAYLOAD = { title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.' }, { id: 'b', label: 'B', thesis: 'Two.' }] };
 
 const cases = [
   // ======================================================================
@@ -332,7 +243,7 @@ const cases = [
   // with spaces is printed with PowerShell's call operator (#744).
   { id: 'context-cmd-launcher-spaced-path', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_SELF: 'C:\\Users\\Oracle User\\skill\\scripts\\platypus.cmd' }) },
   { id: 'context-impl-only', verb: 'context', workspace: 'ctx-impl-only', env: env(), files: PLATYPUS_FILES },
-  { id: 'context-system-only', verb: 'context', workspace: 'ctx-product-only', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-system-only', verb: 'context', workspace: 'ctx-system-only', env: env(), files: PLATYPUS_FILES },
   { id: 'context-full', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, env: env(), files: PLATYPUS_FILES },
   { id: 'context-full-oversized-arch', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'ARCHITECTURE.md', '---\ntopology: modular-monolith\n---\n\n# Architecture: Oversized\n\n' + 'A deliberately long paragraph that pads ARCHITECTURE.md past the output budget.\n\n'.repeat(300)); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
   { id: 'context-full-long-system', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'SYSTEM.md', '# Long System\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmodular-monolith\n\n## Consumers & Actors\n\n' + 'A deliberately long paragraph that pads SYSTEM.md past the map budget.\n\n'.repeat(30) + '## Constraints\n\nStrict service isolation.\n'); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
@@ -423,24 +334,24 @@ const cases = [
   // #1062: a user-scope Codex install writes `~/.codex/hooks.json`, which
   // counts as coverage; a non-empty CODEX_HOME replaces that location.
   {
-    id: 'context-codex-user-hook', verb: 'context', workspace: 'ctx-product-only',
+    id: 'context-codex-user-hook', verb: 'context', workspace: 'ctx-system-only',
     setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'),
     env: env({ PLATYPUS_PROVIDER_ID: 'codex', PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
   {
-    id: 'context-codex-home-hook', verb: 'context', workspace: 'ctx-product-only',
+    id: 'context-codex-home-hook', verb: 'context', workspace: 'ctx-system-only',
     setup: (ws) => codexUserHook(ws, 'codex-home'),
     env: env({ PLATYPUS_PROVIDER_ID: 'agents', CODEX_HOME: `${WS}/codex-home`, PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
   {
-    id: 'context-codex-home-exclusive', verb: 'context', workspace: 'ctx-product-only',
+    id: 'context-codex-home-exclusive', verb: 'context', workspace: 'ctx-system-only',
     setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'),
     env: env({ PLATYPUS_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home`, PLATYPUS_NO_STALENESS_CHECK: '1' }),
   },
   { id: 'context-legacy', verb: 'context', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: PLATYPUS_FILES },
-  { id: 'context-hook-disabled-env', verb: 'context', workspace: 'ctx-product-only', env: env({ PLATYPUS_HOOK_DISABLED: 'yes' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-disabled-env', verb: 'context', workspace: 'ctx-system-only', env: env({ PLATYPUS_HOOK_DISABLED: 'yes' }), files: PLATYPUS_FILES },
   {
-    id: 'context-hook-disabled-config', verb: 'context', workspace: 'ctx-product-only',
+    id: 'context-hook-disabled-config', verb: 'context', workspace: 'ctx-system-only',
     setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'),
     env: env(), files: PLATYPUS_FILES,
   },
@@ -468,13 +379,13 @@ const cases = [
     env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES,
   },
   { id: 'context-dir-override-relative', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ctx/SYSTEM.md', '# Rel\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nRelative override.\n'), env: env({ PLATYPUS_CONTEXT_DIR: 'ctx' }), files: PLATYPUS_FILES },
-  { id: 'context-dir-override-ignored-when-project-has-system', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'elsewhere/SYSTEM.md', '# Should not load\n'), env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES },
+  { id: 'context-dir-override-ignored-when-project-has-system', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, 'elsewhere/SYSTEM.md', '# Should not load\n'), env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES },
   { id: 'context-dir-override-missing', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/nowhere` }), files: PLATYPUS_FILES },
   { id: 'context-fallback-dir-docs', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'docs/SYSTEM.md', '# Docs system\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nLives under docs/.\n'), env: env(), files: PLATYPUS_FILES },
   // `system.md` is found through case-insensitive lookup on macOS/Windows.
   { id: 'context-lowercase-system-name', platforms: ['darwin', 'win32'], verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'system.md', '# lower\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nLowercase filename.\n'), env: env(), files: PLATYPUS_FILES },
   { id: 'context-architecture-only', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n# Architecture: Only\n\n## Containers & Module Boundaries\nAPI handler.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-system-only-with-services', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/services/src-index-ts.md', '---\nversion: 1\nslug: "src-index-ts"\nprimary_target: "src/index.ts"\nrelated_targets: []\n---\n\n# Service brief: Entry\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-system-only-with-services', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.platypus/services/src-index-ts.md', '---\nversion: 1\nslug: "src-index-ts"\nprimary_target: "src/index.ts"\nrelated_targets: []\n---\n\n# Service brief: Entry\n'), env: env(), files: PLATYPUS_FILES },
   {
     id: 'context-coexistence', verb: 'context', workspace: 'ctx-full',
     setup: (ws) => {
@@ -493,36 +404,36 @@ const cases = [
   { id: 'context-monorepo-tooling-negated-root', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['!packages/jobs'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-tooling-no-backend', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => { fs.rmSync(path.join(ws, 'apps/api'), { recursive: true }); fs.rmSync(path.join(ws, 'packages/jobs'), { recursive: true }); }, env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-tooling-bare-name', verb: 'context', workspace: 'ctx-monorepo-tooling', args: ['--target', 'tsconfig'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-hook-manifest-source-provider', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-hook-manifest-source-provider', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
   // Upgrade path (triage E8): a v3 install left a `.claude/settings.local.json`
   // naming the retired `node .../hook.mjs` script. Under the real provider the
   // stale marker must NOT count as an active hook, so MANUAL_DETECTOR_REQUIRED
   // still fires (the launcher-era script no longer exists; the hook is dead).
-  { id: 'context-stale-hook-manifest', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs"' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
+  { id: 'context-stale-hook-manifest', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/hook.mjs"' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // Control: the launcher-era manifest still counts as an active hook, so
   // MANUAL_DETECTOR_REQUIRED is suppressed exactly as before.
-  { id: 'context-launcher-hook-active', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: '[ ! -f "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" ] || "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
+  { id: 'context-launcher-hook-active', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: '[ ! -f "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" ] || "${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // A harness with a hook surface and no manifest in reach: CONTEXT_STALE
   // carries `hook-not-installed` and the fixed doctor sentence, spelled with
   // the provider's command prefix. The fix names `hooks on` because a project
   // skill folder is there for it to install beside; without one it names
   // `update` (doctor-hook-not-installed-json).
-  { id: 'context-hook-not-installed', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
-  { id: 'context-hook-not-installed-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.agents/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'codex' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-not-installed', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-not-installed-codex', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.agents/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'codex' }), files: PLATYPUS_FILES },
   // A declined install prompt keeps it quiet (`hooks off` writes
   // `hook.enabled: false`, covered by context-hook-at-enclosing-git-root-disabled).
-  { id: 'context-hook-not-installed-declined', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.local.json', JSON.stringify({ hook: { consent: 'declined' } }) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-not-installed-declined', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.platypus/config.local.json', JSON.stringify({ hook: { consent: 'declined' } }) + '\n'), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }), files: PLATYPUS_FILES },
   // A plugin install resolves to the `source` provider, which has no hook
   // surface: the plugin ships its own hooks, so there is nothing to install
   // and no finding.
-  { id: 'context-hook-not-installed-plugin', verb: 'context', workspace: 'ctx-product-only', env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }), files: PLATYPUS_FILES },
+  { id: 'context-hook-not-installed-plugin', verb: 'context', workspace: 'ctx-system-only', env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }), files: PLATYPUS_FILES },
   // A plugin or app-bundled hook leaves no manifest, only its sessions in
   // `.platypus/hook.cache.json`. One updated this week counts as installed:
   // no `hook-not-installed`, no MANUAL_DETECTOR_REQUIRED (#1392). An older one
   // does not. No `files`: the cache carries the setup's clock.
-  { id: 'context-hook-recent-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now()); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
-  { id: 'context-hook-expired-cache-codex', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now() - 8 * 24 * 60 * 60 * 1000); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
-  { id: 'context-hook-recent-cache-plugin', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }) },
+  { id: 'context-hook-recent-cache-codex', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now()); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'context-hook-expired-cache-codex', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => { write(ws, '.agents/skills/platypus/SKILL.md', ''); hookCache(ws, Date.now() - 8 * 24 * 60 * 60 * 1000); }, env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'context-hook-recent-cache-plugin', verb: 'context', workspace: 'ctx-system-only', setup: (ws) => hookCache(ws, Date.now()), env: env({ PLATYPUS_SKILL_DIR: '<REPO>/plugin/skills/platypus' }) },
 
   // ======================================================================
   // doctor
@@ -533,8 +444,8 @@ const cases = [
   { id: 'doctor-empty-json', verb: 'doctor', workspace: 'ctx-empty', args: ['--json'], env: env() },
   { id: 'doctor-impl-only-text', verb: 'doctor', workspace: 'ctx-impl-only', env: env() },
   { id: 'doctor-impl-only-json', verb: 'doctor', workspace: 'ctx-impl-only', args: ['--json'], env: env() },
-  { id: 'doctor-system-only-text', verb: 'doctor', workspace: 'ctx-product-only', env: env() },
-  { id: 'doctor-system-only-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env() },
+  { id: 'doctor-system-only-text', verb: 'doctor', workspace: 'ctx-system-only', env: env() },
+  { id: 'doctor-system-only-json', verb: 'doctor', workspace: 'ctx-system-only', args: ['--json'], env: env() },
   { id: 'doctor-full-text', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, env: env() },
   { id: 'doctor-full-json', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--json'], env: env() },
   {
@@ -558,8 +469,8 @@ const cases = [
   { id: 'doctor-legacy-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--json'], env: env(), files: PLATYPUS_FILES },
   // A Cursor manifest still on the retired preToolUse gate is an `auto`
   // finding; --fix moves the entry to postToolUse in place.
-  { id: 'doctor-cursor-gate-json', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
-  { id: 'doctor-cursor-gate-fix', verb: 'doctor', workspace: 'ctx-product-only', setup: cursorGateSetup, args: ['--fix'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
+  { id: 'doctor-cursor-gate-json', verb: 'doctor', workspace: 'ctx-system-only', setup: cursorGateSetup, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
+  { id: 'doctor-cursor-gate-fix', verb: 'doctor', workspace: 'ctx-system-only', setup: cursorGateSetup, args: ['--fix'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }), files: ['.cursor/hooks.json'] },
   { id: 'doctor-legacy-fix', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: PLATYPUS_FILES },
   { id: 'doctor-legacy-fix-json', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix', '--json'], env: env(), files: PLATYPUS_FILES },
   { id: 'doctor-legacy-fix-twice', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}, { args: ['--json'] }] },
@@ -570,7 +481,7 @@ const cases = [
   },
   {
     // Unstamped SYSTEM.md that already has a canonical section: --fix stamps it.
-    id: 'doctor-fix-stamps-system', verb: 'doctor', workspace: 'ctx-product-only',
+    id: 'doctor-fix-stamps-system', verb: 'doctor', workspace: 'ctx-system-only',
     setup: (ws) => write(ws, 'SYSTEM.md', '# Unstamped\n\n## Topology\n\nmodular-monolith\n\n## Stack\nHas a canonical section but no stamp.\n'),
     args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}],
   },
@@ -578,25 +489,24 @@ const cases = [
   { id: 'doctor-target-missing-value', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--json', '--target'], env: env() },
   { id: 'doctor-target-eq-empty', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target='], env: env() },
   { id: 'doctor-target-file', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=src/routes/orders.ts'], env: env() },
-  { id: 'doctor-hook-conflict', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); }, args: ['--json'], env: env() },
-  { id: 'doctor-legacy-live-dir', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus-live/sessions/s1.json', '{}\n'), args: ['--fix'], env: env() },
-  { id: 'doctor-spent-build-artifacts', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/build/state.json', JSON.stringify({ comp: '.platypus/mocks/comp-1.png', finish: { disposition: 'ship', spent: ['.platypus/mocks/comp-2.png', '.platypus/mocks/comp-3.png'] } }) + '\n'); write(ws, '.platypus/mocks/comp-1.png', 'x'); write(ws, '.platypus/mocks/comp-2.png', 'x'); }, args: ['--json'], env: env() },
-  { id: 'doctor-architecture-seed-marker', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n<!-- SEED: established with the user before implementation; re-run /platypus document once there's code to capture the actual architecture. -->\n# Seed\n\n## Containers & Module Boundaries\nAPI\n"), args: ['--json'], env: env() },
-  { id: 'doctor-architecture-coverage-missing-all', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', '# Thin\n\nNo canonical sections at all.\n'), env: env() },
-  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n# A\n\n## Containers & Module Boundaries\nx\n\n## Domain Model & Data Ownership\ny\n\n## API & Event Contracts\nz\n"); write(ws, '.platypus/architecture.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
-  { id: 'doctor-config-local-and-shared', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', '{"buildPath":"comp","detector":{"ignoreRules":["*","GRADIENT-TEXT"]}}\n'); write(ws, '.platypus/config.local.json', '{"buildPath":"maybe","nope":1}\n'); }, env: env() },
-  { id: 'doctor-config-malformed', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '{not json'), env: env() },
-  { id: 'doctor-config-array', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '[1,2]\n'), env: env() },
-  { id: 'doctor-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), args: ['--json'], env: env() },
-  { id: 'doctor-codex-user-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
-  { id: 'doctor-codex-home-hook-script-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => codexUserHook(ws, 'codex-home'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home` }) },
-  { id: 'doctor-hook-script-present', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); write(ws, '.claude/skills/platypus/scripts/platypus', '#!/bin/sh\n'); }, args: ['--json'], env: env() },
-  { id: 'doctor-hook-not-installed-text', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
+  { id: 'doctor-hook-conflict', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => { write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); }, args: ['--json'], env: env() },
+  { id: 'doctor-legacy-live-dir', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.platypus-live/sessions/s1.json', '{}\n'), args: ['--fix'], env: env() },
+  { id: 'doctor-architecture-seed-marker', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n<!-- SEED: established with the user before implementation; re-run /platypus document once there's code to capture the actual architecture. -->\n# Seed\n\n## Containers & Module Boundaries\nAPI\n"), args: ['--json'], env: env() },
+  { id: 'doctor-architecture-coverage-missing-all', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', '# Thin\n\nNo canonical sections at all.\n'), env: env() },
+  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => { write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n# A\n\n## Containers & Module Boundaries\nx\n\n## Domain Model & Data Ownership\ny\n\n## API & Event Contracts\nz\n"); write(ws, '.platypus/architecture.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
+  { id: 'doctor-config-local-and-shared', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => { write(ws, '.platypus/config.json', '{"buildPath":"comp","detector":{"ignoreRules":["*","RAW-SQL-INTERPOLATION"]}}\n'); write(ws, '.platypus/config.local.json', '{"buildPath":"maybe","nope":1}\n'); }, env: env() },
+  { id: 'doctor-config-malformed', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.platypus/config.json', '{not json'), env: env() },
+  { id: 'doctor-config-array', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.platypus/config.json', '[1,2]\n'), env: env() },
+  { id: 'doctor-hook-script-missing', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '"${CLAUDE_PROJECT_DIR}/.claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), args: ['--json'], env: env() },
+  { id: 'doctor-codex-user-hook-script-missing', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => codexUserHook(ws, '.oracle-home/.codex'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex' }) },
+  { id: 'doctor-codex-home-hook-script-missing', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => codexUserHook(ws, 'codex-home'), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'codex', CODEX_HOME: `${WS}/codex-home` }) },
+  { id: 'doctor-hook-script-present', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => { write(ws, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); write(ws, '.claude/skills/platypus/scripts/platypus', '#!/bin/sh\n'); }, args: ['--json'], env: env() },
+  { id: 'doctor-hook-not-installed-text', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => write(ws, '.claude/skills/platypus/SKILL.md', ''), env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
   // The skill folder sits above cwd: `hooks on` only installs beside a skill
   // folder in the directory it runs in, so the fix names that directory.
-  { id: 'doctor-hook-not-installed-skill-above-cwd', verb: 'doctor', workspace: 'ctx-product-only', cwd: 'web', setup: (ws) => { gitBoundary(ws, '.'); write(ws, '.claude/skills/platypus/SKILL.md', ''); write(ws, 'web/package.json', JSON.stringify({ name: 'web' }) + '\n'); }, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
-  { id: 'doctor-hook-not-installed-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
-  { id: 'doctor-hook-recent-cache-json', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
+  { id: 'doctor-hook-not-installed-skill-above-cwd', verb: 'doctor', workspace: 'ctx-system-only', cwd: 'web', setup: (ws) => { gitBoundary(ws, '.'); write(ws, '.claude/skills/platypus/SKILL.md', ''); write(ws, 'web/package.json', JSON.stringify({ name: 'web' }) + '\n'); }, args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }) },
+  { id: 'doctor-hook-not-installed-json', verb: 'doctor', workspace: 'ctx-system-only', args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
+  { id: 'doctor-hook-recent-cache-json', verb: 'doctor', workspace: 'ctx-system-only', setup: (ws) => hookCache(ws, Date.now()), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
   {
     id: 'doctor-architecture-drift', verb: 'doctor', workspace: 'ctx-signals',
     setup: (ws) => {
@@ -769,26 +679,26 @@ const cases = [
   // ======================================================================
   { id: 'critique-usage', verb: 'critique-storage', workspace: 'ctx-full', env: env() },
   { id: 'critique-unknown', verb: 'critique-storage', workspace: 'ctx-full', args: ['delete', 'x'], env: env() },
-  { id: 'critique-slug-path', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'src/pages/index.astro'], env: env() },
+  { id: 'critique-slug-path', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'src/routes/orders.ts'], env: env() },
   { id: 'critique-slug-url', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'http://localhost:3000/pricing'], env: env() },
   { id: 'critique-slug-passthrough', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'already-a-slug'], env: env() },
   { id: 'critique-slug-dot', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', '.'], env: env() },
   { id: 'critique-slug-empty', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', '   '], env: env() },
   { id: 'critique-slug-missing', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug'], env: env() },
-  { id: 'critique-slug-long', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'src/very/deeply/nested/directory/structure/with/many/segments/component-name.tsx'], env: env() },
-  { id: 'critique-slug-outside', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', '../other/Page.tsx'], env: env() },
-  { id: 'critique-latest-none', verb: 'critique-storage', workspace: 'ctx-empty', args: ['latest', 'src/x.tsx'], env: env() },
-  { id: 'critique-latest-existing', verb: 'critique-storage', workspace: 'ctx-full', args: ['latest', 'src/pages/index.astro'], env: env() },
+  { id: 'critique-slug-long', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', 'src/very/deeply/nested/directory/structure/with/many/segments/order-handler.ts'], env: env() },
+  { id: 'critique-slug-outside', verb: 'critique-storage', workspace: 'ctx-full', args: ['slug', '../other/orders.ts'], env: env() },
+  { id: 'critique-latest-none', verb: 'critique-storage', workspace: 'ctx-empty', args: ['latest', 'src/x.ts'], env: env() },
+  { id: 'critique-latest-existing', verb: 'critique-storage', workspace: 'ctx-full', args: ['latest', 'src/routes/orders.ts'], env: env() },
   { id: 'critique-latest-other-slug', verb: 'critique-storage', workspace: 'ctx-full', args: ['latest', 'route-pricing'], env: env() },
-  { id: 'critique-trend-existing', verb: 'critique-storage', workspace: 'ctx-full', args: ['trend', 'src-pages-index-astro'], env: env() },
+  { id: 'critique-trend-existing', verb: 'critique-storage', workspace: 'ctx-full', args: ['trend', 'src-routes-orders-ts'], env: env() },
   { id: 'critique-trend-none', verb: 'critique-storage', workspace: 'ctx-full', args: ['trend', 'nothing-here', '3'], env: env() },
-  { id: 'critique-write-usage', verb: 'critique-storage', workspace: 'ctx-full', args: ['write', 'src/pages/index.astro'], env: env() },
+  { id: 'critique-write-usage', verb: 'critique-storage', workspace: 'ctx-full', args: ['write', 'src/routes/orders.ts'], env: env() },
   { id: 'audit-storage-usage', verb: 'audit-storage', workspace: 'ctx-full', args: ['trend', 'x'], env: env() },
   {
     // #1329: reports.enabled false writes nothing and says so.
     id: 'report-write-reports-off', verb: 'audit-storage', workspace: 'ctx-empty',
     setup: (ws) => { write(ws, '.platypus/config.json', '{"reports":{"enabled":false}}'); write(ws, 'body.md', '# Audit\n'); },
-    args: ['write', 'src/App.tsx', `${WS}/body.md`], env: env(),
+    args: ['write', 'src/server.ts', `${WS}/body.md`], env: env(),
   },
   {
     // The snapshot filename carries the wall clock, so files are not
@@ -796,17 +706,17 @@ const cases = [
     // path is masked by normalize() (see lib.mjs, critique stamps).
     id: 'critique-write-then-read', verb: 'critique-storage', workspace: 'ctx-empty',
     setup: (ws) => { write(ws, 'body.md', '# Critique\n\nScore 81/100.\n\n'); write(ws, 'body2.md', 'Second pass.\n'); },
-    env: env({ PLATYPUS_CRITIQUE_META: JSON.stringify({ total_score: 81, p0_count: 0, p1_count: 2, target: 'src/App.tsx', note: 'ratio 3:1 #hero', slug: 'ignored', timestamp: 'ignored' }) }),
+    env: env({ PLATYPUS_CRITIQUE_META: JSON.stringify({ total_score: 81, p0_count: 0, p1_count: 2, target: 'src/server.ts', note: 'idempotent billing', slug: 'ignored', timestamp: 'ignored' }) }),
     steps: [
-      { args: ['write', 'src/App.tsx', `${WS}/body.md`] },
-      { args: ['latest', 'src/App.tsx'] },
-      { args: ['write', 'src-app-tsx', `${WS}/body2.md`], env: env({ PLATYPUS_CRITIQUE_META: '{not json' }) },
-      { args: ['latest', 'src-app-tsx'] },
-      { args: ['trend', 'src/App.tsx'] },
-      { args: ['trend', 'src/App.tsx', '1'] },
+      { args: ['write', 'src/server.ts', `${WS}/body.md`] },
+      { args: ['latest', 'src/server.ts'] },
+      { args: ['write', 'src-server-ts', `${WS}/body2.md`], env: env({ PLATYPUS_CRITIQUE_META: '{not json' }) },
+      { args: ['latest', 'src-server-ts'] },
+      { args: ['trend', 'src/server.ts'] },
+      { args: ['trend', 'src/server.ts', '1'] },
     ],
   },
-  { id: 'critique-write-monorepo-child', verb: 'critique-storage', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'body.md', 'Child critique.\n'), args: ['write', 'src/App.tsx', `${WS}/body.md`], env: env(), steps: [{}, { args: ['latest', 'src/App.tsx'] }, { args: ['latest', 'src/App.tsx'], cwd: 'apps/b' }] },
+  { id: 'critique-write-monorepo-child', verb: 'critique-storage', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'body.md', 'Child critique.\n'), args: ['write', 'src/server.ts', `${WS}/body.md`], env: env(), steps: [{}, { args: ['latest', 'src/server.ts'] }, { args: ['latest', 'src/server.ts'], cwd: 'apps/b' }] },
 
   // ======================================================================
   // context-signals
@@ -832,65 +742,25 @@ const cases = [
   { id: 'question-headless-agent-start', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--start', '--payload', 'payload.json'], env: env({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }) },
   { id: 'question-wait-no-key', verb: 'serve-question', workspace: 'ctx-empty', args: ['--wait'], env: env() },
   { id: 'question-wait-no-server', verb: 'serve-question', workspace: 'ctx-empty', args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-wait-answer-ready', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: 'keep the type', hero: 'https://x/hero.webp', comp: '.platypus/mocks/decision/a.webp', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-wait-answer-reroll', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'reroll', steer: '', register: 'bolder' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-wait-answer-canon-followup', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'canon', steer: '', followup: true, buildPath: 'code', buildPathFlipped: true })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
+  { id: 'question-wait-answer-ready', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'cursor', steer: 'use opaque base64 cursor' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-wait-answer-raw', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.answer.json', 'not-json'); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-wait-flip', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/questions/k1.flip.json', JSON.stringify({ buildPath: 'comp' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-wait-page-closed', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-wait-hidden-tab-beat', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() - 30000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
-  // #1566: one hand unanswered past 30 minutes stops asking for reruns (exit 5); a younger hand still waits (exit 3).
   { id: 'question-wait-pending-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
   { id: 'question-wait-within-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now() })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 29 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
-  // A server restarted on the same hand (the server-gone path) restarts the clock.
   { id: 'question-wait-restarted-server-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 60 * 1000 })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 31 * 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
-  // A re-roll (fresh hand) on a server past the budget restarts the clock too.
   { id: 'question-wait-rerolled-hand-budget', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', lastBeat: Date.now(), startedAt: Date.now() - 31 * 60 * 1000 })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: [], pre: {}, startedAt: Date.now() - 60 * 1000 })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env() },
-  // --start ran in proj/ and recorded that root under the (isolated) home, so --wait from the workspace root still reaches the live round.
   { id: 'question-wait-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
   { id: 'question-stop-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['proj/.platypus/questions/**', '.oracle-home/.platypus/questions/**'] },
-  // The payload is read from the calling directory, the next round lands under the recorded root.
   { id: 'question-update-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['proj/.platypus/questions/k1.next.json'] },
-  // A comp-round pick collected from another directory still reads the recorded root's build state: APPROVED COMP, not CHOSEN COMP.
-  { id: 'question-wait-answer-decision-comp-recorded-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'proj/.platypus/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.platypus/mocks/decision/a.png' })); write(ws, 'proj/.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/comp-2.png'] })); write(ws, 'proj/.platypus/mocks/decision/a.png', 'png'); write(ws, 'proj/.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, 'proj/.platypus/mocks/comp-2.png', 'png'); write(ws, 'proj/.platypus/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, 'proj/.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.platypus/mocks/decision/a.png' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env() },
-  // --stop of a round in cwd leaves a pointer that names another project's round of the same key.
   { id: 'question-stop-keeps-other-root', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.oracle-home/.platypus/questions/k1.root.json', JSON.stringify({ root: path.join(ws, 'proj') })); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.oracle-home/.platypus/questions/**'] },
   { id: 'question-wait-dead-pid', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'http://127.0.0.1:1/', lastBeat: 1000 })), args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  // The decision-comp backstop: comps the live round declared (state.comps) that landed without a <comp>.json sidecar are named on every --wait return; b has its sidecar and c has not landed, so only a is named.
-  { id: 'question-wait-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png', '.platypus/mocks/decision/c.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/b.png', 'png'); write(ws, '.platypus/mocks/decision/b.png.json', JSON.stringify({ prompt: 'b' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-wait-answer-comp-sidecar-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/b.png', 'png'); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'a', steer: '', comp: '.platypus/mocks/decision/a.png', buildPath: 'comp', buildPathFlipped: false })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  // Provenance: a declared comp counts for the hand only when its bytes differ from the file that sat at the slot when the hand began (the hand file's `pre` fingerprints). a is still those bytes (sha256 of "png"), so it is named COMP STALE, not a missing sidecar; b never landed.
-  { id: 'question-wait-comp-stale', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'] })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ digest: '0000000000000000', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/decision/b.png'], pre: { '.platypus/mocks/decision/a.png': '8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c' } })); write(ws, '.platypus/mocks/decision/a.png', 'png'); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
-  // The render-check NEXT line prints once per hand: k1.render-check already holds this hand's id, so a later poll with a landed, sidecar-carrying decision comp stays quiet.
-  { id: 'question-wait-render-check-once', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png'] })); write(ws, '.platypus/questions/k1.hand.json', JSON.stringify({ id: 'h1', digest: '0000000000000000', comps: ['.platypus/mocks/decision/a.png'], pre: {} })); write(ws, '.platypus/questions/k1.render-check', 'h1'); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); }, args: ['--wait', '--key', 'k1', '--poll', '0'], env: env(), files: ['.platypus/questions/**'] },
-  // --update with a round that declares comps prints the NEXT visualize.md line; a code-led round (comp slots as flip reserve) does not.
-  { id: 'question-update-comps-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.platypus/mocks/decision/a.png' }, { id: 'b', kind: 'dealt', label: 'B', thesis: 'Two.', comp: '.platypus/mocks/decision/b.png' }], buildPath: { value: 'comp', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/*.hand.json'],
-    // The per-hand id mixes the clock and the pid, so it is masked.
-    normalize: [['("id":")[0-9a-f]{16}', 'g', '$1<HAND_ID>']] },
-  // Every card on a direction or surface page declares kind, and a challenger its catalogId among the dealt worlds: --update refuses the payload until it does.
-  { id: 'question-update-card-identity-missing', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.' }, { id: 'c', kind: 'challenger', catalogId: 'nope', label: 'C', thesis: 'Two.' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
-  { id: 'question-update-code-led-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', kind: 'assigned', label: 'A', thesis: 'One.', comp: '.platypus/mocks/decision/a.png' }], buildPath: { value: 'code', toggle: true } })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
-  // A comp-round payload serves comps that already exist, so --update prints no NEXT line.
-  { id: 'question-update-comps-landed-no-next', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, '.platypus/mocks/comp-a.png', 'png'); write(ws, '.platypus/mocks/comp-b.png', 'png'); write(ws, 'payload.json', JSON.stringify({ title: 'Pick', options: [{ id: 'a', label: 'A', thesis: 'One.', comp: '.platypus/mocks/comp-a.png' }, { id: 'b', label: 'B', thesis: 'Two.', comp: '.platypus/mocks/comp-b.png' }] })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env() },
-  // Card images already in the workspace are named by path and never fetched again; the one that is not there keeps its URL, and the line says what to do with it.
-  {
-    id: 'question-update-world-cards-in-workspace', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); for (const f of ['fixture-press-board.webp', 'fixture-press-hero.webp', 'fixture-signal-board.png']) write(ws, `.platypus/mocks/worlds/${f}`, 'card'); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/questions/roll.json', '.platypus/mocks/worlds/**'] },
-  // A roll record past its hour, and a surface roll (its challengers change topology under a committed identity), hand over no card: the NEXT line is the plain one.
-  { id: 'question-update-world-cards-expired', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify(DIRECTION_WITH_COMPS)); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'direction', key: 'k', reroll: 0, at: 1000, worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/mocks/worlds/**'] },
-  { id: 'question-update-world-cards-surface-roll', verb: 'serve-question', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...SURFACE_NO_COMPS, options: SURFACE_NO_COMPS.options.map((o) => ({ ...o, comp: `.platypus/mocks/decision/${o.id}.png` })) })); write(ws, '.platypus/questions/roll.json', JSON.stringify({ scope: 'surface', key: 'k', reroll: 0, at: Date.now(), worlds: WORLDS })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env({ PLATYPUS_IMAGE_GEN_FAKE: '1' }), files: ['.platypus/mocks/worlds/**'] },
-  // A comp-round pick (comp directly under .platypus/mocks/) is the approved comp, not decision option one.
-  { id: 'question-wait-answer-comp-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/comp-b-open-book.png'] })); write(ws, '.platypus/mocks/comp-b-open-book.png', 'png'); write(ws, '.platypus/mocks/comp-b-open-book.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'b', steer: '', comp: '.platypus/mocks/comp-b-open-book.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
-  // In the comp round, a pick of the decision comp build-phase recorded as option one is the approval too.
-  { id: 'question-wait-answer-decision-comp-in-round', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/build/state.json', JSON.stringify({ phase: 'comps', decisionComp: '.platypus/mocks/decision/a.png' })); write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/', comps: ['.platypus/mocks/decision/a.png', '.platypus/mocks/comp-2.png'] })); write(ws, '.platypus/mocks/decision/a.png', 'png'); write(ws, '.platypus/mocks/decision/a.png.json', JSON.stringify({ prompt: 'a' })); write(ws, '.platypus/mocks/comp-2.png', 'png'); write(ws, '.platypus/mocks/comp-2.png.json', JSON.stringify({ prompt: 'b' })); write(ws, '.platypus/questions/k1.answer.json', JSON.stringify({ optionId: 'one', steer: '', comp: '.platypus/mocks/decision/a.png' })); }, args: ['--wait', '--key', 'k1', '--poll', '2'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-stop-no-key', verb: 'serve-question', workspace: 'ctx-empty', args: ['--stop'], env: env() },
   { id: 'question-stop-nothing', verb: 'serve-question', workspace: 'ctx-empty', args: ['--stop', '--key', 'k1'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-stop-clears-files', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: 2147483000, port: 1, url: 'x' })); write(ws, '.platypus/questions/k1.answer.json', '{}'); write(ws, '.platypus/questions/k1.log', 'log\n'); }, args: ['--stop', '--key', 'k1'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-update-no-key', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--update', '--payload', 'payload.json'], env: env() },
   { id: 'question-update-empty-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ options: [] })), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-update-no-server', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(QUESTION_PAYLOAD)), args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
-  // A comp-led direction round with image generation (buildPath comp + toggle, canon exit present) owes a decision comp on every card, canon included, declined challengers excepted: --start refuses one that declares none before recording a hand or spawning a server, and --update refuses it before delivery.
-  { id: 'question-start-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify(DIRECTION_NO_COMPS)), args: ['--start', '--no-open', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
-  { id: 'question-update-direction-missing-comps', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => { write(ws, '.platypus/questions/k1.state.json', JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1/' })); write(ws, 'payload.json', JSON.stringify({ ...DIRECTION_NO_COMPS, options: DIRECTION_NO_COMPS.options.map((o) => (o.id === 'assigned' ? { ...o, comp: '.platypus/mocks/decision/assigned.png' } : o)) })); }, args: ['--update', '--key', 'k1', '--payload', 'payload.json'], env: env(), files: ['.platypus/questions/**'] },
   { id: 'question-payload-no-options', verb: 'serve-question', workspace: 'ctx-empty', setup: (ws) => write(ws, 'payload.json', JSON.stringify({ title: 'no options' })), args: ['--payload', 'payload.json', '--no-open'], env: env(), files: ['.platypus/questions/**'] },
 ];
 

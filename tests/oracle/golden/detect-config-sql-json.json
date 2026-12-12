@@ -1,0 +1,7 @@
+{
+  "stdout": "[\n  {\n    \"antipattern\": \"unbounded-select\",\n    \"name\": \"Unbounded SELECT or collection query\",\n    \"description\": \"Non-aggregate `SELECT` or ORM `findMany`/`all` query has no `LIMIT`/`take` bound. Add an explicit upper bound or cursor pagination.\",\n    \"severity\": \"warning\",\n    \"category\": \"data\",\n    \"file\": \"<WS>/src/db/query.sql\",\n    \"line\": 1,\n    \"snippet\": \"SELECT id, email FROM users WHERE status = 'active'\"\n  }\n]\n",
+  "stderr": "",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}
