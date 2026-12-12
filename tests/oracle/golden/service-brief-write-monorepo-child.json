@@ -1,0 +1,9 @@
+{
+  "stdout": "apps/b/.platypus/services/src-worker-ts.md\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {
+    "apps/b/.platypus/services/src-worker-ts.md": "---\nversion: 1\nslug: \"src-worker-ts\"\nprimary_target: \"src/worker.ts\"\nrelated_targets: []\n---\n\nChild brief.\n"
+  }
+}

@@ -30,7 +30,7 @@ const DETECTOR_CONFIG_KEYS: &[&str] = &[
     "ignoreRules",
     "ignoreFiles",
     "ignoreValues",
-    "designSystem",
+    "architecture",
     "advisoryRules",
 ];
 
@@ -301,21 +301,21 @@ fn merge_detector_config(
         out.insert("ignoreFiles".into(), Value::Array(vec![]));
         out.insert("ignoreValues".into(), Value::Array(vec![]));
     }
-    if let Some(ds) = seed.and_then(|s| obj_field(s, "designSystem")) {
-        out.insert("designSystem".into(), Value::Object(ds.clone()));
+    if let Some(ds) = seed.and_then(|s| obj_field(s, "architecture")) {
+        out.insert("architecture".into(), Value::Object(ds.clone()));
     }
     if let Some(Value::String(a)) = seed.and_then(|s| s.get("advisoryRules")) {
         if a == "include" || a == "exclude" {
             out.insert("advisoryRules".into(), Value::String(a.clone()));
         }
     }
-    if let Some(ds) = obj_field(&base, "designSystem") {
-        let mut merged = obj_field(&out, "designSystem").cloned().unwrap_or_default();
+    if let Some(ds) = obj_field(&base, "architecture") {
+        let mut merged = obj_field(&out, "architecture").cloned().unwrap_or_default();
         merged.insert(
             "enabled".into(),
             Value::Bool(ds.get("enabled") != Some(&Value::Bool(false))),
         );
-        out.insert("designSystem".into(), Value::Object(merged));
+        out.insert("architecture".into(), Value::Object(merged));
     }
     if let Some(Value::String(a)) = base.get("advisoryRules") {
         if a == "include" || a == "exclude" {
@@ -432,7 +432,7 @@ fn status_report(rt: &Runtime, cwd: &str) -> String {
         }
     };
     let mut lines = vec![
-        "Platypus design hook".to_string(),
+        "Platypus architecture hook".to_string(),
         format!(
             "  state:        {}",
             if cfg.enabled { "enabled" } else { "disabled" }
@@ -513,7 +513,7 @@ fn set_enabled(rt: &Runtime, cwd: &str, value: bool) -> Result<String, String> {
     let target = write_hook_config(rt, cwd, &config, false)?;
     if !value {
         return Ok(format!(
-            "Design hook disabled for this project (wrote {}).",
+            "Architecture hook disabled for this project (wrote {}).",
             rel_or(rt, cwd, &target)
         ));
     }
@@ -524,7 +524,7 @@ fn set_enabled(rt: &Runtime, cwd: &str, value: bool) -> Result<String, String> {
     let hermes_wired = hermes_hook_is_wired(rt);
     let mut parts = vec![
         format!(
-            "Design hook enabled for this project (wrote {}).",
+            "Architecture hook enabled for this project (wrote {}).",
             rel_or(rt, cwd, &target)
         ),
         format!(
@@ -543,7 +543,7 @@ fn set_enabled(rt: &Runtime, cwd: &str, value: bool) -> Result<String, String> {
             repaired.already.join(", ")
         ));
     } else if hermes_wired {
-        parts.push("Hermes design hook plugin is already enabled.".to_string());
+        parts.push("Hermes architecture hook plugin is already enabled.".to_string());
     } else if repaired.skipped.is_empty() {
         parts.push("No installed provider skill folders found to repair.".to_string());
     }
@@ -567,7 +567,7 @@ fn set_enabled(rt: &Runtime, cwd: &str, value: bool) -> Result<String, String> {
     if !hermes_wired && !HOOK_MANIFEST_TARGETS.iter().any(|target| target.provider != ".gemini" && target_is_wired(rt, cwd, target)) {
         let user_dir = platypus_context::context_cli::claude_config_dir(&rt.proc_cwd, &rt.env);
         parts.push(format!(
-            "No design harness is wired. Checked Claude Code project skill {} and user launcher {}. Install the skill for your harness or fix the skipped settings, then run platypus hooks on.",
+            "No harness is wired. Checked Claude Code project skill {} and user launcher {}. Install the skill for your harness or fix the skipped settings, then run platypus hooks on.",
             jsp::join(&[cwd, ".claude/skills/platypus"]),
             jsp::join(&[&user_dir, "skills/platypus/scripts/platypus"]),
         ));
@@ -1126,7 +1126,7 @@ fn add_ignore_value(rt: &Runtime, cwd: &str, args: &[String]) -> Result<String, 
         } else {
             format!("{cmd} hooks ignore-rule {}", parsed.rule)
         };
-        return Err(format!("Wildcard value ignores must be scoped with --file <glob>, e.g. {cmd} hooks ignore-value design-system-font-size \"*\" --file \"src/widget.js\". To suppress the rule project-wide use {project_wide}."));
+        return Err(format!("Wildcard value ignores must be scoped with --file <glob>, e.g. {cmd} hooks ignore-value no-raw-sql \"*\" --file \"src/db.ts\". To suppress the rule project-wide use {project_wide}."));
     }
     // JS: refuse inert exact entries — a value the extractor can never
     // produce for this rule would silently match nothing (upstream be87f5eb,
@@ -1257,7 +1257,7 @@ fn reset(rt: &Runtime, cwd: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !removed.is_empty() {
         parts.push(format!(
-            "Reset design hook config and cache (removed: {}).",
+            "Reset architecture hook config and cache (removed: {}).",
             removed.join(", ")
         ));
     }

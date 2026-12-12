@@ -4,6 +4,6 @@
   "exit": 0,
   "signal": null,
   "files": {
-    ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreFiles\": [\n      \"src/components/**\"\n    ]\n  }\n}\n"
+    ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreFiles\": [\n      \"src/routes/**\"\n    ]\n  }\n}\n"
   }
 }

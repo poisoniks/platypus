@@ -48,10 +48,10 @@ describe('token budget', () => {
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-budget-project-'));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-budget-home-'));
     try {
-      fs.mkdirSync(path.join(project, 'src'));
-      fs.writeFileSync(path.join(project, 'PRODUCT.md'), '# Product\n\n<!-- platypus:product-schema 2 -->\n\n## Platform\n\nweb\n\n## Users\n\nShop owners who check orders between customers.\n');
-      fs.writeFileSync(path.join(project, 'DESIGN.md'), '---\nname: Ledger\ncolors:\n  ink: "#1a1a1a"\n---\n\n# Ledger\n\nQuiet paper and ink.\n');
-      fs.writeFileSync(path.join(project, 'src', 'index.html'), '<main><h1>Orders</h1></main>\n');
+      fs.mkdirSync(path.join(project, 'db'));
+      fs.writeFileSync(path.join(project, 'SYSTEM.md'), '# System\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## Purpose\nOrder processing API for merchants.\n');
+      fs.writeFileSync(path.join(project, 'ARCHITECTURE.md'), '---\ntopology: monolith\n---\n\n# Architecture\n\nREST endpoints and Postgres ledger.\n');
+      fs.writeFileSync(path.join(project, 'db', 'schema.sql'), 'CREATE TABLE orders (id BIGINT PRIMARY KEY);\n');
       spawnSync('git', ['init', '-q'], { cwd: project });
       const env = {
         PATH: process.env.PATH, HOME: home, USERPROFILE: home, PLATYPUS_SKILL_DIR: path.join(ROOT, 'skill'),
@@ -63,10 +63,10 @@ describe('token budget', () => {
       const context = run(['context']);
       assert.equal(context.status, 0, context.stderr);
       assert.ok(bytes(context.stdout) <= BUDGET.cli.context, `context printed ${bytes(context.stdout)} bytes, over its ${BUDGET.cli.context}-byte cap:\n${context.stdout}`);
-      const targeted = run(['context', '--target', 'src/index.html']);
+      const targeted = run(['context', '--target', 'db/schema.sql']);
       assert.equal(targeted.status, 0, targeted.stderr);
       assert.ok(bytes(targeted.stdout) <= BUDGET.cli['context-target'], `context --target printed ${bytes(targeted.stdout)} bytes, over its ${BUDGET.cli['context-target']}-byte cap:\n${targeted.stdout}`);
-      const event = JSON.stringify({ session_id: 's', cwd: project, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_use_id: 't1', tool_input: { file_path: path.join(project, 'src', 'index.html') } });
+      const event = JSON.stringify({ session_id: 's', cwd: project, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_use_id: 't1', tool_input: { file_path: path.join(project, 'db', 'schema.sql') } });
       const hook = run(['hook'], event);
       assert.ok(bytes(hook.stdout) > 0, 'the hook printed nothing for a clean edit');
       assert.ok(bytes(hook.stdout) <= BUDGET.cli['hook-clean'], `a clean hook pass printed ${bytes(hook.stdout)} bytes, over its ${BUDGET.cli['hook-clean']}-byte cap:\n${hook.stdout}`);

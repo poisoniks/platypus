@@ -1,0 +1,7 @@
+{
+  "stdout": "---\nversion: 1\nslug: \"apps-a-src-server-ts\"\nprimary_target: \"apps/a/src/server.ts\"\nrelated_targets: []\n---\n\n# Service brief: A, written from the repo root\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

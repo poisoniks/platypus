@@ -1,0 +1,7 @@
+{
+  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook scanned db/schema.sql. No deterministic architecture issues found. That does not mean the architecture is sound: keep following SYSTEM.md, ARCHITECTURE.md, and the platypus skill guidance.\"}}",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

@@ -1,4 +1,7 @@
 {
   "name": "b",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "express": "^4.21.0"
+  }
 }

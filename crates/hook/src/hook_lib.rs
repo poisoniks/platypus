@@ -19,7 +19,6 @@ use platypus_detect::config::{
 pub use platypus_detect::config::{
     match_configured_extension, merge_extensions, normalize_extension_entries, ExtensionEntry,
 };
-use platypus_detect::design_system::{load_design_system_for_cwd, resolve_design_md_path, resolve_design_sidecar_path, DesignSystem};
 use platypus_detect::detect_text::{detect_text, TextOptions};
 use platypus_detect::engines::ScanOptions;
 use once_cell::sync::Lazy;
@@ -33,22 +32,43 @@ use crate::util::{
 
 pub const ENVELOPE_PREFIX: &str = "[platypus@1]";
 
-pub const ALLOWED_EXTS: &[&str] = &[
-    ".tsx", ".jsx", ".html", ".htm", ".vue", ".svelte", ".astro", ".css", ".scss", ".sass",
-    ".less", ".ts", ".js",
-];
+/// Plain backend source scripts: gated behind `uses_platypus` (`.platypus/`,
+/// `SYSTEM.md`, or `ARCHITECTURE.md` in scope).
+pub const PLAIN_SCRIPT_EXTS: &[&str] = &[".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".py"];
 
-/// Plain scripts: mostly not UI (a server, a CLI, a config file), so the hook
-/// scans them only in a project that uses Platypus (#1237). Markup, style
-/// and component files are UI wherever they are.
-pub const PLAIN_SCRIPT_EXTS: &[&str] = &[".ts", ".js"];
+const BACKEND_CONTRACT_EXTS: &[&str] = &[".sql", ".prisma", ".graphql", ".gql"];
 
-/// Whether `root` uses Platypus: a PRODUCT.md or DESIGN.md where context
-/// resolution looks (the root, `.agents/context`, `docs`), or an `.platypus`
-/// folder, at `root` or at the project and repo roots context resolution
-/// inherits from (a monorepo app with its own package.json takes the
-/// workspace root's DESIGN.md). A few stats, then one project resolution,
-/// paid only for a plain script.
+/// Backend contracts, schemas, container definitions, and env templates that are
+/// always in scope for backend hook scans without requiring `SYSTEM.md`/`ARCHITECTURE.md`.
+pub fn is_backend_contract_or_infra(file_path: &str) -> bool {
+    let base = js::to_lower_case(&jsp::basename(file_path));
+    let ext = js::to_lower_case(&jsp::extname(file_path));
+    if BACKEND_CONTRACT_EXTS.contains(&ext.as_str()) {
+        return true;
+    }
+    if matches!(base.as_str(), ".env.example" | ".env.sample" | ".env.template") {
+        return true;
+    }
+    if base.starts_with("dockerfile")
+        || base.starts_with("containerfile")
+        || matches!(ext.as_str(), ".dockerfile" | ".containerfile")
+    {
+        return true;
+    }
+    (base.starts_with("openapi") || base.starts_with("swagger"))
+        && matches!(ext.as_str(), ".yaml" | ".yml" | ".json")
+}
+
+/// Whether `file_path` is a default in-scope backend target (either a plain
+/// script gated later by `plain_script_out_of_scope` or a contract/schema/infra file).
+pub fn is_backend_target_path(file_path: &str) -> bool {
+    let ext = js::to_lower_case(&jsp::extname(file_path));
+    PLAIN_SCRIPT_EXTS.contains(&ext.as_str()) || is_backend_contract_or_infra(file_path)
+}
+
+/// Whether `root` uses Platypus: `SYSTEM.md` or `ARCHITECTURE.md` where
+/// context resolution looks (the root, `.agents/context`, `docs`), or a `.platypus`
+/// folder, at `root` or at the project and repo roots context resolution inherits from.
 pub fn uses_platypus(root: &str, env: &HashMap<String, String>) -> bool {
     if marks_platypus(root) {
         return true;
@@ -65,24 +85,25 @@ pub fn uses_platypus(root: &str, env: &HashMap<String, String>) -> bool {
 }
 
 fn marks_platypus(root: &str) -> bool {
-    use platypus_context::context::{DESIGN_NAMES, FALLBACK_DIRS, PRODUCT_NAMES};
+    use platypus_context::context::{ARCHITECTURE_NAMES, FALLBACK_DIRS, SYSTEM_NAMES};
     if exists(&jsp::join(&[root, ".platypus"])) {
         return true;
     }
     std::iter::once(root.to_string())
         .chain(FALLBACK_DIRS.iter().map(|d| jsp::join(&[root, d])))
-        .any(|dir| PRODUCT_NAMES.iter().chain(DESIGN_NAMES.iter()).any(|name| exists(&jsp::join(&[&dir, name]))))
+        .any(|dir| {
+            SYSTEM_NAMES
+                .iter()
+                .chain(ARCHITECTURE_NAMES.iter())
+                .any(|name| exists(&jsp::join(&[&dir, name])))
+        })
 }
 
-/// False for a plain script (not claimed by a configured extension) in a
+/// False for a plain backend script (not claimed by a configured extension) in a
 /// project that does not use Platypus.
 pub fn plain_script_out_of_scope(ext: &str, configured: bool, root: &str, env: &HashMap<String, String>) -> bool {
     !configured && PLAIN_SCRIPT_EXTS.contains(&ext) && !uses_platypus(root, env)
 }
-
-pub const ACK_EXTS: &[&str] = &[
-    ".tsx", ".jsx", ".html", ".htm", ".vue", ".svelte", ".astro", ".css", ".scss", ".sass", ".less",
-];
 
 const WS: &str = platypus_core::js::WS;
 
@@ -112,6 +133,10 @@ re!(
 
 
 pub fn is_sensitive_path(p: &str) -> bool {
+    let base = js::to_lower_case(&jsp::basename(p));
+    if matches!(base.as_str(), ".env.example" | ".env.sample" | ".env.template") {
+        return false;
+    }
     SENSITIVE_PATH_RE.is_match(p)
 }
 
@@ -168,7 +193,7 @@ const CACHE_MAX_SESSIONS: usize = 8;
 pub const EDIT_COUNT_THRESHOLD: u64 = 6;
 pub const MAX_SCAN_TARGETS: usize = 6;
 pub const STOP_MAX_FILES: usize = 20;
-const STEER_LINE: &str = "That does not mean the design is good: keep following the project design system and the platypus skill guidance.";
+const STEER_LINE: &str = "That does not mean the architecture is sound: keep following SYSTEM.md, ARCHITECTURE.md, and the platypus skill guidance.";
 
 // ── paths ─────────────────────────────────────────────────────────────────
 
@@ -336,9 +361,17 @@ pub fn resolve_project_cwd(
 
 /// JS: looksLikeProjectRoot(dir)
 pub fn looks_like_project_root(dir: &str) -> bool {
-    [".git", "package.json", ".platypus"]
-        .iter()
-        .any(|m| exists(&jsp::join(&[dir, m])))
+    [
+        ".git",
+        "package.json",
+        "pyproject.toml",
+        "requirements.txt",
+        "SYSTEM.md",
+        "ARCHITECTURE.md",
+        ".platypus",
+    ]
+    .iter()
+    .any(|m| exists(&jsp::join(&[dir, m])))
 }
 
 /// JS: resolveCacheCwd(primaryFile, sessionCwd)
@@ -394,45 +427,6 @@ pub fn resolve_stop_cwd(rt: &Runtime, session_cwd: &str, session_id: &str) -> St
     session_cwd.to_string()
 }
 
-/// A project's declared platform, and the repo root a web-file check stops at.
-#[derive(Clone)]
-pub struct ProjectPlatform {
-    pub platform: Option<String>,
-    repo_root: String,
-}
-
-impl ProjectPlatform {
-    pub fn is_native(&self) -> bool {
-        is_native_platform(self.platform.as_deref())
-    }
-
-    /// Whether the hook leaves `file` alone: native source in a native
-    /// project. Web code there is still scanned, as context treats a web
-    /// target (#1644).
-    pub fn skips(&self, file: &str) -> bool {
-        self.is_native() && !platypus_context::context::is_web_target(file, &self.repo_root)
-    }
-}
-
-/// JS: resolveProjectPlatform(cwd) — `extractPlatform(loadContext(cwd).product)`.
-/// Only the platform is observable, so this reads PRODUCT.md through the same
-/// resolution and skips loadContext's surface-brief and visual-implementation
-/// work.
-pub fn resolve_project_platform(rt: &Runtime, cwd: &str) -> ProjectPlatform {
-    let options = platypus_context::target_args::TargetOptions::default();
-    let resolved = platypus_context::context::resolve_context(cwd, &options, &rt.env);
-    let product = resolved.product_path.as_deref().and_then(safe_read);
-    ProjectPlatform {
-        platform: platypus_context::context::extract_platform(product.as_deref()),
-        repo_root: resolved.repo_root,
-    }
-}
-
-/// JS: isNativePlatform(platform)
-pub fn is_native_platform(platform: Option<&str>) -> bool {
-    matches!(platform, Some("ios" | "android" | "adaptive"))
-}
-
 // ── config ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]
@@ -448,7 +442,7 @@ pub struct HookConfig {
     pub enabled: bool,
     pub quiet: bool,
     pub audit_log: Option<String>,
-    pub design_system_enabled: bool,
+    pub architecture_enabled: bool,
     pub ignore_rules: Vec<String>,
     pub ignore_files: Vec<String>,
     pub ignore_values: Vec<IgnoreValueEntry>,
@@ -464,7 +458,7 @@ impl Default for HookConfig {
             enabled: true,
             quiet: false,
             audit_log: None,
-            design_system_enabled: true,
+            architecture_enabled: true,
             ignore_rules: vec![],
             ignore_files: vec![],
             ignore_values: vec![],
@@ -539,8 +533,8 @@ fn apply_detector_config_source(config: &mut HookConfig, raw: Option<&Map<String
             config.advisory_rules = s.clone();
         }
     }
-    if let Some(ds) = obj_field(raw, "designSystem") {
-        config.design_system_enabled = ds.get("enabled") != Some(&Value::Bool(false));
+    if let Some(ds) = obj_field(raw, "architecture") {
+        config.architecture_enabled = ds.get("enabled") != Some(&Value::Bool(false));
     }
     if let Some(Value::Array(list)) = raw.get("ignoreRules") {
         let all = config
@@ -1005,7 +999,7 @@ pub fn touch_file(cache: &mut Cache, session_id: &str, file_path: &str) {
 /// JS: suppressionNotice(filePath)
 pub fn suppression_notice(rt: &Runtime, file_path: &str) -> String {
     format!(
-        "{ENVELOPE_PREFIX} Suppressing further design hints on {file_path}. More than {EDIT_COUNT_THRESHOLD} edits in this session reached. Run {} audit to revisit.",
+        "{ENVELOPE_PREFIX} Suppressing further architecture hints on {file_path}. More than {EDIT_COUNT_THRESHOLD} edits in this session reached. Run {} audit to revisit.",
         rt.platypus_command
     )
 }
@@ -1563,7 +1557,7 @@ fn render_template_with_shown(
     let remaining = total - shown.len();
 
     let header = format!(
-        "{ENVELOPE_PREFIX} Design hook findings requiring review in {display} ({total} issue(s)):"
+        "{ENVELOPE_PREFIX} Architecture hook findings requiring review in {display} ({total} issue(s)):"
     );
     let mut seen_rules: Vec<String> = Vec::new();
     let lines: Vec<String> = shown
@@ -1725,7 +1719,7 @@ pub fn render_grouped_template_with_shown(
     let cwd = opts.cwd.clone().unwrap_or_else(|| rt.proc_cwd.clone());
     let total: usize = real.iter().map(|(_, g)| g.findings.len()).sum();
     let header = format!(
-        "{ENVELOPE_PREFIX} Design hook findings requiring review across {} files ({total} issue(s)):",
+        "{ENVELOPE_PREFIX} Architecture hook findings requiring review across {} files ({total} issue(s)):",
         real.len()
     );
     let mut entries: Vec<(String, Option<(usize, usize)>)> = Vec::new();
@@ -1829,7 +1823,7 @@ fn clamp_grouped_to_budget(
 /// JS: renderCleanAck(filePath, opts)
 pub fn render_clean_ack(rt: &Runtime, file_path: &str, cwd: &str) -> String {
     let display = relativize(rt, file_path, cwd);
-    format!("{ENVELOPE_PREFIX} Design hook scanned {display}. No deterministic design-quality issues found. {STEER_LINE}")
+    format!("{ENVELOPE_PREFIX} Architecture hook scanned {display}. No deterministic architecture issues found. {STEER_LINE}")
 }
 
 /// JS: renderPendingAck(filePath, knownFindings, opts)
@@ -1842,66 +1836,91 @@ pub fn render_pending_ack(rt: &Runtime, file_path: &str, known: &[String], cwd: 
     } else {
         String::new()
     };
-    format!("{ENVELOPE_PREFIX} Design hook scanned {display}. Still has {count} finding(s) flagged earlier this session ({sample}{more}). Handle them before finalizing — the previous reminder still applies.")
+    format!("{ENVELOPE_PREFIX} Architecture hook scanned {display}. Still has {count} finding(s) flagged earlier this session ({sample}{more}). Handle them before finalizing — the previous reminder still applies.")
 }
 
 /// JS: shouldEmitAckForFile(filePath, config)
 pub fn should_emit_ack_for_file(file_path: &str, config: &HookConfig) -> bool {
-    let ext = js::to_lower_case(&jsp::extname(file_path));
-    if ACK_EXTS.contains(&ext.as_str()) {
-        return true;
-    }
-    match_configured_extension(file_path, &config.extensions)
-        .map(|c| c.engine == "html")
-        .unwrap_or(false)
+    is_backend_contract_or_infra(file_path)
+        || match_configured_extension(file_path, &config.extensions).is_some()
 }
 
-/// The detector option object the hook builds (`{ designSystem? }`).
+/// The detector option object the hook builds (`{ architecture? }`).
 #[derive(Default, Clone)]
 pub struct HookScanOptions {
     pub rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
-    pub design_system: Option<Rc<DesignSystem>>,
-    /// `ScanOptions::ignored_linked_stylesheet`, from the hook's
-    /// `detector.ignoreFiles`.
+    pub md_newer_than_json: bool,
     pub ignored_linked_stylesheet: Option<Rc<dyn Fn(&str) -> bool>>,
 }
 
 impl HookScanOptions {
     pub fn md_newer_than_json(&self) -> bool {
-        self.design_system
-            .as_ref()
-            .map(|d| d.md_newer_than_json)
-            .unwrap_or(false)
+        self.md_newer_than_json
     }
     pub fn to_scan_options(&self) -> ScanOptions {
         ScanOptions {
             inline_ignores: true,
-            design_system: self.design_system.clone(),
+            design_system: None,
             profile: None,
             rule_pack: self.rule_pack,
         }
     }
 }
 
-/// JS: designSystemOptions(config, detector, projectCwd)
-pub fn design_system_options(config: &HookConfig, project_cwd: &str) -> HookScanOptions {
-    if !config.design_system_enabled {
+fn resolve_architecture_doc_path(dir: &str) -> Option<(String, String)> {
+    use platypus_context::context::{ARCHITECTURE_NAMES, FALLBACK_DIRS};
+    for rel_dir in std::iter::once("").chain(FALLBACK_DIRS.iter().copied()) {
+        let search_dir = if rel_dir.is_empty() {
+            dir.to_string()
+        } else {
+            jsp::join(&[dir, rel_dir])
+        };
+        for name in ARCHITECTURE_NAMES {
+            let p = jsp::join(&[&search_dir, name]);
+            if exists(&p) {
+                return Some((p, search_dir));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_architecture_sidecar_path(root: &str, context_dir: &str) -> Option<String> {
+    platypus_context::staleness::architecture_sidecar_candidates_for(root, Some(context_dir))
+        .into_iter()
+        .find(|p| exists(p))
+}
+
+fn mtime_nanos(path: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
+
+fn architecture_md_newer(root: &str) -> bool {
+    let Some((doc_path, ctx_dir)) = resolve_architecture_doc_path(root) else {
+        return false;
+    };
+    let Some(sidecar_path) = resolve_architecture_sidecar_path(root, &ctx_dir) else {
+        return false;
+    };
+    match (mtime_nanos(&doc_path), mtime_nanos(&sidecar_path)) {
+        (Some(md), Some(js)) => md > js,
+        _ => false,
+    }
+}
+
+pub fn architecture_options(config: &HookConfig, project_cwd: &str) -> HookScanOptions {
+    if !config.architecture_enabled {
         return HookScanOptions::default();
     }
     HookScanOptions {
-        design_system: load_design_system_for_cwd(project_cwd).map(Rc::new),
+        md_newer_than_json: architecture_md_newer(project_cwd),
         ..HookScanOptions::default()
     }
 }
 
-/// Resolve design rules for the edited workspace without moving hook state,
-/// and waive the linked stylesheets `detector.ignoreFiles` covers, matched
-/// like the edited file ([`is_ignored_file`]).
-/// The design documents a Stop pass under `root` reads: the DESIGN.md and
-/// sidecar of the project root and of the repo root, resolved the way
-/// [`design_system_options_for_file`] resolves them. The turn-end claim keys
-/// on them, so a turn that only edited an inherited DESIGN.md is a new pass.
-pub fn stop_design_inputs(rt: &Runtime, root: &str) -> Vec<String> {
+/// The architecture documents a Stop pass under `root` reads: ARCHITECTURE.md
+/// and its sidecar in the project root and repo root.
+pub fn stop_architecture_inputs(rt: &Runtime, root: &str) -> Vec<String> {
     let project = platypus_context::context::resolve_project(
         root,
         &platypus_context::target_args::TargetOptions::default(),
@@ -1909,11 +1928,11 @@ pub fn stop_design_inputs(rt: &Runtime, root: &str) -> Vec<String> {
     );
     let mut out = Vec::new();
     for dir in [&project.project_root, &project.repo_root] {
-        if let Some(doc) = resolve_design_md_path(dir) {
-            if !out.contains(&doc.path) {
-                out.push(doc.path.clone());
+        if let Some((doc_path, ctx_dir)) = resolve_architecture_doc_path(dir) {
+            if !out.contains(&doc_path) {
+                out.push(doc_path);
             }
-            if let Some(sidecar) = resolve_design_sidecar_path(dir, &doc.context_dir) {
+            if let Some(sidecar) = resolve_architecture_sidecar_path(dir, &ctx_dir) {
                 if !out.contains(&sidecar) {
                     out.push(sidecar);
                 }
@@ -1923,176 +1942,27 @@ pub fn stop_design_inputs(rt: &Runtime, root: &str) -> Vec<String> {
     out
 }
 
-const NON_UI_DIR_SEGMENTS: &[&str] = &[
-    "test", "tests", "__test__", "__tests__", "spec", "specs", "e2e", "playwright", "cypress",
-    "fixture", "fixtures", "__fixtures__", "mock", "mocks", "__mocks__",
-    "testdata", "test-data", "stubs", "snapshots", "__snapshots__", "golden", "goldens", "oracle",
-    "script", "scripts", "bin", "tools", "tooling", "migrations", "seeds", "tasks", "xtask",
-    "bench", "benchmarks", "evals",
-];
-
-// Matches lowercase HTML/SVG markup tags (not preceded by an identifier char,
-// so TypeScript generics like `Promise<Article>` or `Array<Header>` do not
-// match), custom uppercase JSX component tags (self-closing `<Box ... />`,
-// JSX attributes `<Card title=...>`, spread `<Box {...p}>`, closing `</Box>`,
-// or fragments `</>`), React/JSX runtime element builders, CSS-in-JS template
-// tags, or DOM creation/HTML-injection APIs.
-re!(
-    RENDERED_MARKUP_OR_UI_STYLE_RE,
-    r"(?:^|[^A-Za-z0-9_$])<(?:!(?i:doctype)\b|(?:html|head|body|main|section|article|aside|header|footer|nav|div|span|h[1-6]|button|input|form|label|select|textarea|ul|ol|li|table|thead|tbody|tr|td|th|img|svg|canvas|video|audio|iframe|dialog|details|summary|style|link)(?:[\s>/]|$)|[ap](?:\s+[a-z][a-z0-9-]*\s*=|>[^<]*</[ap]>)|[A-Z][A-Za-z0-9_$.]*(?:[^>]*/>|\s+(?:[A-Za-z_$][A-Za-z0-9_$-]*\s*=|\{\s*\.\.\.)))|</(?:[A-Z][A-Za-z0-9_$.]*\s*)?>|(?:\bReact\.createElement\s*\(|\b(?:createElement|jsx|jsxs)\s*\(|\bstyled(?:\.[A-Za-z]+|\s*\()|\b(?:createGlobalStyle|injectGlobal|css|html|keyframes)\s*`|\bdocument\.createElement\s*\(|\.(?:innerHTML|outerHTML)\s*=|\binsertAdjacentHTML\s*\(|\bcustomElements\.define\s*\(|\battachShadow\s*\()"
-);
-
-re!(
-    TYPED_STYLE_TAG_RE,
-    r"\b(?:css|createGlobalStyle|injectGlobal|keyframes|html)\s*<"
-);
-
-/// Matches typed CSS-in-JS / HTML tagged template literals such as
-/// `css<Props>\`...\``, `css<{ active: boolean }>\`...\``, or
-/// `createGlobalStyle<Theme>\`...\``, using the same balanced `<...>` scan
-/// (ignoring `=>`) as `crates/detect/src/detect_text.rs`.
-fn has_typed_style_template(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    for m in TYPED_STYLE_TAG_RE.find_iter(text) {
-        let mut cursor = m.end() - 1; // points at '<'
-        let mut depth = 0i64;
-        while cursor < bytes.len() {
-            let b = bytes[cursor];
-            if b == b'<' {
-                depth += 1;
-            } else if b == b'>' && cursor > 0 && bytes[cursor - 1] != b'=' {
-                depth -= 1;
-            }
-            cursor += 1;
-            if depth == 0 {
-                break;
-            }
-        }
-        if depth != 0 {
-            continue;
-        }
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if bytes.get(cursor) == Some(&b'`') {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_non_ui_path(rel_posix: &str) -> bool {
-    let lower = rel_posix.to_ascii_lowercase();
-    let mut parts = lower.split('/').peekable();
-    let mut base = "";
-    while let Some(seg) = parts.next() {
-        if parts.peek().is_none() {
-            base = seg;
-        } else if NON_UI_DIR_SEGMENTS.contains(&seg) {
-            return true;
-        }
-    }
-    if base.contains(".test.")
-        || base.contains(".spec.")
-        || base.contains(".e2e.")
-        || base.contains("_test.")
-        || base.contains("_spec.")
-        || base.contains(".fixture.")
-        || base.contains(".mock.")
-        || base.contains(".stub.")
-        || base.contains(".snap.")
-        || base.starts_with("test_")
-        || base.starts_with("spec_")
-        || base.starts_with("conftest.")
-        || base.starts_with("setuptests.")
-        || base.starts_with("test-utils.")
-        || base.starts_with("testutils.")
-        || base.starts_with("test-helpers.")
-        || base.starts_with("testhelpers.")
-        || base.starts_with("gruntfile.")
-        || base.starts_with("gulpfile.")
-        || base.ends_with(".config.js")
-        || base.ends_with(".config.ts")
-        || base.ends_with(".config.mjs")
-        || base.ends_with(".config.cjs")
-    {
-        return true;
-    }
-    false
-}
-
-/// Whether `file_path` is a UI file eligible for `design-system-*` rules.
-/// Skips tests, scripts, fixtures, native packages, non-UI packages, and plain
-/// `.ts`/`.js` files that contain no rendered markup or CSS-in-JS. Reuses
-/// `platypus_context::context::package_ui_kind` for native and UI-framework
-/// detection.
-pub fn is_ui_file_for_design_system(
+pub fn architecture_options_for_file(
     rt: &Runtime,
+    config: &HookConfig,
     project_cwd: &str,
-    repo_root: &str,
     file_path: &str,
-    content: Option<&str>,
-) -> bool {
-    let rel = relativize(rt, file_path, project_cwd);
-    if is_non_ui_path(&rel) {
-        return false;
-    }
-    let ext = js::to_lower_case(&jsp::extname(file_path));
-    if matches!(
-        ext.as_str(),
-        ".html" | ".htm" | ".vue" | ".svelte" | ".astro" | ".css" | ".scss" | ".sass" | ".less"
-    ) {
-        return true;
-    }
-    if matches!(ext.as_str(), ".tsx" | ".jsx") {
-        let kind = platypus_context::context::package_ui_kind(file_path, repo_root);
-        return kind != platypus_context::context::PackageUiKind::Native;
-    }
-    if matches!(ext.as_str(), ".ts" | ".js" | ".mjs" | ".cjs") {
-        let kind = platypus_context::context::package_ui_kind(file_path, repo_root);
-        if matches!(
-            kind,
-            platypus_context::context::PackageUiKind::Native
-                | platypus_context::context::PackageUiKind::NonUi
-        ) {
-            return false;
-        }
-        let owned;
-        let text = match content {
-            Some(c) => c,
-            None => {
-                owned = safe_read(file_path).unwrap_or_default();
-                owned.as_str()
-            }
+) -> HookScanOptions {
+    architecture_options_for_file_content(rt, config, project_cwd, file_path, None)
+}
+
+pub fn architecture_options_for_file_content(
+    rt: &Runtime,
+    config: &HookConfig,
+    project_cwd: &str,
+    file_path: &str,
+    _content: Option<&str>,
+) -> HookScanOptions {
+    if !config.architecture_enabled {
+        return HookScanOptions {
+            rule_pack: rt.rule_pack,
+            ..HookScanOptions::default()
         };
-        return RENDERED_MARKUP_OR_UI_STYLE_RE.is_match(text) || has_typed_style_template(text);
-    }
-    true
-}
-
-pub fn design_system_options_for_file(
-    rt: &Runtime,
-    config: &HookConfig,
-    project_cwd: &str,
-    file_path: &str,
-) -> HookScanOptions {
-    design_system_options_for_file_content(rt, config, project_cwd, file_path, None)
-}
-
-pub fn design_system_options_for_file_content(
-    rt: &Runtime,
-    config: &HookConfig,
-    project_cwd: &str,
-    file_path: &str,
-    content: Option<&str>,
-) -> HookScanOptions {
-    let ignored_linked_stylesheet: Option<Rc<dyn Fn(&str) -> bool>> = {
-        let (proc_cwd, globs, cwd) =
-            (rt.proc_cwd.clone(), config.ignore_files.clone(), project_cwd.to_string());
-        Some(Rc::new(move |path: &str| is_ignored_file(&proc_cwd, path, &cwd, &globs)))
-    };
-    if !config.design_system_enabled {
-        return HookScanOptions { rule_pack: rt.rule_pack, ignored_linked_stylesheet, ..HookScanOptions::default() };
     }
     let project = platypus_context::context::resolve_project(
         project_cwd,
@@ -2101,17 +1971,15 @@ pub fn design_system_options_for_file_content(
         },
         &rt.env,
     );
-    if !is_ui_file_for_design_system(rt, project_cwd, &project.repo_root, file_path, content) {
-        return HookScanOptions { rule_pack: rt.rule_pack, ignored_linked_stylesheet, ..HookScanOptions::default() };
-    }
-    // A local DESIGN.md owns the scope even if it has no usable frontmatter.
-    // Fall back only when the app has no document, never to a sibling app.
-    let root = if resolve_design_md_path(&project.project_root).is_some() {
+    let root = if resolve_architecture_doc_path(&project.project_root).is_some() {
         &project.project_root
     } else {
         &project.repo_root
     };
-    HookScanOptions { rule_pack: rt.rule_pack, ignored_linked_stylesheet, ..design_system_options(config, root) }
+    HookScanOptions {
+        rule_pack: rt.rule_pack,
+        ..architecture_options(config, root)
+    }
 }
 
 /// The detector the hook drives: the text engine from `platypus-detect`.
@@ -2122,7 +1990,7 @@ pub fn detector_detect_text(
 ) -> Vec<Finding> {
     let opts = TextOptions {
         profile: None,
-        design_system: scan.design_system.as_deref(),
+        design_system: None,
         inline_ignores: true,
         rule_pack: scan.rule_pack,
         tokens: None,
@@ -2130,19 +1998,19 @@ pub fn detector_detect_text(
     detect_text(content, file_path, &opts)
 }
 
-pub fn design_stale_note(rt: &Runtime) -> String {
+pub fn architecture_stale_note(rt: &Runtime) -> String {
     format!(
-        "{ENVELOPE_PREFIX} DESIGN.md is newer than .platypus/design.json. Run {} document to refresh the design-system sidecar.",
+        "{ENVELOPE_PREFIX} ARCHITECTURE.md is newer than .platypus/architecture.json. Run {} document to refresh the architecture sidecar.",
         rt.platypus_command
     )
 }
 
-/// JS: appendDesignSystemNote(text, scanOptions)
-pub fn append_design_system_note(rt: &Runtime, text: &str, scan: &HookScanOptions) -> String {
+/// JS: appendArchitectureNote(text, scanOptions)
+pub fn append_architecture_note(rt: &Runtime, text: &str, scan: &HookScanOptions) -> String {
     if text.is_empty() || !scan.md_newer_than_json() {
         return text.to_string();
     }
-    format!("{text}\n\n{}", design_stale_note(rt))
+    format!("{text}\n\n{}", architecture_stale_note(rt))
 }
 
 /// JS: consumeSessionNoticeFlag(cache, sessionId, flag)
@@ -2156,8 +2024,8 @@ fn consume_session_notice_flag(cache: &mut Cache, session_id: &str, flag: &str) 
     true
 }
 
-/// JS: appendDesignSystemNoteOnce(text, scanOptions, cache, sessionId, config)
-pub fn append_design_system_note_once(
+/// JS: appendArchitectureNoteOnce(text, scanOptions, cache, sessionId, config)
+pub fn append_architecture_note_once(
     rt: &Runtime,
     text: &str,
     scan: &HookScanOptions,
@@ -2179,7 +2047,7 @@ pub fn append_design_system_note_once(
         mc
     };
     let max_chars = js::math_max(500.0, mc);
-    let note = design_stale_note(rt);
+    let note = architecture_stale_note(rt);
     if (utf16_len(text) + utf16_len(&note) + 2) as f64 > max_chars {
         return text.to_string();
     }
@@ -2196,11 +2064,11 @@ pub fn append_design_system_note_once(
         return text.to_string();
     }
     session_state.design_note_shown = true;
-    append_design_system_note(rt, text, scan)
+    append_architecture_note(rt, text, scan)
 }
 
-/// JS: designNoteReserve(scanOptions, cache, sessionId)
-pub fn design_note_reserve(
+/// JS: architectureNoteReserve(scanOptions, cache, sessionId)
+pub fn architecture_note_reserve(
     rt: &Runtime,
     scan: &HookScanOptions,
     cache: &mut Cache,
@@ -2215,7 +2083,7 @@ pub fn design_note_reserve(
     {
         return 0.0;
     }
-    (utf16_len(&design_stale_note(rt)) + 2) as f64
+    (utf16_len(&architecture_stale_note(rt)) + 2) as f64
 }
 
 /// JS: footerModeForSession(cache, sessionId) — true when the short footer applies.
@@ -2819,35 +2687,6 @@ pub fn normalize_hook_event(
 
 // ── targets ───────────────────────────────────────────────────────────────
 
-const UI_CODE_EXTS: &[&str] = &[".jsx", ".tsx", ".vue", ".svelte", ".astro"];
-const STYLE_EXTS: &[&str] = &[".css", ".scss", ".sass", ".less"];
-const CO_SCAN_STYLE_NAMES: &[&str] = &[
-    "styles.css",
-    "styles.scss",
-    "styles.sass",
-    "styles.less",
-    "index.css",
-    "index.scss",
-    "index.sass",
-    "index.less",
-    "global.css",
-    "global.scss",
-    "global.sass",
-    "global.less",
-    "globals.css",
-    "globals.scss",
-    "globals.sass",
-    "globals.less",
-];
-
-re!(
-    STATIC_STYLE_IMPORT_RE,
-    format!(
-        r#"(?i)import{WS}+(?:[A-Za-z0-9_*{{}}{},$]+{WS}+from{WS}+)?['"]([^'"]+\.(?:css|scss|sass|less))['"]"#,
-        platypus_core::js::WS_CHARS
-    )
-);
-
 /// JS: hasPathTraversal(filePath)
 pub fn has_path_traversal(p: &str) -> bool {
     p.contains("..")
@@ -2911,67 +2750,6 @@ pub fn is_scan_target_inside_project(rt: &Runtime, file_path: &str, project_cwd:
     )
 }
 
-/// JS: parseStaticStyleImports(content, fromFile, projectCwd)
-pub fn parse_static_style_imports(
-    rt: &Runtime,
-    content: &str,
-    from_file: &str,
-    project_cwd: &str,
-) -> Vec<String> {
-    if content.is_empty() {
-        return vec![];
-    }
-    let dir = jsp::dirname(from_file);
-    let mut out = Vec::new();
-    for m in STATIC_STYLE_IMPORT_RE.captures_iter(content) {
-        let p = js::trim(&m[1]);
-        if p.is_empty() {
-            continue;
-        }
-        let p = if p.starts_with('.') {
-            rt.resolve(&[&dir, p])
-        } else if !jsp::is_absolute(p) {
-            rt.resolve(&[project_cwd, p])
-        } else {
-            p.to_string()
-        };
-        if !is_inside_project(rt, &p, project_cwd) {
-            continue;
-        }
-        out.push(p);
-    }
-    out
-}
-
-/// JS: coLocatedStylesheets(filePath)
-pub fn co_located_stylesheets(file_path: &str) -> Vec<String> {
-    let dir = jsp::dirname(file_path);
-    let base = jsp::basename_ext(file_path, &jsp::extname(file_path));
-    let mut candidates: Vec<String> = Vec::new();
-    for suffix in [
-        ".css",
-        ".module.css",
-        ".scss",
-        ".module.scss",
-        ".sass",
-        ".module.sass",
-        ".less",
-        ".module.less",
-    ] {
-        let p = jsp::join(&[&dir, &format!("{base}{suffix}")]);
-        if !candidates.contains(&p) {
-            candidates.push(p);
-        }
-    }
-    for name in CO_SCAN_STYLE_NAMES {
-        let p = jsp::join(&[&dir, name]);
-        if !candidates.contains(&p) {
-            candidates.push(p);
-        }
-    }
-    candidates.into_iter().filter(|p| exists(p)).collect()
-}
-
 /// JS: normalizeScanTargets(primaryTargets, projectCwd)
 pub fn normalize_scan_targets(
     rt: &Runtime,
@@ -3004,57 +2782,7 @@ pub fn normalize_scan_targets(
 
 /// JS: expandScanTargets(primaryTargets, projectCwd)
 pub fn expand_scan_targets(rt: &Runtime, primaries: &[String], project_cwd: &str) -> Vec<String> {
-    let mut ordered = normalize_scan_targets(rt, primaries, project_cwd);
-    if ordered.is_empty() {
-        return vec![];
-    }
-    let base_cwd = if project_cwd.is_empty() {
-        rt.proc_cwd.clone()
-    } else {
-        project_cwd.to_string()
-    };
-    let normalized_primaries = ordered.clone();
-    let add = |ordered: &mut Vec<String>, p: &str| {
-        if ordered.len() >= MAX_SCAN_TARGETS {
-            return;
-        }
-        let abs = if has_path_traversal(p) {
-            p.to_string()
-        } else if jsp::is_absolute(p) {
-            rt.resolve(&[p])
-        } else {
-            rt.resolve(&[&base_cwd, p])
-        };
-        if !ordered.contains(&abs) {
-            ordered.push(abs);
-        }
-    };
-    for p in &normalized_primaries {
-        if ordered.len() >= MAX_SCAN_TARGETS {
-            break;
-        }
-        if !is_inside_project(rt, p, &base_cwd) {
-            continue;
-        }
-        let ext = js::to_lower_case(&jsp::extname(p));
-        if STYLE_EXTS.contains(&ext.as_str()) || !UI_CODE_EXTS.contains(&ext.as_str()) {
-            continue;
-        }
-        let content = safe_read(p).unwrap_or_default();
-        for imp in parse_static_style_imports(rt, &content, p, project_cwd) {
-            add(&mut ordered, &imp);
-            if ordered.len() >= MAX_SCAN_TARGETS {
-                break;
-            }
-        }
-        for col in co_located_stylesheets(p) {
-            add(&mut ordered, &col);
-            if ordered.len() >= MAX_SCAN_TARGETS {
-                break;
-            }
-        }
-    }
-    ordered
+    normalize_scan_targets(rt, primaries, project_cwd)
 }
 
 // ── audit log ─────────────────────────────────────────────────────────────
@@ -3122,14 +2850,4 @@ pub fn normalize_rule_id(v: &str) -> String {
 /// UTF-16 slice helper re-export used by the before-edit projection.
 pub fn js_slice(s: &str, start: usize, end: usize) -> String {
     slice_utf16(s, start, end)
-}
-
-/// A live variant session owns files carrying preview scaffolding: the
-/// wrapper a generate publishes and the carbonize block an accept leaves
-/// until cleanup. Findings on those files are noise (variants are meant to
-/// be tried, not audited) and acting on them derails the session mid-cycle,
-/// so every hook entry stands down on the markers; `live-complete` verifies
-/// the file once the accepted variant is permanent.
-pub fn has_live_preview_markers(content: &str) -> bool {
-    content.contains("data-platypus-variants=") || content.contains("platypus-carbonize-start")
 }

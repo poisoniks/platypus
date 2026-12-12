@@ -1,0 +1,7 @@
+{
+  "stdout": "---\nversion: 1\nslug: \"route-pricing\"\nprimary_target: \"route:/pricing\"\nrelated_targets: []\n---\n\n# Service brief: Pricing API\n\nReturns published billing tiers from `src/services/billing.ts`.\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

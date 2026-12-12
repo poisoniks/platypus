@@ -1,4 +1,4 @@
-//! platypus-hook: the design hook verbs (`hook`, `hook-before-edit`,
+//! platypus-hook: the architecture hook verbs (`hook`, `hook-before-edit`,
 //! `hooks` / `hook-admin`), ported from `skill/scripts/hook.mjs`,
 //! `hook-before-edit.mjs`, `hook-admin.mjs`, and `hook-lib.mjs`.
 
@@ -40,7 +40,7 @@ pub fn run_hook_with_pack(
     run_hook_with_session_lines(io, rule_pack, &mut |_| {})
 }
 
-/// Session-start extension, called only after the design hook's existing consent gate.
+/// Session-start extension, called only after the architecture hook's existing consent gate.
 pub fn run_hook_with_session_lines(
     io: &mut Io,
     rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,

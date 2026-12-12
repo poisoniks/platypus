@@ -1,0 +1,7 @@
+{
+  "stdout": "Platypus doctor: <WS>\n\nworth saying (2):\n  architecture-archive-missing  [ARCHITECTURE.md]\n    ARCHITECTURE.md is a compact map, but its full document at .platypus/architecture-full.md beside it could not be read.\n    → Restore .platypus/architecture-full.md beside ARCHITECTURE.md from the original architecture document; do not compact the map again.\n  architecture-md-coverage  [ARCHITECTURE.md]\n    ARCHITECTURE.md is missing normative section(s): Containers & Module Boundaries, Domain Model & Data Ownership, API & Event Contracts. Agents implementing or reviewing backend modules get no architectural boundaries for those areas.\n    → Run `document` to populate missing sections from the codebase, or document those boundaries directly.\n\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

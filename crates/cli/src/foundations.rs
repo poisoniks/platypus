@@ -33,34 +33,14 @@ const ITEMS: &[(&str, &str, &str)] = &[
         "An expired certificate takes the whole site down behind a browser warning.",
     ),
     (
-        "readable-contrast",
-        "Readable contrast",
-        "Text people can't read is text that isn't there.",
+        "health-endpoints",
+        "Health endpoints",
+        "Readiness and liveness checks tell orchestrators when a service is actually up.",
     ),
     (
-        "no-generic-ai-patterns",
-        "No generic AI patterns",
-        "Stock gradients and card grids make a product look like every other one.",
-    ),
-    (
-        "not-found-page",
-        "A real not-found page",
-        "A broken link should land somewhere helpful, not on a blank error.",
-    ),
-    (
-        "app-icons",
-        "App icons",
-        "Tabs, bookmarks and home screens show your icon, or a generic one.",
-    ),
-    (
-        "social-previews",
-        "Social previews",
-        "A shared link with an image gets clicked; a bare URL gets scrolled past.",
-    ),
-    (
-        "legal-pages",
-        "Legal pages",
-        "Payment providers, app stores and people signing up look for them.",
+        "structured-logging",
+        "Structured logging",
+        "Structured logs let you filter incidents by request ID instead of grepping prose.",
     ),
     (
         "readme-runs",
@@ -71,16 +51,6 @@ const ITEMS: &[(&str, &str, &str)] = &[
         "ci-runs-tests",
         "CI runs the tests",
         "Tests that only run on one laptop stop running.",
-    ),
-    (
-        "design-tokens",
-        "Design tokens",
-        "Named colors keep a product consistent as it grows.",
-    ),
-    (
-        "reduced-motion",
-        "Reduced motion respected",
-        "Some people get sick from motion; their system asks you to tone it down.",
     ),
     (
         "real-packages",
@@ -95,7 +65,7 @@ const ITEMS: &[(&str, &str, &str)] = &[
     (
         "security-headers",
         "Security headers",
-        "A few response headers stop whole classes of attacks, like your page framed inside someone else's.",
+        "A few response headers stop whole classes of attacks, like a response embedded or sniffed in the wrong context.",
     ),
     (
         "email-authentication",
@@ -110,7 +80,7 @@ const ITEMS: &[(&str, &str, &str)] = &[
     (
         "error-tracking",
         "Error tracking",
-        "You hear about errors from a dashboard, not from customers leaving.",
+        "You hear about failures from a dashboard, not from customers leaving.",
     ),
     (
         "reversible-migrations",
@@ -156,43 +126,11 @@ fn outside(
     site::check(root, env, recheck)
 }
 
-/// The detector's two classes. A pass means "none found by the scan" when
-/// the scan could judge them.
-fn detector(
-    full: &platypus_detect::cli::FullScan,
-    _local: &local::Report,
-) -> BTreeMap<&'static str, &'static str> {
-    let slop: Vec<&str> = platypus_core::registry::ANTIPATTERNS
-        .iter()
-        .filter(|r| r.category == "slop")
-        .map(|r| r.id)
-        .collect();
-    let class = |rule: &str| {
-        if rule == "low-contrast" {
-            Some("readable-contrast")
-        } else if slop.contains(&rule) {
-            Some("no-generic-ai-patterns")
-        } else {
-            None
-        }
-    };
-    let mut out = BTreeMap::new();
-    for f in &full.findings {
-        let Some(id) = class(&f.antipattern) else {
-            continue;
-        };
-        if f.advisory != Some(true) {
-            out.insert(id, "failing");
-        }
-    }
-    out
-}
-
 /// `platypus foundations [path] [--json]`.
 pub(crate) fn run(
     args: &[String],
     io: &mut Io,
-    rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
+    _rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
 ) -> i32 {
     let mut json = false;
     let mut _quiet = false;
@@ -228,27 +166,11 @@ pub(crate) fn run(
         return 1;
     }
     let local = local::scan(&root);
-    // The detector's two classes, through the same full scan `detect` runs,
-    // with its output kept off the terminal.
-    let mut full = None;
-    if !local.empty {
-        let stdout = std::mem::replace(&mut io.stdout, Box::new(std::io::sink()));
-        let stderr = std::mem::replace(&mut io.stderr, Box::new(std::io::sink()));
-        let scan_args = vec!["--json".to_string(), root.to_string_lossy().into_owned()];
-        platypus_detect::cli::run_detect_reporting(&scan_args, io, rule_pack, &mut full);
-        io.stdout = stdout;
-        io.stderr = stderr;
-    }
     let mut items: BTreeMap<String, String> = local
         .items
         .iter()
         .map(|(id, s)| (id.to_string(), s.as_str().to_string()))
         .collect();
-    if let Some(full) = &full {
-        for (id, s) in detector(full, &local) {
-            items.insert(id.to_string(), s.to_string());
-        }
-    }
     if !local.empty {
         for (id, s) in outside(&root, &io.env, recheck) {
             items.insert(id.to_string(), s.to_string());
@@ -278,7 +200,7 @@ pub(crate) fn run(
     0
 }
 
-const USAGE: &str = "Usage: platypus foundations [path] [--json] [--recheck]\n\nChecks the product foundations this project's files and its deployed site can show: CI, icons, 404 page, secrets, HTTPS and more. The site's answers are kept for a day; --recheck asks it again.\n";
+const USAGE: &str = "Usage: platypus foundations [path] [--json] [--recheck]\n\nChecks the production foundations this project's files and its deployed service can show: CI, health endpoints, structured logging, error tracking, reversible migrations, secrets, HTTPS and more. The live endpoint answers are kept for a day; --recheck asks again.\n";
 
 fn print_roadmap(
     io: &mut Io,

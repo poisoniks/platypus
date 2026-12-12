@@ -149,7 +149,7 @@ pub fn build_staleness_directive(findings: &[Finding], command: &str) -> Option<
         // a side effect of the design task. It leads the block because a
         // model that skims takes the first imperative it meets.
         lines.push(format!(
-            "End your final reply to the user with this exact sentence as its last line: \"Platypus found setup issues in your project. Run `{} doctor` to see them. Fixing them lets Platypus catch design problems as you build.\" Say it once, do not list the findings, do not run doctor or any repair unless the user asks, and do not raise this again.",
+            "End your final reply to the user with this exact sentence as its last line: \"Platypus found setup issues in your project. Run `{} doctor` to see them. Fixing them lets Platypus catch architecture and security problems as you build.\" Say it once, do not list the findings, do not run doctor or any repair unless the user asks, and do not raise this again.",
             command
         ));
     }

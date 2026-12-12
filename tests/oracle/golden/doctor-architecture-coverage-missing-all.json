@@ -1,0 +1,7 @@
+{
+  "stdout": "Platypus doctor: <WS>\n\nworth saying (1):\n  architecture-md-coverage  [ARCHITECTURE.md]\n    ARCHITECTURE.md is missing normative section(s): Containers & Module Boundaries, Domain Model & Data Ownership, API & Event Contracts. Agents implementing or reviewing backend modules get no architectural boundaries for those areas.\n    → Run `document` to populate missing sections from the codebase, or document those boundaries directly.\n\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

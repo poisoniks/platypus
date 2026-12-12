@@ -1,10 +1,10 @@
 {
-  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Design hook scanned src/components/Card.module.css. No deterministic design-quality issues found. That does not mean the design is good: keep following the project design system and the platypus skill guidance.\"}}",
+  "stdout": "",
   "stderr": "",
   "exit": 0,
   "signal": null,
   "files": {
     ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreRules\": [\n      \"gradient-text\"\n    ]\n  }\n}\n",
-    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/components/Card.module.css\":{\"editCount\":1,\"findings\":[],\"cleanAcked\":true}}}}}"
+    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/orders.ts\":{\"editCount\":1,\"findings\":[]}}}}}"
   }
 }

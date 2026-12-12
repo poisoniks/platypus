@@ -1,5 +1,5 @@
 {
-  "stdout": "Usage: platypus doctor [--json] [--fix] [--target <path>]\n\nReport drift between this project's Platypus artifacts and what the\ninstalled version reads: PRODUCT.md, DESIGN.md and its sidecar,\n.platypus/config.json, surface briefs, and the design hook.\n\n  --json           Emit findings as JSON.\n  --fix            Apply the mechanical migrations (severity \"auto\") only.\n  --target <path>  Select a workspace in a monorepo.\n",
+  "stdout": "Usage: platypus doctor [--json] [--fix] [--target <path>]\n\nReport drift between this project's Platypus artifacts and what the\ninstalled version reads: SYSTEM.md, ARCHITECTURE.md and its sidecar,\n.platypus/config.json, service briefs, and the architecture hook.\n\n  --json           Emit findings as JSON.\n  --fix            Apply the mechanical migrations (severity \"auto\") only.\n  --target <path>  Select a workspace in a monorepo.\n",
   "stderr": "",
   "exit": 0,
   "signal": null,

@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "[\n  {\n    \"slug\": \"a-src-server-ts\",\n    \"path\": \".platypus/services/a-src-server-ts.md\",\n    \"primaryTarget\": \"a/src/server.ts\",\n    \"relatedTargets\": []\n  }\n]\n",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

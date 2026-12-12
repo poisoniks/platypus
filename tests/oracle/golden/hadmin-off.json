@@ -1,5 +1,5 @@
 {
-  "stdout": "Design hook disabled for this project (wrote .platypus/config.json).\n",
+  "stdout": "Architecture hook disabled for this project (wrote .platypus/config.json).\n",
   "stderr": "",
   "exit": 0,
   "signal": null,

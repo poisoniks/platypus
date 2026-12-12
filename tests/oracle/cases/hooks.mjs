@@ -1,15 +1,17 @@
 /**
  * `platypus hook`, `hook-before-edit`, `hook-admin` corpus.
- * Workspace: hook-project (package.json, PRODUCT.md web, UI files with and
- * without findings); hook-umbrella (a plain folder holding the projects
- * site/ and app/, for Stop from a cwd above them). Multi-step cases share
- * one staged workspace so the session cache carries between steps.
+ * Workspace: hook-project (package.json, SYSTEM.md, backend .ts/.sql/.env.example
+ * files plus UI files for skip checks); hook-umbrella (a plain folder holding
+ * the projects site/ and app/, for Stop from a cwd above them). Multi-step cases
+ * share one staged workspace so the session cache carries between steps.
  */
 
 import fs from 'node:fs';
 
 const WS = '<WS>';
 const CACHE_FILES = ['.platypus/**', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.github/hooks/platypus.json'];
+const SIDE_TAB_TS = 'const css = (s: TemplateStringsArray) => s;\nexport const card = css`.card { border-left: 4px solid #6366f1; border-radius: 8px; }`;\n';
+const GRADIENT_TS = 'const css = (s: TemplateStringsArray) => s;\nexport const title = css`.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }`;\n';
 
 const claudeEdit = (file, extra = {}) => ({
   session_id: 's1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'Edit',
@@ -22,14 +24,14 @@ export default [
     id: 'hook-stop-baseline-new-finding', workspace: 'hook-project', files: CACHE_FILES,
     normalize: [['("stopBaseline":\\{"version":1,"engine":")[^"]+', 'g', '$1<ENGINE_VERSION>']],
     setup(ws) {
-      fs.writeFileSync(`${ws}/src/new.css`, '.card { border-left: 4px solid #6366f1; border-radius: 8px; }\n');
+      fs.writeFileSync(`${ws}/src/routes/new.ts`, SIDE_TAB_TS);
     },
     steps: [
-      { verb: 'hook', stdin: claudeEdit('src/new.css', {
+      { verb: 'hook', stdin: claudeEdit('src/routes/new.ts', {
         tool_name: 'Write',
         tool_response: {
-          type: 'create', filePath: `${WS}/src/new.css`, originalFile: null,
-          content: '.card { border-left: 4px solid #6366f1; border-radius: 8px; }\n',
+          type: 'create', filePath: `${WS}/src/routes/new.ts`, originalFile: null,
+          content: SIDE_TAB_TS,
         },
       }) },
       { verb: 'hook', stdin: stop() },
@@ -52,95 +54,72 @@ export default [
       { verb: 'hook', stdin: stop() },
     ],
   },
-  // A DESIGN.md that declares a purple switches ai-color-palette's purple
-  // forms off for the project's edits too (corpus decision
-  // r3-23-ai-color-palette-brand-hue); without one the Stop review reports
-  // the purple heading.
-  ...['purple', 'none'].map((design) => ({
-    id: `hook-stop-purple-heading-design-${design}`, workspace: 'hook-project', files: CACHE_FILES,
-    normalize: [['("stopBaseline":\\{"version":1,"engine":")[^"]+', 'g', '$1<ENGINE_VERSION>']],
-    setup(ws) {
-      if (design === 'purple') {
-        fs.writeFileSync(`${ws}/DESIGN.md`, '---\ncolors:\n  primary: "#6d28d9"\n---\n# Brand\n');
-      }
-      fs.writeFileSync(`${ws}/src/Hero.tsx`, 'export const Hero = () => <h1 className="text-purple-700 text-5xl">Featured</h1>;\n');
-    },
-    steps: [
-      { verb: 'hook', stdin: claudeEdit('src/Hero.tsx', {
-        tool_name: 'Write',
-        tool_response: {
-          type: 'create', filePath: `${WS}/src/Hero.tsx`, originalFile: null,
-          content: 'export const Hero = () => <h1 className="text-purple-700 text-5xl">Featured</h1>;\n',
-        },
-      }) },
-      { verb: 'hook', stdin: stop() },
-    ],
-  })),
-  // REN-2921: Stop reports only files THIS session edited (never other sessions'
-  // writes in a shared checkout), drops [attribution unknown], skips design-system
-  // rules on non-UI files, and emits the stale-sidecar notice at most once.
+  // Stop reports only files THIS session edited (never other sessions'
+  // writes in a shared checkout), drops [attribution unknown], skips UI files
+  // and plain scripts without backend docs, and emits stale-sidecar notice once.
   {
     id: 'hook-stop-session-only-no-discovery', workspace: 'hook-project', files: CACHE_FILES,
     setup(ws) {
       fs.mkdirSync(`${ws}/src/pipeline`, { recursive: true });
-      fs.writeFileSync(`${ws}/src/other.css`, '.card { border-left: 4px solid #6366f1; border-radius: 8px; }\n');
+      fs.writeFileSync(`${ws}/src/other.ts`, SIDE_TAB_TS);
       fs.writeFileSync(`${ws}/src/pipeline/token-pairing.ts`, "export const swatch = '#ff00aa';\n");
-      fs.writeFileSync(`${ws}/src/mine.css`, '.card { border-left: 4px solid #6366f1; border-radius: 8px; }\n');
+      fs.writeFileSync(`${ws}/src/mine.ts`, SIDE_TAB_TS);
     },
     steps: [
       { verb: 'hook', stdin: stop({ session_id: '019a0000-0000-7000-8000-000000000001' }) },
-      { verb: 'hook', stdin: claudeEdit('src/mine.css', { session_id: '019a0000-0000-7000-8000-000000000001' }) },
+      { verb: 'hook', stdin: claudeEdit('src/mine.ts', { session_id: '019a0000-0000-7000-8000-000000000001' }) },
       { verb: 'hook', stdin: stop({ session_id: '019a0000-0000-7000-8000-000000000001' }) },
       { verb: 'hook', stdin: stop({ session_id: '019a0000-0000-7000-8000-000000000001' }) },
     ],
   },
   {
-    id: 'hook-design-system-skips-non-ui', workspace: 'hook-project', files: CACHE_FILES,
-    ...(process.platform === 'win32' ? { normalize: [['ignore-value ([a-z-]+) \\\\"(#[0-9a-fA-F]+)\\\\"', 'g', "ignore-value $1 '$2'"]] } : {}),
+    id: 'hook-backend-scope-skips-ui-and-gates-scripts', workspace: 'hook-project', files: CACHE_FILES,
     setup(ws) {
+      fs.rmSync(`${ws}/SYSTEM.md`, { force: true });
       fs.mkdirSync(`${ws}/.platypus`, { recursive: true });
-      fs.mkdirSync(`${ws}/src/pipeline`, { recursive: true });
-      fs.mkdirSync(`${ws}/tests`, { recursive: true });
-      fs.writeFileSync(`${ws}/package.json`, JSON.stringify({ name: 'ui-app', dependencies: { react: '19.0.0' } }) + '\n');
-      fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { advisoryRules: 'include' } }) + '\n');
-      fs.writeFileSync(`${ws}/DESIGN.md`, '---\ncolors:\n  primary: "#112233"\n---\n');
-      fs.writeFileSync(`${ws}/.platypus/design.json`, '{}\n');
-      fs.utimesSync(`${ws}/.platypus/design.json`, 1600000000, 1600000000);
-      fs.writeFileSync(`${ws}/src/pipeline/token-pairing.ts`, "export const swatch = '#ff00aa';\n");
-      fs.writeFileSync(`${ws}/tests/hillclimb.test.ts`, "export const html = `<div style=\"color: #ff00aa\">x</div>`;\n");
-      fs.writeFileSync(`${ws}/src/a.css`, '.a { color: #ff00aa; }\n');
-      fs.writeFileSync(`${ws}/src/b.css`, '.b { color: #ee11bb; }\n');
+      fs.writeFileSync(`${ws}/ARCHITECTURE.md`, '---\ntopology: monolith\n---\n');
+      fs.writeFileSync(`${ws}/.platypus/architecture.json`, '{}\n');
+      fs.utimesSync(`${ws}/.platypus/architecture.json`, 1600000000, 1600000000);
     },
     steps: [
-      { verb: 'hook', stdin: claudeEdit('src/pipeline/token-pairing.ts') },
-      { verb: 'hook', stdin: claudeEdit('tests/hillclimb.test.ts') },
-      { verb: 'hook', stdin: claudeEdit('src/a.css') },
-      { verb: 'hook', stdin: claudeEdit('src/b.css') },
+      { verb: 'hook', stdin: claudeEdit('src/components/Card.tsx') },
+      { verb: 'hook', stdin: claudeEdit('src/routes/orders.ts') },
+      { verb: 'hook', stdin: claudeEdit('db/schema.sql') },
+      { verb: 'hook', stdin: claudeEdit('.env.example') },
+      {
+        verb: 'hook',
+        setup(ws) {
+          fs.rmSync(`${ws}/ARCHITECTURE.md`, { force: true });
+          fs.rmSync(`${ws}/.platypus/architecture.json`, { force: true });
+        },
+        stdin: claudeEdit('src/routes/orders.ts'),
+      },
     ],
   },
   // --- hook.mjs: per-edit ---
-  { id: 'hook-edit-tsx-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), files: CACHE_FILES },
-  { id: 'hook-edit-css-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES },
-  { id: 'hook-edit-html-fresh', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/page.html'), files: CACHE_FILES },
-  { id: 'hook-edit-clean-tsx', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Clean.tsx'), files: CACHE_FILES },
-  { id: 'hook-edit-non-ui-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/util.ts'), files: CACHE_FILES },
-  { id: 'hook-edit-missing-file', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/nope.tsx'), files: CACHE_FILES },
-  { id: 'hook-edit-outside-project', verb: 'hook', workspace: 'hook-project', stdin: { ...claudeEdit('x'), tool_input: { file_path: '<REPO>/crates/detect/tests/fixtures/unused-ignores/page.html' } }, files: CACHE_FILES },
+  { id: 'hook-edit-orders-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES },
+  { id: 'hook-edit-clean-sql', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('db/schema.sql'), files: CACHE_FILES },
+  { id: 'hook-edit-clean-ts', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/util.ts'), files: CACHE_FILES },
+  { id: 'hook-edit-tsx-skips', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), files: CACHE_FILES },
+  { id: 'hook-edit-css-skips', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES },
+  { id: 'hook-edit-html-skips', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/page.html'), files: CACHE_FILES },
+  { id: 'hook-edit-missing-file', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/nope.ts'), files: CACHE_FILES },
+  { id: 'hook-edit-outside-project', verb: 'hook', workspace: 'hook-project', stdin: { ...claudeEdit('x'), tool_input: { file_path: '<REPO>/crates/hook/tests/fixtures/unused-outside.ts' } }, files: CACHE_FILES },
   { id: 'hook-edit-sensitive', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('.env.local'), files: CACHE_FILES },
-  { id: 'hook-edit-generated', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('dist/bundle.css'), files: CACHE_FILES },
-  { id: 'hook-edit-write-tool', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx', { tool_name: 'Write' }), files: CACHE_FILES },
-  { id: 'hook-edit-multiedit', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx', { tool_name: 'MultiEdit' }), files: CACHE_FILES },
+  { id: 'hook-edit-generated', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('dist/bundle.ts'), files: CACHE_FILES },
+  { id: 'hook-edit-write-tool', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts', { tool_name: 'Write' }), files: CACHE_FILES },
+  { id: 'hook-edit-multiedit', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts', { tool_name: 'MultiEdit' }), files: CACHE_FILES },
   { id: 'hook-edit-no-file-path', verb: 'hook', workspace: 'hook-project', stdin: { session_id: 's1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: {} }, files: CACHE_FILES },
   { id: 'hook-stdin-empty', verb: 'hook', workspace: 'hook-project', stdin: '', files: CACHE_FILES },
   { id: 'hook-stdin-malformed', verb: 'hook', workspace: 'hook-project', stdin: '{not json', files: CACHE_FILES },
   { id: 'hook-stdin-array', verb: 'hook', workspace: 'hook-project', stdin: '[1,2]', files: CACHE_FILES },
-  { id: 'hook-env-disabled', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), env: { PLATYPUS_HOOK_DISABLED: '1' }, files: CACHE_FILES },
-  { id: 'hook-env-reentrant', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), env: { PLATYPUS_HOOK_DEPTH: '1' }, files: CACHE_FILES },
-  { id: 'hook-env-quiet', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.tsx'), env: { PLATYPUS_HOOK_QUIET: '1' }, files: CACHE_FILES },
-  { id: 'hook-harness-github-edit', verb: 'hook', workspace: 'hook-project', stdin: { sessionId: 'g1', cwd: WS, toolName: 'edit', toolArgs: JSON.stringify({ path: 'src/components/Card.module.css', old_str: 'a', new_str: 'b' }) }, files: CACHE_FILES },
-  { id: 'hook-harness-github-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { sessionId: 'g1', cwd: WS, toolName: 'apply_patch', toolArgs: '*** Begin Patch\n*** Update File: src/components/Card.module.css\n@@\n-x\n+y\n*** End Patch' }, files: CACHE_FILES },
-  { id: 'hook-harness-codex-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { session_id: 'c1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Update File: src/components/Card.module.css\n@@\n-x\n+y\n*** End Patch' } }, files: CACHE_FILES },
-  { id: 'hook-harness-cursor-shaped', verb: 'hook', workspace: 'hook-project', stdin: { conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/components/Card.module.css' } }, files: CACHE_FILES },
+  { id: 'hook-env-disabled', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), env: { PLATYPUS_HOOK_DISABLED: '1' }, files: CACHE_FILES },
+  { id: 'hook-env-reentrant', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), env: { PLATYPUS_HOOK_DEPTH: '1' }, files: CACHE_FILES },
+  { id: 'hook-env-quiet', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), env: { PLATYPUS_HOOK_QUIET: '1' }, files: CACHE_FILES },
+  { id: 'hook-harness-github-edit', verb: 'hook', workspace: 'hook-project', stdin: { sessionId: 'g1', cwd: WS, toolName: 'edit', toolArgs: JSON.stringify({ path: 'src/routes/orders.ts', old_str: 'a', new_str: 'b' }) }, files: CACHE_FILES },
+  { id: 'hook-harness-github-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { sessionId: 'g1', cwd: WS, toolName: 'apply_patch', toolArgs: '*** Begin Patch\n*** Update File: src/routes/orders.ts\n@@\n-x\n+y\n*** End Patch' }, files: CACHE_FILES },
+  { id: 'hook-harness-codex-apply-patch', verb: 'hook', workspace: 'hook-project', stdin: { session_id: 'c1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Update File: src/routes/orders.ts\n@@\n-x\n+y\n*** End Patch' } }, files: CACHE_FILES },
+  { id: 'hook-harness-cursor-shaped', verb: 'hook', workspace: 'hook-project', stdin: { conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/orders.ts' } }, files: CACHE_FILES },
   // The envelope Cursor 3.21 sends on postToolUse for an agent file edit
   // (cursor-agent-exec): every edit is `tool_name: "Write"` with
   // `tool_input: { file_path, content }`; the reply is `additional_context`.
@@ -149,7 +128,7 @@ export default [
     stdin: {
       conversation_id: 'cv1', generation_id: 'g1', session_id: 'cv1', hook_event_name: 'postToolUse',
       cursor_version: '3.21.18', workspace_roots: [WS], user_email: null, transcript_path: null, model: 'composer-2',
-      tool_name: 'Write', tool_input: { file_path: `${WS}/src/components/Card.module.css`, content: '' },
+      tool_name: 'Write', tool_input: { file_path: `${WS}/src/routes/orders.ts`, content: '' },
       tool_output: '{}', duration: 12, tool_use_id: 't1',
     },
   },
@@ -159,96 +138,65 @@ export default [
   {
     id: 'hook-duplicate-event-scans-once', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
-      { verb: 'hook', stdin: claudeEdit('src/components/Card.module.css', { tool_use_id: 'toolu_dup' }), env: { PLATYPUS_HOOK_HARNESS: 'claude' } },
-      { verb: 'hook', stdin: claudeEdit('src/components/Card.module.css', { tool_use_id: 'toolu_dup' }) },
-      { verb: 'hook', stdin: claudeEdit('src/components/Card.tsx', { tool_use_id: 'toolu_next' }) },
+      { verb: 'hook', stdin: claudeEdit('src/routes/orders.ts', { tool_use_id: 'toolu_dup' }), env: { PLATYPUS_HOOK_HARNESS: 'claude' } },
+      { verb: 'hook', stdin: claudeEdit('src/routes/orders.ts', { tool_use_id: 'toolu_dup' }) },
+      { verb: 'hook', stdin: claudeEdit('src/util.ts', { tool_use_id: 'toolu_next' }) },
     ],
   },
-  { id: 'hook-harness-vscode-patch-string', verb: 'hook', workspace: 'hook-project', env: { PLATYPUS_HOOK_HARNESS: 'vscode' }, stdin: { session_id: 'v1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: '*** Begin Patch\n*** Update File: src/components/Card.module.css\n@@\n-a\n+b\n*** End Patch\n' } },
-  { id: 'hook-harness-forced-github', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.module.css'), env: { PLATYPUS_HOOK_HARNESS: 'github' }, files: CACHE_FILES },
-  { id: 'hook-audit-log', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/components/Card.module.css'), env: { PLATYPUS_HOOK_LOG: `${WS}/.platypus/audit.ndjson` }, files: CACHE_FILES },
-  {
-    id: 'hook-native-platform-skip', verb: 'hook', workspace: 'hook-project',
-    setup: (ws) => fs.writeFileSync(`${ws}/PRODUCT.md`, '# P\n\n## Platform\nios\n'),
-    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
-  },
-  // #1644: a native project's web files are still scanned, per edit and at Stop.
-  {
-    id: 'hook-native-platform-web-file', workspace: 'hook-project', files: CACHE_FILES,
-    setup: (ws) => {
-      fs.writeFileSync(`${ws}/PRODUCT.md`, '# P\n\n## Platform\nios\n');
-      // A build state skips only the build-completion reminder, not the scan.
-      fs.mkdirSync(`${ws}/.platypus/build`, { recursive: true });
-      fs.writeFileSync(`${ws}/.platypus/build/state.json`, '{}\n');
-    },
-    steps: [
-      { verb: 'hook', stdin: claudeEdit('src/page.html') },
-      { verb: 'hook', stdin: stop() },
-    ],
-  },
-  {
-    id: 'hook-native-platform-ui-package', workspace: 'hook-project', files: CACHE_FILES,
-    setup: (ws) => {
-      fs.writeFileSync(`${ws}/PRODUCT.md`, '# P\n\n## Platform\nios\n');
-      fs.writeFileSync(`${ws}/package.json`, JSON.stringify({ name: 'site', private: true, dependencies: { next: '15.0.0' } }) + '\n');
-    },
-    // The Stop pass keeps the stylesheet the edit pulled in.
-    steps: [
-      { verb: 'hook', stdin: claudeEdit('src/components/Card.tsx') },
-      { verb: 'hook', stdin: stop() },
-    ],
-  },
+  { id: 'hook-harness-vscode-patch-string', verb: 'hook', workspace: 'hook-project', env: { PLATYPUS_HOOK_HARNESS: 'vscode' }, stdin: { session_id: 'v1', cwd: WS, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: '*** Begin Patch\n*** Update File: src/routes/orders.ts\n@@\n-a\n+b\n*** End Patch\n' } },
+  { id: 'hook-harness-forced-github', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), env: { PLATYPUS_HOOK_HARNESS: 'github' }, files: CACHE_FILES },
+  { id: 'hook-audit-log', verb: 'hook', workspace: 'hook-project', stdin: claudeEdit('src/routes/orders.ts'), env: { PLATYPUS_HOOK_LOG: `${WS}/.platypus/audit.ndjson` }, files: CACHE_FILES },
   {
     id: 'hook-config-disabled', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
+    stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   {
     id: 'hook-config-ignore-rule', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { ignoreRules: ['gradient-text'] } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
+    stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   {
     id: 'hook-config-ignore-file', verb: 'hook', workspace: 'hook-project',
-    setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { ignoreFiles: ['src/components/**'] } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
+    setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ detector: { ignoreFiles: ['src/routes/**'] } }, null, 2) + '\n'); },
+    stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   {
     id: 'hook-config-per-edit-all', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ hook: { perEditRules: 'all' } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/components/Card.tsx'), files: CACHE_FILES,
+    stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   {
     id: 'hook-config-max-findings-1', verb: 'hook', workspace: 'hook-project',
     setup: (ws) => { fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.writeFileSync(`${ws}/.platypus/config.json`, JSON.stringify({ hook: { perEditRules: 'all', limits: { maxFindings: 1, maxChars: 8000 } } }, null, 2) + '\n'); },
-    stdin: claudeEdit('src/components/Card.module.css'), files: CACHE_FILES,
+    stdin: claudeEdit('src/routes/orders.ts'), files: CACHE_FILES,
   },
   // Session flows
   {
     id: 'hook-session-fresh-then-pending-then-stop', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
-      { stdin: claudeEdit('src/components/Card.module.css') },
-      { stdin: claudeEdit('src/components/Card.module.css') },
-      { stdin: claudeEdit('src/components/Clean.tsx') },
-      { stdin: claudeEdit('src/components/Clean.tsx') },
+      { stdin: claudeEdit('src/routes/orders.ts') },
+      { stdin: claudeEdit('src/routes/orders.ts') },
+      { stdin: claudeEdit('db/schema.sql') },
+      { stdin: claudeEdit('db/schema.sql') },
       { stdin: stop() },
       { stdin: stop() },
     ],
   },
   {
     id: 'hook-session-stop-active', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
-    steps: [{ stdin: claudeEdit('src/components/Card.module.css') }, { stdin: stop({ stop_hook_active: true }) }],
+    steps: [{ stdin: claudeEdit('src/routes/orders.ts') }, { stdin: stop({ stop_hook_active: true }) }],
   },
   { id: 'hook-stop-no-touched', verb: 'hook', workspace: 'hook-project', stdin: stop(), files: CACHE_FILES },
   {
     id: 'hook-session-suppression-after-6', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
-    steps: Array.from({ length: 9 }, () => ({ stdin: claudeEdit('src/components/Card.module.css') })),
+    steps: Array.from({ length: 9 }, () => ({ stdin: claudeEdit('src/routes/orders.ts') })),
   },
   {
     id: 'hook-session-two-sessions', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
-      { stdin: claudeEdit('src/components/Card.module.css') },
-      { stdin: claudeEdit('src/components/Card.module.css', { session_id: 's2' }) },
+      { stdin: claudeEdit('src/routes/orders.ts') },
+      { stdin: claudeEdit('src/routes/orders.ts', { session_id: 's2' }) },
       { stdin: stop({ session_id: 's2' }) },
     ],
   },
@@ -259,7 +207,7 @@ export default [
   {
     id: 'hook-session-grok-edit-then-stop', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
-      { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'post_tool_use', toolName: 'str_replace', toolInput: { file_path: `${WS}/src/components/Card.module.css` } } },
+      { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'post_tool_use', toolName: 'str_replace', toolInput: { file_path: `${WS}/src/routes/orders.ts` } } },
       { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'stop', reason: 'end_turn' } },
       { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'stop', reason: 'shutdown' } },
       { stdin: { sessionId: 'g1', cwd: WS, hookEventName: 'stop', reason: 'end_turn', stopHookActive: true } },
@@ -270,7 +218,7 @@ export default [
   {
     id: 'hook-session-codex-stop-decision', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     steps: [
-      { stdin: claudeEdit('src/components/Card.module.css', { session_id: 'cx1', turn_id: 't-1' }) },
+      { stdin: claudeEdit('src/routes/orders.ts', { session_id: 'cx1', turn_id: 't-1' }) },
       { stdin: stop({ session_id: 'cx1', turn_id: 't-1' }) },
     ],
   },
@@ -281,7 +229,7 @@ export default [
     id: 'hook-session-hermes-stop-decision', verb: 'hook', workspace: 'hook-project', files: CACHE_FILES,
     env: { PLATYPUS_HOOK_HARNESS: 'hermes' },
     steps: [
-      { stdin: claudeEdit('src/components/Card.module.css', { session_id: 'hm1' }) },
+      { stdin: claudeEdit('src/routes/orders.ts', { session_id: 'hm1' }) },
       { stdin: stop({ session_id: 'hm1' }) },
     ],
   },
@@ -295,43 +243,32 @@ export default [
     id: 'hook-stop-umbrella-cwd', verb: 'hook', workspace: 'hook-umbrella',
     files: ['.platypus/**', 'site/.platypus/**', 'app/.platypus/**'],
     steps: [
-      { stdin: claudeEdit('site/src/a.css', { session_id: 'u1' }) },
-      { stdin: claudeEdit('app/src/b.css', { session_id: 'u1' }) },
+      { stdin: claudeEdit('site/src/a.ts', { session_id: 'u1' }) },
+      { stdin: claudeEdit('app/src/b.ts', { session_id: 'u1' }) },
       { stdin: stop({ session_id: 'u1' }) },
       { stdin: stop({ session_id: 'u1' }) },
     ],
   },
 
   // --- hook-before-edit.mjs (Cursor) ---
-  { id: 'hbe-write-with-findings', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.css', content: '.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n' } }, files: CACHE_FILES },
-  { id: 'hbe-write-clean', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.css', content: '.t { color: #111; }\n' } }, files: CACHE_FILES },
-  { id: 'hbe-write-empty-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.css', content: '' } }, files: CACHE_FILES },
+  { id: 'hbe-write-with-findings', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: GRADIENT_TS } }, files: CACHE_FILES },
+  { id: 'hbe-write-clean', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: 'export const ok = true;\n' } }, files: CACHE_FILES },
+  { id: 'hbe-write-empty-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: '' } }, files: CACHE_FILES },
   { id: 'hbe-write-non-ui', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/data.json', content: '{}' } }, files: CACHE_FILES },
-  { id: 'hbe-edit-projection', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'StrReplace', tool_input: { path: 'src/components/Card.module.css', old_string: '.card {', new_string: '.card-v2 {' } }, files: CACHE_FILES },
-  { id: 'hbe-edit-fragment-only', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/components/Clean.tsx', new_string: 'x' } }, files: CACHE_FILES },
-  { id: 'hbe-edit-old-missing', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/components/Clean.tsx', old_string: 'NOPE', new_string: 'x' } }, files: CACHE_FILES },
-  { id: 'hbe-shell-heredoc', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cat > src/x.css <<\'EOF\'\n.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\nEOF\n' } }, files: CACHE_FILES },
-  { id: 'hbe-shell-redirect-no-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'echo hi > src/x.css' } }, files: CACHE_FILES },
-  { id: 'hbe-shell-cp', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cp src/components/Card.module.css src/copy.css' } }, files: CACHE_FILES },
+  { id: 'hbe-edit-projection', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'StrReplace', tool_input: { path: 'src/routes/orders.ts', old_string: '.card {', new_string: '.card-v2 {' } }, files: CACHE_FILES },
+  { id: 'hbe-edit-fragment-only', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/util.ts', new_string: 'x' } }, files: CACHE_FILES },
+  { id: 'hbe-edit-old-missing', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Edit', tool_input: { path: 'src/util.ts', old_string: 'NOPE', new_string: 'x' } }, files: CACHE_FILES },
+  { id: 'hbe-shell-heredoc', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: `cat > src/x.ts <<'EOF'\n${GRADIENT_TS}EOF\n` } }, files: CACHE_FILES },
+  { id: 'hbe-shell-redirect-no-content', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'echo hi > src/x.ts' } }, files: CACHE_FILES },
+  { id: 'hbe-shell-cp', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'cp src/routes/orders.ts src/copy.ts' } }, files: CACHE_FILES },
   { id: 'hbe-no-file', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Shell', tool_input: { command: 'ls' } }, files: CACHE_FILES },
   { id: 'hbe-stdin-empty', verb: 'hook-before-edit', workspace: 'hook-project', stdin: '', files: CACHE_FILES },
   { id: 'hbe-stdin-malformed', verb: 'hook-before-edit', workspace: 'hook-project', stdin: '{', files: CACHE_FILES },
   { id: 'hbe-env-disabled', verb: 'hook-before-edit', workspace: 'hook-project', stdin: '{', env: { PLATYPUS_HOOK_DISABLED: 'true' }, files: CACHE_FILES },
-  { id: 'hbe-outside-project', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: '<REPO>/tests/x.css', content: '.a{}' } }, files: CACHE_FILES },
+  { id: 'hbe-outside-project', verb: 'hook-before-edit', workspace: 'hook-project', stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: '<REPO>/tests/x.ts', content: 'export const x = 1;\n' } }, files: CACHE_FILES },
   {
     id: 'hbe-denial-downgrade-after-6', verb: 'hook-before-edit', workspace: 'hook-project', files: CACHE_FILES,
-    steps: Array.from({ length: 8 }, () => ({ stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.css', content: '.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n' } } })),
-  },
-  {
-    id: 'hbe-native-platform', verb: 'hook-before-edit', workspace: 'hook-project',
-    setup: (ws) => fs.writeFileSync(`${ws}/PRODUCT.md`, '# P\n\n## Platform\nandroid\n'),
-    stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.css', content: '.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n' } }, files: CACHE_FILES,
-  },
-
-  {
-    id: 'hbe-native-platform-web-file', verb: 'hook-before-edit', workspace: 'hook-project',
-    setup: (ws) => fs.writeFileSync(`${ws}/PRODUCT.md`, '# P\n\n## Platform\nandroid\n'),
-    stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/new.html', content: '<!doctype html><style>.t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }</style><h1 class="t">Hi</h1>\n' } }, files: CACHE_FILES,
+    steps: Array.from({ length: 8 }, () => ({ stdin: { hook_event_name: 'preToolUse', conversation_id: 'cv1', workspace_roots: [WS], tool_name: 'Write', tool_input: { path: 'src/routes/new.ts', content: GRADIENT_TS } } })),
   },
 
   // --- hook-admin.mjs ---

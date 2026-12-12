@@ -1379,8 +1379,8 @@ fn update_ends_with_the_doctor_report() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     write(&format!("{project}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
-    let product = "# Product\n\n## Register\n\nbrand\n";
-    write(&format!("{project}/PRODUCT.md"), product);
+    let system = "# System\n\n## Scale\n\n10k rps\n";
+    write(&format!("{project}/SYSTEM.md"), system);
     let bundle = create_fake_universal_bundle(&root, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
 
@@ -1389,10 +1389,10 @@ fn update_ends_with_the_doctor_report() {
         let r = run_cli(&["update", "-y"], &project, &env);
         assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
         let (_, report) = r.stdout.split_once(&format!("{last_line}\n\nPlatypus doctor:")).unwrap_or_else(|| panic!("{}", r.stdout));
-        assert!(report.contains("product-deprecated-register"), "{}", r.stdout);
+        assert!(report.contains("system-schema-legacy"), "{}", r.stdout);
         assert_eq!(r.stdout.ends_with(next_step), installed, "{}", r.stdout);
     }
-    assert_eq!(read(&format!("{project}/PRODUCT.md")), product);
+    assert_eq!(read(&format!("{project}/SYSTEM.md")), system);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1410,7 +1410,7 @@ fn update_doctor_report_checks_the_updated_harness_in_the_project() {
     }
     std::fs::create_dir_all(format!("{project}/.git")).unwrap();
     write(&format!("{home}/.claude/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
-    write(&format!("{project}/PRODUCT.md"), "# Product\n\n## Register\n\nbrand\n");
+    write(&format!("{project}/SYSTEM.md"), "# System\n\n## Scale\n\n10k rps\n");
     let bundle = create_fake_universal_bundle(&root, &[".claude"]);
     let env = base_env(&home, &tmpdir, &bundle);
 
@@ -1418,7 +1418,7 @@ fn update_doctor_report_checks_the_updated_harness_in_the_project() {
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
     let (_, report) = r.stdout.split_once("Platypus doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
     assert!(report.contains("hook-not-installed"), "{}", r.stdout);
-    assert!(report.contains("product-deprecated-register"), "{}", r.stdout);
+    assert!(report.contains("system-schema-legacy"), "{}", r.stdout);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1437,7 +1437,7 @@ fn update_doctor_report_merges_the_updated_harnesses() {
     for provider in [".claude", ".cursor"] {
         write(&format!("{project}/{provider}/skills/platypus/SKILL.md"), "---\nname: platypus\nversion: 1.0.0\n---\n");
     }
-    write(&format!("{project}/PRODUCT.md"), "# Product\n\n## Register\n\nbrand\n");
+    write(&format!("{project}/SYSTEM.md"), "# System\n\n## Scale\n\n10k rps\n");
     let bundle = create_fake_universal_bundle(&root, &[".claude", ".cursor"]);
     let mut env = base_env(&home, &tmpdir, &bundle);
     // A provider id exported in the shell must not make every pass check the
@@ -1449,7 +1449,7 @@ fn update_doctor_report_merges_the_updated_harnesses() {
     let (_, report) = r.stdout.split_once("Platypus doctor:").unwrap_or_else(|| panic!("{}", r.stdout));
     assert!(report.contains("hook-not-installed  [.claude/settings.local.json]"), "{}", r.stdout);
     assert!(report.contains("hook-not-installed  [.cursor/hooks.json]"), "{}", r.stdout);
-    assert_eq!(report.matches("product-deprecated-register").count(), 1, "{}", r.stdout);
+    assert_eq!(report.matches("system-schema-legacy").count(), 1, "{}", r.stdout);
     std::fs::remove_dir_all(&root).ok();
 }
 

@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "[\n  {\n    \"slug\": \"route-pricing\",\n    \"path\": \".platypus/services/route-pricing.md\",\n    \"primaryTarget\": \"route:/pricing\",\n    \"relatedTargets\": []\n  },\n  {\n    \"slug\": \"src-routes-orders-ts\",\n    \"path\": \".platypus/services/src-routes-orders-ts.md\",\n    \"primaryTarget\": \"src/routes/orders.ts\",\n    \"relatedTargets\": [\n      \"src/services/billing.ts\"\n    ]\n  }\n]\n",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

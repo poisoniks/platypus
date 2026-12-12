@@ -1,0 +1,7 @@
+{
+  "stdout": "{\n  \"projectRoot\": \"<WS>\",\n  \"repoRoot\": \"<WS>\",\n  \"isMonorepo\": false,\n  \"systemPath\": \"SYSTEM.md\",\n  \"architecturePath\": \"ARCHITECTURE.md\",\n  \"topology\": \"monolith\",\n  \"ruleRegistryAvailable\": true,\n  \"findings\": [\n    {\n      \"id\": \"architecture-md-coverage\",\n      \"artifact\": \"ARCHITECTURE.md\",\n      \"path\": \"ARCHITECTURE.md\",\n      \"severity\": \"mention\",\n      \"summary\": \"ARCHITECTURE.md is missing normative section(s): Containers & Module Boundaries, Domain Model & Data Ownership, API & Event Contracts. Agents implementing or reviewing backend modules get no architectural boundaries for those areas.\",\n      \"fix\": \"Run `document` to populate missing sections from the codebase, or document those boundaries directly.\"\n    }\n  ],\n  \"workspaces\": []\n}\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

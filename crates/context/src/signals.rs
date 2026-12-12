@@ -1,6 +1,6 @@
-//! JS: context-signals.mjs -> `platypus signals` (alias: context-signals)
+//! `platypus signals` (alias: `context-signals`): fast repo/git/server signals.
 
-use crate::context::{extract_platform, load_context};
+use crate::context::{extract_topology, load_context};
 use crate::critique_storage::{js_number, read_latest_snapshot_across_targets};
 use crate::jsp;
 use crate::target_args::TargetOptions;
@@ -10,10 +10,13 @@ use serde_json::{Map, Value};
 use std::process::{Command, Stdio};
 
 fn has_code(cwd: &str) -> bool {
-    if exists(&jsp::join(&[cwd, "package.json"])) {
+    if ["package.json", "pyproject.toml", "requirements.txt", "Dockerfile", "prisma/schema.prisma"]
+        .iter()
+        .any(|f| exists(&jsp::join(&[cwd, f])))
+    {
         return true;
     }
-    ["src", "app", "pages", "site", "public", "components", "lib"].iter().any(|d| exists(&jsp::join(&[cwd, d])))
+    SOURCE_DIRS.iter().any(|d| exists(&jsp::join(&[cwd, d])))
 }
 
 fn latest_critique(cwd: &str, env: &Env) -> Value {
@@ -54,14 +57,12 @@ fn latest_critique(cwd: &str, env: &Env) -> Value {
     Value::Object(m)
 }
 
-/// git with stdout only; None on non-zero exit / spawn failure.
 pub fn git_run(args: &[&str], cwd: &str, trim: bool, timeout_ms: Option<u64>) -> Option<String> {
     let mut cmd = Command::new("git");
     cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     platypus_common::proc::hide_window(&mut cmd);
     let mut child = cmd.spawn().ok()?;
     let out = if let Some(t) = timeout_ms {
-        // Poll for completion up to the timeout, then kill (execFileSync timeout semantics).
         let start = std::time::Instant::now();
         let mut stdout = child.stdout.take()?;
         let reader = std::thread::spawn(move || {
@@ -237,7 +238,7 @@ fn git_signals(cwd: &str) -> Value {
     Value::Object(m)
 }
 
-const COMMON_DEV_PORTS: [u16; 7] = [4321, 3000, 5173, 5174, 8080, 8000, 4200];
+const COMMON_DEV_PORTS: [u16; 7] = [3000, 3001, 4000, 5000, 8000, 8080, 8787];
 
 fn dev_server_signals() -> Value {
     let handles: Vec<_> = COMMON_DEV_PORTS
@@ -262,18 +263,37 @@ fn dev_server_signals() -> Value {
     Value::Object(m)
 }
 
-const SCANNABLE_EXT: [&str; 11] = [".html", ".htm", ".css", ".scss", ".jsx", ".tsx", ".js", ".ts", ".vue", ".svelte", ".astro"];
-const SOURCE_DIRS: [&str; 5] = ["src", "app", "components", "pages", "public"];
+const SCANNABLE_CODE_EXT: [&str; 11] = [
+    ".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".py", ".sql", ".prisma", ".graphql", ".gql",
+];
+const SOURCE_DIRS: [&str; 9] = [
+    "src", "app", "server", "api", "backend", "services", "prisma", "migrations", "db",
+];
+
+fn is_scannable_backend_file(rel: &str) -> bool {
+    let base = jsp::basename(rel).to_ascii_lowercase();
+    if base == "dockerfile" || base.starts_with("dockerfile.") || base == "containerfile" || base.starts_with("containerfile.") {
+        return true;
+    }
+    if matches!(
+        base.as_str(),
+        "openapi.yaml" | "openapi.yml" | "openapi.json" | "swagger.yaml" | "swagger.yml" | "swagger.json"
+    ) {
+        return true;
+    }
+    SCANNABLE_CODE_EXT.contains(&jsp::extname(&base).as_str())
+}
 
 fn is_vendored_path(rel: &str) -> bool {
     let segs: Vec<&str> = rel.split(|c| c == '/' || c == '\\').collect();
     let dirs = &segs[..segs.len().saturating_sub(1)];
     dirs.iter().any(|seg| {
-        (seg.starts_with('.') && *seg != ".vitepress" && *seg != ".vuepress" && *seg != ".storybook")
+        seg.starts_with('.')
             || *seg == "node_modules"
             || *seg == "dist"
             || *seg == "build"
             || *seg == "__pycache__"
+            || *seg == "venv"
     })
 }
 
@@ -288,7 +308,7 @@ fn scan_targets(cwd: &str, git: &Value) -> Value {
     if is_repo && !changed.is_empty() {
         let c: Vec<String> = changed
             .into_iter()
-            .filter(|f| SCANNABLE_EXT.contains(&jsp::extname(f).to_lowercase().as_str()))
+            .filter(|f| is_scannable_backend_file(f))
             .filter(|f| !is_vendored_path(f))
             .filter(|f| exists(&jsp::join(&[cwd, f])))
             .collect();
@@ -302,11 +322,6 @@ fn scan_targets(cwd: &str, git: &Value) -> Value {
     if !dirs.is_empty() {
         m.insert("targets".into(), Value::Array(dirs.into_iter().map(|d| Value::String(d.to_string())).collect()));
         m.insert("via".into(), Value::String("source-dir".into()));
-        return Value::Object(m);
-    }
-    if exists(&jsp::join(&[cwd, "index.html"])) {
-        m.insert("targets".into(), Value::Array(vec![Value::String("index.html".into())]));
-        m.insert("via".into(), Value::String("html".into()));
         return Value::Object(m);
     }
     if has_code(cwd) {
@@ -323,12 +338,12 @@ pub fn gather_signals(cwd: &str, env: &Env) -> Value {
     let ctx = load_context(cwd, &TargetOptions::default(), env);
     let git = git_signals(cwd);
     let mut setup = Map::new();
-    setup.insert("hasProduct".into(), Value::Bool(ctx.has_product));
-    setup.insert("productPath".into(), opt_string(&ctx.product_path));
-    setup.insert("hasDesign".into(), Value::Bool(ctx.has_design));
-    setup.insert("designPath".into(), opt_string(&ctx.design_path));
+    setup.insert("hasSystem".into(), Value::Bool(ctx.has_system));
+    setup.insert("systemPath".into(), opt_string(&ctx.system_path));
+    setup.insert("hasArchitecture".into(), Value::Bool(ctx.has_architecture));
+    setup.insert("architecturePath".into(), opt_string(&ctx.architecture_path));
     setup.insert("hasCode".into(), Value::Bool(has_code(cwd)));
-    setup.insert("platform".into(), opt_string(&extract_platform(ctx.product.as_deref())));
+    setup.insert("topology".into(), opt_string(&extract_topology(ctx.system.as_deref())));
     let mut critique = Map::new();
     critique.insert("latest".into(), latest_critique(cwd, env));
     let dev = dev_server_signals();
