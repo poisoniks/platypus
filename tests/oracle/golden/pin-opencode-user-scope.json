@@ -4,7 +4,7 @@
   "exit": 0,
   "signal": null,
   "files": {
-    "oc-config/commands/platypus-polish.md": "---\ndescription: \"Performs a final quality pass fixing consistency and micro-detail issues before shipping.\"\nagent: build\nsubtask: true\n---\n\n<!-- platypus-pinned-command -->\n\nLoad the `platypus` skill via the skill tool (name: \"platypus\"), then run `<skill-base-dir>/scripts/platypus context`, then load `<skill-base-dir>/reference/polish.md` and follow it. `<skill-base-dir>` is the skill's base directory as reported by the skill tool response; substitute the actual absolute path before running or reading anything.\n\n$ARGUMENTS\n",
+    "oc-config/commands/platypus-polish.md": "---\ndescription: \"Final pre-ship backend gate: spec-to-handler parity, HTTP status/header accuracy, transaction rollback coverage, edge tests, and clean detector scan.\"\nagent: build\nsubtask: true\n---\n\n<!-- platypus-pinned-command -->\n\nLoad the `platypus` skill via the skill tool (name: \"platypus\"), then run `<skill-base-dir>/scripts/platypus context`, then load `<skill-base-dir>/reference/polish.md` and follow it. `<skill-base-dir>` is the skill's base directory as reported by the skill tool response; substitute the actual absolute path before running or reading anything.\n\n$ARGUMENTS\n",
     "oc-config/skills/platypus/SKILL.md": "---\nname: platypus\n---\n"
   }
 }

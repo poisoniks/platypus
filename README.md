@@ -29,13 +29,14 @@ Then name a command and a target:
 
 Or just describe what you want: `/platypus shape the idempotent invoice flow`. Narrow targets get better results; a single service or boundary reviewed closely beats a whole repository at a glance. Pin a command you use often with `/platypus pin audit` to get `/audit` as its own shortcut.
 
-### 11 commands
+### 15 commands
 
 | | Commands |
 |---|---|
-| **Evaluate** | `critique` is a scored architecture review · `audit` is a technical quality report |
-| **Refine** | `polish` is the final pass before shipping · `harden` covers errors and edge cases · `clarify` improves unclear messages and docs · `distill` removes unnecessary complexity · `optimize` fixes performance bottlenecks |
-| **Plan and set up** | `shape` plans before code · `init` writes context · `document` captures system conventions · `extract` pulls repeated patterns into shared primitives |
+| **Plan and set up** | `init` writes `SYSTEM.md` · `document` captures `ARCHITECTURE.md` and `.platypus/architecture.json` · `shape` plans service briefs before code · `extract` consolidates duplicated guards and shared primitives |
+| **Evaluate** | `critique` is a scored 40-point architecture review · `audit` is a scored P0-P3 security, data, and technical audit |
+| **Build and domain** | `contract` designs REST, GraphQL, gRPC, and webhook contracts · `schema` designs schemas, indexes, and zero-downtime migrations · `orchestrate` designs sagas, outbox, CQRS, and durable workflows · `observe` instruments structured logs, OTel traces, metrics, and health probes |
+| **Refine and ship** | `harden` adds timeouts, retries, locks, and graceful shutdown · `optimize` fixes N+1s, query plans, pooling, and hot paths · `distill` strips pass-through layers and dead code · `clarify` sharpens RFC 9457 errors, specs, and runbooks · `polish` runs the final pre-ship gate |
 
 Type `/platypus` alone to see the list in your agent. Each command has its own playbook.
 

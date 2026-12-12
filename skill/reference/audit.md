@@ -1,160 +1,115 @@
-Run systematic **technical** quality checks and generate a comprehensive report. Don't fix issues; document them for other commands to address.
+# Technical & Security Audit
 
-This is a code-level audit, not a design critique. Check what's measurable and verifiable in the implementation.
+Run a systematic, code-level backend quality and security audit producing a scored P0–P3 report without modifying source files.
 
-**Web only.** Native platforms (`ios` / `android` / `adaptive`) route to [audit.native.md](audit.native.md) instead; if the project is native, switch to it now.
+This is a technical verification pass, not an open-ended architecture critique. Ground every finding in exact `file:line` evidence and deterministic detector output.
 
-## Diagnostic Scan
+## Orchestration
 
-Run comprehensive checks across 5 dimensions. Score each dimension 0-4 using the criteria below.
+Delegate Dimension 1 (**Security & Authz**) to `platypus-security-reviewer` and Dimension 2 (**Data & Migrations**) to `platypus-data-reviewer` in parallel whenever a subagent tool is exposed. Meanwhile run `{{scripts_path}}/platypus detect --json <target>` and evaluate Dimensions 3–5 in the parent context, then synthesize all 5 dimensions into one report.
 
-### 1. Accessibility (A11y)
+If no subagent tool is exposed (or the user declined on harnesses that ask), read `reference/degraded/security-reviewer.md` and `reference/degraded/data-reviewer.md` inline, run both checklists sequentially alongside Dimensions 3–5, and lead the report with:
+`⚠️ DEGRADED: single-context (<reason>)`
 
-**Check for**:
-- **Contrast issues**: Text contrast ratios < 4.5:1, or < 3:1 for large text (or 7:1 for AAA)
-- **Motion sensitivity**: `prefers-reduced-motion` needs an intentional alternative that preserves state change and hierarchy; flag a global `0.01ms` kill that destroys useful feedback, flashing above threshold, and motion that blocks focus, reading, or task completion
-- **Missing ARIA**: Interactive elements without proper roles, labels, or states
-- **Keyboard navigation**: Missing focus indicators, illogical tab order, keyboard traps
-- **Semantic HTML**: Improper heading hierarchy, missing landmarks, divs instead of buttons
-- **Alt text**: Missing or poor image descriptions
-- **Form issues**: Inputs without labels, poor error messaging, missing required indicators
+## Diagnostic Scan (5 Dimensions, Score 0–4 Each)
 
-**Score 0-4**: 0=Inaccessible (fails WCAG A), 1=Major gaps (few ARIA labels, no keyboard nav), 2=Partial (some a11y effort, significant gaps), 3=Good (WCAG AA mostly met, minor gaps), 4=Excellent (WCAG AA fully met, approaches AAA)
-
-### 2. Performance
+### 1. Security & Authz
+*(Delegated to `platypus-security-reviewer` when subagents are available.)*
 
 **Check for**:
-- **Layout thrashing**: Reading/writing layout properties in loops
-- **Expensive animations**: Casual layout-property animation, unbounded blur/filter/shadow effects, or effects that visibly drop frames
-- **Missing optimization**: Images without lazy loading, unoptimized assets
-- **will-change overuse**: `will-change` applied broadly or left on at rest (it is a targeted hint for known expensive animations, not a baseline requirement)
-- **Bundle size**: Unnecessary imports, unused dependencies
-- **Render performance**: Unnecessary re-renders, missing memoization
+- **BOLA / IDOR & Tenant Isolation:** Resource lookups or mutations missing caller ownership or `tenant_id` scoping (`mass-assignment-unguarded`).
+- **Authn & Token Hygiene:** Unverified `jwt.decode()` (`jwt-unverified-decode`), weak password hashing, missing cookie flags (`HttpOnly`/`Secure`/`SameSite`), or missing role checks on admin/internal routes.
+- **Injection & SSRF:** String-interpolated SQL/commands (`raw-sql-interpolation`), unsafe deserialization, path traversal, unvalidated outbound URLs, or disabled TLS (`tls-verify-disabled`).
+- **Exposure & Secrets:** Permissive CORS with credentials (`permissive-cors-credentials`), unthrottled public/auth routes (`missing-rate-limit-public`), exposed stack traces (`exposed-stack-trace`), or hardcoded secrets (`hardcoded-secret`).
 
-**Score 0-4**: 0=Severe issues (layout thrash, unoptimized everything), 1=Major problems (no lazy loading, expensive animations), 2=Partial (some optimization, gaps remain), 3=Good (mostly optimized, minor improvements possible), 4=Excellent (fast, lean, well-optimized)
+**Score 0–4**: `0`=Critical exploitable flaw (injection/auth bypass/secret leak), `1`=Major authz or validation gaps, `2`=Partial controls with clear vulnerabilities, `3`=Solid security posture with minor hardening gaps, `4`=Verified defense-in-depth across boundaries.
 
-### 3. Theming
-
-**Check for**:
-- **Hard-coded colors**: Colors not using design tokens
-- **Broken dark mode**: Missing dark mode variants, poor contrast in dark theme
-- **Inconsistent tokens**: Using wrong tokens, mixing token types
-- **Theme switching issues**: Values that don't update on theme change
-
-**Score 0-4**: 0=No theming (hard-coded everything), 1=Minimal tokens (mostly hard-coded), 2=Partial (tokens exist but inconsistently used), 3=Good (tokens used, minor hard-coded values), 4=Excellent (full token system, dark mode works perfectly)
-
-### 4. Responsive Design
+### 2. Data & Migrations
+*(Delegated to `platypus-data-reviewer` when subagents are available.)*
 
 **Check for**:
-- **Fixed widths**: Hard-coded widths that break on mobile
-- **Touch targets**: Interactive elements < 44x44px. WCAG AA (SC 2.5.8) requires at least 24x24 CSS px unless an exception applies: spacing, an equivalent control, inline text, user-agent styling, or an essential size. Spacing passes when a 24 CSS px circle centered on the target's bounding box overlaps no other target and no other undersized target's circle
-- **Broken touch interaction**: Custom sliders, drag surfaces, and scrollable control strips whose primary gesture fails under touch, that swallow page scroll or lose the drag to it, or that stay stuck after an interrupted gesture. Code tells: mouse-only handlers, no `touch-action` on a pointer-event drag surface, drag state that nothing clears on cancel, lost capture, or blur. Exercise the gesture when a browser tool can synthesize touch (a rendered viewport proves layout, not the gesture), then say what produced the evidence (emulated viewport, synthesized touch, which engine, physical device) and what stayed untested
-- **Horizontal scroll**: Content overflow on narrow viewports
-- **Text scaling**: Layouts that break when text size increases
-- **Missing breakpoints**: No mobile/tablet variants
+- **Schema Integrity:** `FLOAT`/`REAL` used for money (`float-monetary-column`), naive `TIMESTAMP` without TZ, missing `NOT NULL`/`CHECK`/`UNIQUE`/`FK` constraints, or unindexed foreign keys (`unindexed-foreign-key`).
+- **Query Safety & Scale:** N+1 queries inside loops (`query-in-loop`), unbounded `SELECT`s (`unbounded-select`), or deep `OFFSET` pagination on large tables.
+- **Migration Safety:** Destructive DDL without expand/contract (`unsafe-destructive-migration`), non-concurrent index builds on live tables, missing `lock_timeout`, or missing down steps.
+- **Transaction Boundaries:** External network I/O held inside open DB transactions (`transaction-external-io`) or unguarded concurrent balance/inventory updates.
 
-On RTL-declared pages, each of the following is a signal to verify the rendered result, not a defect in itself; flag only where the rendering is actually wrong:
-- **Physical directional properties**: `margin-left/right`, `padding-left/right`, `text-align: left/right`, `float: left/right`, `border-left/right` where logical equivalents (`margin-inline-start/end`, `padding-inline-start/end`, `text-align: start/end`, `float: inline-start/end`, `border-inline-start/end`) would be expected. A direction-scoped override like `[dir="rtl"] .x { margin-right:1rem }` is correct only when it also clears the conflicting base property (e.g. `margin-left: 0`); without that, both margins apply
-- **Physical positioning on positioned elements**: `left:` or `right:` instead of `inset-inline-start` / `inset-inline-end`. Note: `left:50%; transform:translateX(-50%)` is a direction-agnostic centering pattern that works correctly in both LTR and RTL; replacing `left` with `inset-inline-start` there breaks the centering because `translateX` is physical and does not mirror
-- **Directional icons and assets**: arrows, chevrons, and navigation icons that point the wrong direction for the reading order. An RTL-only page may ship assets already drawn correctly without a `[dir="rtl"]` flip; verify the rendered icon rather than assuming a missing `transform: scaleX(-1)` is a defect
+**Score 0–4**: `0`=Data-loss or outage risk (destructive migration, float money, tx external I/O), `1`=Major N+1/indexing/lock hazards, `2`=Partial constraints or missing indexes, `3`=Sound schema and queries with minor tuning items, `4`=Lock-safe reversible migrations, indexed predicates, and clean tx scopes.
 
-**RTL scope**: flag physical directional properties only on pages that declare `dir="rtl"` on the `<html>` or `<body>` element. A `lang` attribute alone does not set direction (browsers take direction from `dir`, never from `lang`), but treat an RTL-script `lang` (`ar`, `fa`, `ur`, `ps`, `ckb`, `he`, `yi`, `ug`, `sd`, `dv`) without an explicit `dir` as a signal worth noting.
+### 3. Resilience & Concurrency
 
-**Score 0-4**: 0=Desktop-only (breaks on mobile), 1=Major issues (some breakpoints, many failures), 2=Partial (works on mobile, rough edges), 3=Good (responsive, minor touch target or overflow issues), 4=Excellent (fluid, all viewports, proper touch targets, gestures work under touch). On RTL-declared pages, reduce by 1 for pervasive rendered RTL failures
+**Check for**:
+- **Timeouts & Retries:** Outbound HTTP/RPC/DB/cache calls missing explicit connect/read timeouts (`missing-outbound-timeout`), or unbounded retries without exponential backoff, jitter, or circuit breakers (`unbounded-retry-loop`).
+- **Async & Event Loop Safety:** Synchronous/blocking file, crypto, or CPU calls on async request threads (`blocking-io-in-async`), unhandled rejections, or swallowed errors (`swallowed-error`).
+- **Idempotency & Shutdown:** Webhook or payment handlers lacking signature verification and idempotency deduplication (`non-idempotent-webhook-handler`), or servers/workers missing `SIGTERM` graceful drain (`missing-graceful-shutdown`).
 
-### 5. Implementation Integrity (CRITICAL)
+**Score 0–4**: `0`=Unbounded hangs, swallowed failures, or duplicate-charge hazards, `1`=Missing timeouts or shutdown handling on critical paths, `2`=Basic timeouts present but weak retry/idempotency/lock guards, `3`=Resilient critical paths with minor gaps, `4`=Bounded timeouts, jittered retries, idempotency, and clean shutdown verified.
 
-Run the bundled detector and verify each finding in context. Look for repeated implementation shortcuts, design-system drift, misleading or decorative content, and structure that is interchangeable with an unrelated product. Keep deterministic findings separate from visual judgment and call out false positives.
+### 4. API & Event Contracts
 
-**Desktop apps** (Electron, NW.js, CEF, WebView2): launch the app with a local DevTools port (`--remote-debugging-port=9222`, or `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` for WebView2; keep it on 127.0.0.1, never exposed), seed the state to audit, keep the window on screen (a hidden one skips the pixel contrast reads), then run `{{scripts_path}}/platypus detect --cdp 9222 --target <part of the page URL or title> --json`. It returns the same JSON as a URL scan and leaves the window as found. Take screenshots through the harness's CDP tooling, and leave the window as you found it too. Tauri on macOS (WKWebView) and on Linux (WebKitGTK) expose no CDP: scan the source and say the rendered check did not run.
+**Check for**:
+- **Edge Validation & Envelopes:** Unvalidated request bodies, inconsistent error payloads (`inconsistent-error-envelope`, prefer RFC 9457), wrong HTTP status codes, or leaked ORM entities (`orm-entity-direct-return`).
+- **Pagination & Bounds:** Unpaginated collection endpoints (`unpaginated-collection-endpoint`), missing max `limit` enforcement, or unbounded payload sizes.
+- **Contract Parity & Versioning:** Drift between OpenAPI/GraphQL/Protobuf/AsyncAPI specs and implemented handlers, or breaking schema changes without versioning/deprecation headers.
 
-**Score 0-4**: 0=systemic drift, 1=major repeated failures, 2=several verified issues, 3=minor isolated issues, 4=coherent and intentional
+**Score 0–4**: `0`=Leaked ORM models, unvalidated inputs, or broken contracts, `1`=Inconsistent errors/statuses and unpaginated lists, `2`=Mostly consistent contracts with validation or spec drift, `3`=Clean DTOs and envelopes with minor parity gaps, `4`=Strict edge schemas, RFC 9457 errors, bounded pagination, and verified spec parity.
+
+### 5. Observability & Static Integrity
+
+Run the deterministic detector and synthesize all findings across the 6 scopes (`security`, `resilience`, `data`, `api`, `observability`, `architecture`):
+```bash
+{{scripts_path}}/platypus detect --json <target>
+```
+**Check for**:
+- **Telemetry & Redaction:** Unstructured `console.log`/`print` (`unstructured-console-log`), logged secrets/tokens/PII (`logged-sensitive-field`), missing correlation/trace ID propagation, or missing `/healthz` + `/readyz` probes (`missing-health-probe`).
+- **Architecture & Detector Findings:** `layer-boundary-violation`, `god-service-file`, `circular-module-import`, `architecture-token-drift`, plus any false positives vs. verified detector hits.
+
+**Score 0–4**: `0`=Blind handlers, logged secrets, or systemic architectural drift, `1`=Ad-hoc logs and multiple verified detector failures, `2`=Structured logging started but missing probes/tracing or boundary drift, `3`=Good telemetry and few isolated static findings, `4`=Full OTel/structured logging, PII redaction, probes, and clean boundary compliance.
 
 ## Generate Report
 
 ### Audit Health Score
 
 | # | Dimension | Score | Key Finding |
-|---|-----------|-------|-------------|
-| 1 | Accessibility | ? | [most critical a11y issue or "--"] |
-| 2 | Performance | ? | |
-| 3 | Theming | ? | |
-| 4 | Responsive Design | ? | |
-| 5 | Implementation Integrity | ? | |
+|---|---|---|---|
+| 1 | Security & Authz | ? | [most critical finding or "--"] |
+| 2 | Data & Migrations | ? | |
+| 3 | Resilience & Concurrency | ? | |
+| 4 | API & Event Contracts | ? | |
+| 5 | Observability & Static Integrity | ? | |
 | **Total** | | **??/20** | **[Rating band]** |
 
-**Rating bands**: 18-20 Excellent (minor polish), 14-17 Good (address weak dimensions), 10-13 Acceptable (significant work needed), 6-9 Poor (major overhaul), 0-5 Critical (fundamental issues)
+**Rating bands**: 18–20 Excellent (minor polish), 14–17 Good (address weak dimensions), 10–13 Acceptable (significant work needed), 6–9 Poor (major overhaul), 0–5 Critical (fundamental blockers).
 
-### Implementation Integrity Verdict
-**Start here.** Pass/fail: does the implementation express a coherent product-specific system? Cite verified evidence and detector findings.
+### Provenance & Integrity Verdict
+Lead with `Method: parallel-specialists (security: <id> · data: <id>)` or `⚠️ DEGRADED: single-context (<reason>)`, followed by a crisp pass/fail verdict on architectural & contract integrity citing verified `platypus detect` counts and specialist findings.
 
 ### Executive Summary
-- Audit Health Score: **??/20** ([rating band])
-- Total issues found (count by severity: P0/P1/P2/P3)
-- Top 3-5 critical issues
-- Recommended next steps
+- Audit Health Score (`??/20` and rating band)
+- Finding counts by severity (`P0`, `P1`, `P2`, `P3`)
+- Top 3–5 urgent risks and immediate next steps
 
 ### Detailed Findings by Severity
-
-Tag every issue with **P0-P3 severity**:
-- **P0 Blocking**: Prevents task completion. Fix immediately
-- **P1 Major**: Significant difficulty or WCAG AA violation. Fix before release
-- **P2 Minor**: Annoyance, workaround exists. Fix in next pass
-- **P3 Polish**: Nice-to-fix, no real user impact. Fix if time permits
-
-For each issue, document:
+Tag every finding **P0–P3** (`P0` Blocking/security/data-loss, `P1` Major pre-release blocker, `P2` Minor, `P3` Polish):
 - **[P?] Issue name**
-- **Location**: Component, file, line
-- **Category**: Accessibility / Performance / Theming / Responsive / Implementation Integrity
-- **Impact**: How it affects users
-- **WCAG/Standard**: Which standard it violates (if applicable)
-- **Recommendation**: How to fix it
-- **Suggested command**: Which command to use (prefer: {{available_commands}})
+- **Location**: `file:line`
+- **Category**: Security & Authz / Data & Migrations / Resilience & Concurrency / API & Event Contracts / Observability & Static Integrity
+- **Impact**: Concrete exploit, data-corruption, or outage consequence
+- **Standard / Rule**: OWASP API Top 10, RFC 9457, or `platypus detect` rule ID
+- **Recommendation**: Exact minimal fix
+- **Suggested command**: From `{{available_commands}}`
 
-### Patterns & Systemic Issues
-
-Identify recurring problems that indicate systemic gaps rather than one-off mistakes:
-- "Hard-coded colors appear in 15+ components, should use design tokens"
-- "Touch targets consistently too small (<44px) throughout mobile experience"
-
-### Positive Findings
-
-Note what's working well: good practices to maintain and replicate.
-
-## Recommended Actions
-
-List recommended commands in priority order (P0 first, then P1, then P2):
-
-1. **[P?] `{{command_prefix}}command-name`**: Brief description (specific context from audit findings)
-2. **[P?] `{{command_prefix}}command-name`**: Brief description (specific context)
-
-**Rules**: Only recommend commands from: {{available_commands}}. Map findings to the most appropriate command. End with `{{command_prefix}}platypus polish` as the final step if any fixes were recommended.
-
-After presenting the summary, tell the user:
-
-> You can ask me to run these one at a time, all at once, or in any order you prefer.
->
-> Re-run `{{command_prefix}}platypus audit` after fixes to see your score improve.
-
-Keep P3s few: a long tail of minor issues buries the ones that matter.
-
-**Avoid**:
-- Report issues without explaining impact (why does this matter?)
-- Provide generic recommendations (be specific and actionable)
-- Skip positive findings (celebrate what works)
-- Forget to prioritize (everything can't be P0)
-- Report false positives without verification
+### Patterns, Positive Findings & Recommended Actions
+- Summarize systemic cross-file patterns and 2–3 verified strengths.
+- List recommended commands in priority order (`P0` first), ending with `{{command_prefix}}platypus polish` if any code fixes are needed. Only use commands from `{{available_commands}}`.
 
 ## Save the Report
 
-After the report is delivered, save a copy so the findings outlive this conversation: write it, from the score table through Recommended Actions, to a temp file. Write the scores as JSON to a second temp file with your file-writing tool. Page text such as the title never goes inside a shell command; with only a shell, use a heredoc whose delimiter is quoted (`<<'PLATYPUS_META'`). Then run the write command and delete both temp files:
+After delivering the full report in chat, write the report body (from the Audit Health Score table through Recommended Actions) to a temp file, write the JSON metadata below to a second temp file (never put report text inside a shell command or env var), run `audit-storage write`, and delete both temp files:
 
 ```json
-{"target":"<user phrasing, or .>","title":"<page title, or empty>","total_score":<n>,"max_score":20,"p0_count":<n>,"p1_count":<n>,"p2_count":<n>,"p3_count":<n>}
+{"target":"<user phrasing, or .>","title":"<service or project name, or empty>","total_score":<n>,"max_score":20,"p0_count":<n>,"p1_count":<n>,"p2_count":<n>,"p3_count":<n>}
 ```
-
 ```bash
 {{scripts_path}}/platypus audit-storage write "<resolved target, or . for the whole project>" <temp-file> --meta <meta-file>
 ```
-
-Use the observed `<title>` or first h1 for `title`; leave it empty when unknown. The helper prints the path it wrote, which you mention in one line. `REPORTS OFF:` means the project opted out, and you mention nothing. Saving never replaces delivering: the user reads the report in chat first.
+Mention the saved path in one line (skip silently if `REPORTS OFF:` is returned).

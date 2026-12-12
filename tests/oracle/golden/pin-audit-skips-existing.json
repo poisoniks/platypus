@@ -4,11 +4,11 @@
   "exit": 0,
   "signal": null,
   "files": {
-    ".agents/skills/audit/SKILL.md": "---\nname: audit\ndescription: \"Run technical quality checks and anti-pattern scans. Generates a scored report with P0-P3 severity ratings and actionable plan.\"\nmetadata:\n  argument-hint: \"[area]\"\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `$platypus audit`.\n\nInvoke $platypus audit, passing along any arguments provided here, and follow its instructions.\n",
+    ".agents/skills/audit/SKILL.md": "---\nname: audit\ndescription: \"Run a scored P0-P3 backend technical and security audit covering OWASP API Top 10, data/migrations, resilience, contracts, and observability.\"\nmetadata:\n  argument-hint: \"[area]\"\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `$platypus audit`.\n\nInvoke $platypus audit, passing along any arguments provided here, and follow its instructions.\n",
     ".agents/skills/platypus/SKILL.md": "---\nname: platypus\ndescription: fixture\n---\n",
     ".claude/skills/audit/SKILL.md": "---\nname: audit\ndescription: a user-authored audit skill\n---\nNot pinned.\n",
     ".claude/skills/platypus/SKILL.md": "---\nname: platypus\ndescription: fixture\n---\n",
-    ".cursor/skills/audit/SKILL.md": "---\nname: audit\ndescription: \"Run technical quality checks and anti-pattern scans. Generates a scored report with P0-P3 severity ratings and actionable plan.\"\nargument-hint: \"[area]\"\nuser-invocable: true\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `/platypus audit`.\n\nInvoke /platypus audit, passing along any arguments provided here, and follow its instructions.\n",
+    ".cursor/skills/audit/SKILL.md": "---\nname: audit\ndescription: \"Run a scored P0-P3 backend technical and security audit covering OWASP API Top 10, data/migrations, resilience, contracts, and observability.\"\nargument-hint: \"[area]\"\nuser-invocable: true\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `/platypus audit`.\n\nInvoke /platypus audit, passing along any arguments provided here, and follow its instructions.\n",
     ".cursor/skills/platypus/SKILL.md": "---\nname: platypus\ndescription: fixture\n---\n"
   }
 }

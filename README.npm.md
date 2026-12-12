@@ -82,7 +82,7 @@ Binary lookup order: `PLATYPUS_BIN`, the platform package, `~/.platypus/bin/<ver
 
 ## Part of Platypus
 
-This CLI is part of Platypus (forked from Impeccable), a cross-provider skill pack for AI-powered development tools. The full suite includes 11 commands for Claude, Cursor, GitHub Copilot, Gemini, Codex, Hermes Agent, Veto, and more.
+This CLI is part of Platypus (forked from Impeccable), a cross-provider skill pack for AI-powered development tools. The full suite includes 15 commands for Claude, Cursor, GitHub Copilot, Gemini, Codex, Hermes Agent, Veto, and more.
 
 ## License
 

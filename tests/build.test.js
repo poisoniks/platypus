@@ -500,8 +500,10 @@ describe('degraded-mode fallback reference generation', () => {
     const dir = path.join(DIST, 'codex', '.codex', 'skills', 'platypus', 'reference', 'degraded');
     const files = fs.readdirSync(dir).sort();
     expect(files).toEqual([
+      'data-reviewer.md',
       'documenter.md',
       'finish-reviewer.md',
+      'security-reviewer.md',
     ]);
   });
 
@@ -577,8 +579,10 @@ describe('GitHub Copilot custom agent generation', () => {
   test('emits .github/agents/<name>.agent.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
+      'platypus-data-reviewer.agent.md',
       'platypus-documenter.agent.md',
       'platypus-finish-reviewer.agent.md',
+      'platypus-security-reviewer.agent.md',
     ]);
   });
 
@@ -614,8 +618,10 @@ describe('GitHub Copilot custom agent generation', () => {
     const degradedDir = path.join(DIST, 'github', '.github', 'skills', 'platypus', 'reference', 'degraded');
     const files = fs.readdirSync(degradedDir).sort();
     expect(files).toEqual([
+      'data-reviewer.md',
       'documenter.md',
       'finish-reviewer.md',
+      'security-reviewer.md',
     ]);
   });
 });
@@ -640,12 +646,14 @@ describe('Cursor subagent generation', () => {
   test('emits .cursor/agents/<name>.md for every shipped agent', () => {
     const files = fs.readdirSync(AGENTS_DIR).sort();
     expect(files).toEqual([
+      'platypus-data-reviewer.md',
       'platypus-documenter.md',
       'platypus-finish-reviewer.md',
+      'platypus-security-reviewer.md',
     ]);
   });
 
-  test('frontmatter maps name, description, model inherit, is_background false; readonly only on the reviewer', () => {
+  test('frontmatter maps name, description, model inherit, is_background false; readonly only on the reviewers', () => {
     for (const name of fs.readdirSync(AGENTS_DIR)) {
       const content = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf-8');
       const frontmatter = content.split('---')[1];
@@ -658,11 +666,11 @@ describe('Cursor subagent generation', () => {
       expect(frontmatter).not.toContain('tools:');
       expect(frontmatter).not.toContain('effort:');
       expect(frontmatter).not.toContain('maxTurns:');
-      // The reviewer omits Write and Edit; documenter can write.
-      if (name === 'platypus-finish-reviewer.md') {
-        expect(frontmatter).toContain('readonly: true');
-      } else {
+      // The reviewers omit Write and Edit; documenter can write.
+      if (name === 'platypus-documenter.md') {
         expect(frontmatter).not.toContain('readonly:');
+      } else {
+        expect(frontmatter).toContain('readonly: true');
       }
     }
   });
@@ -707,6 +715,8 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
       'codex/.codex/skills/platypus/agents/platypus_finish_reviewer.toml',
       'agents/.agents/skills/platypus/agents/platypus_finish_reviewer.toml',
       'claude-code/.claude/agents/platypus-finish-reviewer.md',
+      'claude-code/.claude/agents/platypus-security-reviewer.md',
+      'claude-code/.claude/agents/platypus-data-reviewer.md',
       'github/.github/agents/platypus-finish-reviewer.agent.md',
       'grok/.grok/agents/platypus-finish-reviewer.md',
       'codex/.codex/skills/platypus/reference/degraded/finish-reviewer.md',

@@ -4,23 +4,26 @@
  */
 
 export const SKILL_CATEGORIES = {
-  // CREATE - build something new
-  platypus: 'create',
-  shape: 'create',
-  // EVALUATE - review and assess
+  // PLAN & SET UP
+  platypus: 'setup',
+  init: 'setup',
+  document: 'setup',
+  shape: 'setup',
+  extract: 'setup',
+  // EVALUATE
   critique: 'evaluate',
   audit: 'evaluate',
-  // SIMPLIFY - reduce and clarify
-  distill: 'simplify',
-  clarify: 'simplify',
-  // HARDEN - production-ready
-  polish: 'harden',
-  optimize: 'harden',
-  harden: 'harden',
-  // SYSTEM - setup and tooling
-  init: 'system',
-  document: 'system',
-  extract: 'system',
+  // BUILD & DOMAIN
+  contract: 'domain',
+  schema: 'domain',
+  orchestrate: 'domain',
+  observe: 'domain',
+  // REFINE & SHIP
+  harden: 'ship',
+  optimize: 'ship',
+  distill: 'ship',
+  clarify: 'ship',
+  polish: 'ship',
 };
 
-export const CATEGORY_ORDER = ['create', 'evaluate', 'simplify', 'harden', 'system'];
+export const CATEGORY_ORDER = ['setup', 'evaluate', 'domain', 'ship'];

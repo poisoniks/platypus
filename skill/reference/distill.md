@@ -1,111 +1,35 @@
-Strip a design to its essence. Remove anything that doesn't earn its place: redundant elements, repeated information, decorative noise, cosmetic complexity.
+# Distill Architecture
 
+Strip unnecessary backend complexity without sacrificing domain invariants, safety, or external contracts. Remove abstractions that carry no behavioral weight.
 
----
+## 1. Assess Complexity Sources
 
-## Assess Current State
+Inspect the target service against `SYSTEM.md` and `ARCHITECTURE.md`:
+- **Pass-Through Layers:** Controllers -> Services -> Facades -> Repositories -> DAOs where three classes simply forward identical arguments and return identical objects.
+- **Redundant Mappers & Boilerplate:** 1:1 DTO classes duplicated across internal layers that never diverge (keep explicit boundary DTOs at external edges; cut pointless internal copies).
+- **Premature Distribution:** Split microservices, Kafka topics, or event buses bridging two modules that live in the same deployment, share a database, and have no independent scaling or team boundary.
+- **Speculative Abstractions:** Single-implementation `IXyzProviderFactory` interfaces, generic repository base classes that hide SQL power while leaking query quirks, or unused feature flags and configuration knobs.
+- **Dead Code & Drift:** Unreachable routes, deprecated v0 handlers past sunset, orphaned background jobs, and unreferenced tables/columns.
 
-Analyze what makes the design feel complex or cluttered:
+If removing an abstraction or endpoint touches an unclear domain boundary or external consumer, do not guess. {{ask_instruction}} Confirm what must stay intact before deleting.
 
-1. **Identify complexity sources**:
-   - **Too many elements**: Competing buttons, redundant information, visual clutter
-   - **Excessive variation**: Too many colors, fonts, sizes, styles without purpose
-   - **Information overload**: Everything visible at once, no progressive disclosure
-   - **Visual noise**: Unnecessary borders, shadows, backgrounds, decorations
-   - **Confusing hierarchy**: Unclear what matters most
-   - **Feature creep**: Too many options, actions, or paths forward
+## 2. Plan & Execute Simplification
 
-2. **Find the essence**:
-   - What's the primary user goal? (There should be ONE)
-   - What's actually necessary vs nice-to-have?
-   - What can be removed, hidden, or combined?
-   - What's the 20% that delivers 80% of value?
+Simplicity removes indirection between the request and the domain rule:
+- **Collapse Empty Layers:** Merge pass-through delegates directly into the owning use-case or repository while preserving `ARCHITECTURE.md`'s true boundary rules (e.g., keeping pure domain invariants separate from DB/HTTP I/O).
+- **Inline One-Off Helpers:** Remove single-use wrapper functions and over-parameterized config objects.
+- **Consolidate Control Flow:** Flatten deeply nested callbacks/middleware, use early returns for validation/authz failures, and unify duplicate error-handling branches into one boundary mapper.
+- **Prune Dead Surfaces:** Delete uncalled routes, unused dependencies, obsolete migration/seed scripts, and dead flags.
 
-If any of these are unclear from the codebase, do not guess. {{ask_instruction}}
+**Avoid:**
+- Deleting real domain boundaries just to cram SQL inside HTTP handlers (`layer-boundary-violation`).
+- Stripping boundary DTO validation, authz checks, timeouts, or idempotency guards in the name of brevity.
+- Silently altering public API payloads, status codes, or database invariants.
 
-Simplicity is not about removing features. It's about removing obstacles between users and their goals. Every element should justify its existence.
+## 3. Verify & Document
 
-## Plan Simplification
+1. Run the full test suite and typechecker after each simplification step.
+2. Run `{{scripts_path}}/platypus detect --json --changed` (when no hook is active) to confirm no boundary or floor regressions slipped in.
+3. Update `ARCHITECTURE.md` (or recommend `/platypus document`) if module boundaries or `layers.order` changed meaningfully.
 
-Create a ruthless editing strategy:
-
-- **Core purpose**: What's the ONE thing this should accomplish?
-- **Essential elements**: What's truly necessary to achieve that purpose?
-- **Progressive disclosure**: What can be hidden until needed?
-- **Consolidation opportunities**: What can be combined or integrated?
-
-Expect to say no to good ideas to make room for great execution.
-
-## Simplify the Design
-
-Systematically remove complexity across these dimensions:
-
-### Information Architecture
-- **Reduce scope**: Remove secondary actions, redundant information
-- **Progressive disclosure**: Hide complexity behind clear entry points (accordions, modals, step-through flows)
-- **Combine related actions**: Merge similar buttons, consolidate forms, group related content
-- **Clear hierarchy**: ONE primary action, few secondary actions, everything else tertiary or hidden
-- **Remove redundancy**: If it's said elsewhere, don't repeat it here
-
-### Visual Simplification
-- **Reduce color palette**: Keep 1-2 decorative or brand colors plus neutrals, not 5-7; keep semantic colors (success, warning, error) and pair each with a non-color cue
-- **Limit typography**: One font family, 3-4 sizes maximum, 2-3 weights
-- **Remove decorations**: Eliminate borders, shadows, backgrounds that don't serve hierarchy or function
-- **Flatten structure**: Reduce nesting, remove unnecessary containers; never nest cards inside cards
-- **Remove unnecessary cards**: Cards aren't needed for basic layout; use spacing and alignment instead
-- **Consistent spacing**: Use one spacing scale, remove arbitrary gaps
-
-### Layout Simplification
-- **Linear flow**: Replace complex grids with simple vertical flow where possible
-- **Remove sidebars**: Move secondary content inline or hide it
-- **Full-width**: Use available space generously instead of complex multi-column layouts
-- **Consistent alignment**: Pick left or center, stick with it
-- **Generous white space**: Let content breathe, don't pack everything tight
-
-### Interaction Simplification
-- **Reduce choices**: Fewer buttons, fewer options, clearer path forward (paradox of choice is real)
-- **Smart defaults**: Make common choices automatic, only ask when necessary
-- **Inline actions**: Replace modal flows with inline editing where possible
-- **Remove steps**: Can the flow lose a step?
-- **Clear next action**: ONE obvious next action, not five competing ones
-
-### Content Simplification
-- **Shorter copy**: Cut filler, not meaning
-- **Active voice**: "Save changes" not "Changes will be saved"
-- **Remove jargon**: Plain language always wins
-- **Scannable structure**: Short paragraphs, bullet points, clear headings
-- **Essential information only**: Remove marketing fluff, hedging
-- **Remove redundant copy**: No headers restating intros, no repeated explanations, say it once
-
-### Code Simplification
-- **Remove unused code**: Dead CSS, unused components, orphaned files
-- **Flatten component trees**: Reduce nesting depth
-- **Consolidate styles**: Merge similar styles, use utilities consistently
-- **Reduce variants**: Does that component need 12 variations, or can 3 cover 90% of cases?
-
-**Avoid**:
-- Remove necessary functionality (simplicity ≠ feature-less)
-- Sacrifice accessibility for simplicity (clear labels and ARIA still required)
-- Make things so simple they're unclear (mystery ≠ minimalism)
-- Remove information users need to make decisions
-- Eliminate hierarchy completely (some things should stand out)
-- Oversimplify complex domains (match complexity to actual task complexity)
-
-## Verify Simplification
-
-Ensure simplification improves usability:
-
-- **Faster task completion**: Can users accomplish goals more quickly?
-- **Reduced cognitive load**: Is it easier to understand what to do?
-- **Still complete**: Are all necessary features still accessible?
-- **Clearer hierarchy**: Is it obvious what matters most?
-- **Better performance**: Does simpler design load faster?
-
-## Document Removed Complexity
-
-If you removed features or options:
-- Document why they were removed
-- Consider if they need alternative access points
-- Note any user feedback to monitor
-
-When the cuts feel right, hand off to `{{command_prefix}}platypus polish` for the final pass. As Antoine de Saint-Exupéry put it: "Perfection is achieved not when there is nothing more to add, but when there is nothing left to take away."
+Hand off to `{{command_prefix}}platypus polish` for the final pre-ship pass.

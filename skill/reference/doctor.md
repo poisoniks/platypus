@@ -1,58 +1,45 @@
-Report and repair drift between this project's Platypus artifacts and what the installed version reads: PRODUCT.md, DESIGN.md and its `.platypus/design.json` sidecar, `.platypus/config.json`, persisted surface briefs, and the design hook.
+Report and repair drift between this project's Platypus artifacts and what the installed version reads: `SYSTEM.md`, `ARCHITECTURE.md` and its `.platypus/architecture.json` sidecar, `.platypus/config.json`, persisted service briefs (`.platypus/services/`), and the architecture hook.
 
-This is maintenance, not design. Do not redesign anything, do not open files outside the ones the report names, and do not run any other command as a side effect.
+This is maintenance, not design. Do not re-architect anything, do not open files outside what the report names, and do not run another command as a side effect.
 
-## What this owns, and what it does not
+## What This Owns, and What It Does Not
 
-Three kinds of drift travel under "out of date". Keep them apart:
+Keep three kinds of drift separate:
+- **Tool version:** The installed skill is older than the published release. `platypus context` reports that at boot as `UPDATE_AVAILABLE`, and `npx @poisoniks/platypus update` (or the harness plugin manager) updates it.
+- **Schema & wiring drift:** An artifact was written by an older schema, uses a retired path, or has stale hook wiring. Mechanical, and `doctor --fix` repairs the `auto` items.
+- **Truth drift:** Code or schemas moved on and `SYSTEM.md` or `ARCHITECTURE.md` no longer matches reality. `document` owns `ARCHITECTURE.md`, `init` owns `SYSTEM.md`, and `doctor` reports the exact gap rather than silently rewriting prose.
 
-- **Tool version.** The installed skill is older than the published one. `platypus context` reports that at boot as `UPDATE_AVAILABLE` and `npx @poisoniks/platypus update` fixes it, or the harness's plugin manager for a plugin install. Not this command's job.
-- **Schema drift.** An artifact was written by an older Platypus: fields nothing reads, fields now expected, files in retired locations. Mechanical, and this command repairs most of it.
-- **Truth drift.** The code moved on and the document no longer describes it. No file comparison settles this. `document` owns DESIGN.md, `init` owns PRODUCT.md, and this command's job is to hand them a specific gap rather than a vague suspicion.
+## Step 1: Run the Pass
 
-## Step 1: Run the pass
-
-```
+```bash
 {{scripts_path}}/platypus doctor --json
 ```
 
-Add `--target <path>` when the user named a workspace, file, or route in a monorepo. Without it the report describes the repo root, and in a monorepo that is often the wrong project.
+Pass `--target <path>` when the user named a workspace, file, or route in a monorepo; otherwise the report describes the repo root.
 
-The output carries `findings` (each with `id`, `artifact`, `path`, `severity`, `summary`, `fix`) and, in a monorepo, `workspaces` with each app's product and design resolution. `ruleRegistryAvailable: false` means ignored rule ids could not be validated; say so rather than implying that list is clean.
+The JSON output includes `findings` (`id`, `artifact`, `path`, `severity`, `summary`, `fix`), `workspaces` in a monorepo (`systemStatus`, `architectureStatus`, `topology`), and `ruleRegistryAvailable`. If `ruleRegistryAvailable` is `false`, note that ignored rule IDs could not be validated.
 
-An empty `findings` array is the good outcome. Say so in one line and stop.
+An empty `findings` array means everything matches; say so in one line and stop.
 
-## Step 2: Act by severity
+## Step 2: Act by Severity
 
-The severity says what should happen, not how bad it is.
+- **`auto`:** No user decision needed. Run `{{scripts_path}}/platypus doctor --fix` once (migrates items such as `architecture-sidecar-legacy-path` or `cursor-hook-pre-edit-gate` and stamps missing `system-schema`), then summarize what moved in one line without asking first.
+- **`mention`:** Informational or config mismatch (`architecture-frontmatter-invalid`, `architecture-topology-mismatch`, `architecture-layers-missing`, `architecture-md-coverage`, `detector-ignore-rules-unknown`, `detector-ignore-files-missing`, `config-unknown-keys`, `hook-enabled-conflict`, `workspace-context-inherited`). State each in one sentence with its offered fix.
+- **`route`:** Needs a specific command (`system-schema-legacy` or `system-schema-outdated` -> `init`; `architecture-md-dead-path` -> `document`; `hook-not-installed` -> `hooks on` or `hooks off`; `service-brief-orphaned` -> review/clean `.platypus/services/`; `config-project-roots-match-nothing` -> update `projectRoots`). Name the command and gap; run it only if the user asks in this turn.
 
-- **`auto`** carries no decision. Run `{{scripts_path}}/platypus doctor --fix` once to apply these, then report what it moved in one line. Do not ask permission first, and do not ask about them afterward.
-- **`mention`** needs the user to know but not to decide anything now. State each one in a sentence with its offered fix.
-- **`route`** needs a specific command. Name the command and the gap it would close. Run it only if the user asks in this turn; `init` and `document` are conversations, not repairs you perform unattended.
+Report all three groups in one pass. Findings are not CLI errors (`doctor` exits `0`).
 
-Report all three groups in one pass. Findings are not errors and the command does not fail on them.
+## Step 3: Do Not Overclaim on Truth Drift
 
-## Step 3: Deprecated fields are binding
+- `architecture-md-dead-path` names files or directories cited in `ARCHITECTURE.md` that no longer exist on disk. `architecture-layers-missing` flags `layers.order` names absent from the repo. `architecture-topology-mismatch` flags disagreement between `SYSTEM.md` and `ARCHITECTURE.md`. Report the exact paths/fields named; let `document` or `init` repair them when the user asks.
+- `workspace-context-inherited` is normal inheritance in a monorepo; confirm with the user whether a child service needs its own `SYSTEM.md` / `ARCHITECTURE.md` rather than treating inheritance as an error.
 
-A finding that reports a deprecated field (`## Register` is the current one) is not a style note. Treat that field as absent for every decision from here on, whatever value it holds, and offer to delete the section. Preserving it "just in case" is how a retired axis keeps steering current output.
+## Step 4: Compact `ARCHITECTURE.md` Only with Consent
 
-## Step 4: Do not overclaim on truth drift
+On `architecture-md-sprawl`, run `{{scripts_path}}/platypus architecture-compact` (with Step 1's `--target`) and show the user the proposed map and byte savings. Pass `--write` only after explicit user consent; the full document moves to `.platypus/architecture-full.md`.
 
-`design-md-dead-path` and `design-md-color-drift` are contradictions, not suspicions: a file DESIGN.md names is gone, or a colour it declares is in none of the token files it names. Report exactly what they name. Fixing them is `document`'s job, or the code's; don't rewrite DESIGN.md as a side effect. Whether the rest of DESIGN.md still describes the product is a separate question: answer it only when asked, by reading DESIGN.md against the current tokens and components.
+On `architecture-archive-missing`, tell the user `.platypus/architecture-full.md` is missing beside a compacted `ARCHITECTURE.md` and offer `/platypus document` to regenerate it.
 
-The same restraint applies to `workspace-context-inherited`. Inheritance is a designed behavior. Whether one product record truthfully describes several apps is a question for the user, not a defect to fix.
+## Opting Out of Boot Checks
 
-## Step 5: Compact DESIGN.md only with consent
-
-On `design-md-sprawl`, run `{{scripts_path}}/platypus design-compact` (with Step 1's `--target`) and show the person its proposal and saving. Add `--write` only once they agree here; the original moves to `.platypus/design-full.md`. Never compact as a side effect.
-
-## Monorepo notes
-
-- `workspace-platform-native-evidence` is the finding that matters most here: a workspace carrying native build files while inheriting a root record that resolves to web gets web guidance for its whole life and never loads [ios.md](ios.md) or [android.md](android.md). The repair is a child PRODUCT.md in that workspace, because one inherited record cannot hold two platforms.
-- `config-project-roots-match-nothing` means every `projectRoots` glob missed, so the repo root is silently standing in as the active project. A renamed workspace directory is the usual cause. Report the patterns and ask which directories they should name.
-- `config-invalid-build-path` and `config-build-path-unset` both concern one key, `buildPath` in `.platypus/config.json` (or the gitignored `.platypus/config.local.json`, which wins for that developer). It holds `comp` or `code` and sets whether new Persuade and Experience surfaces are built from a generated comp or straight in code; Operate and Read surfaces are code-led whatever it holds. An unread value does not fall back to the opposite path, so a project meaning `code` has been building comp-led; report the exact value. The unset finding fires only where a project has done direction work and never recorded a preference, and the offer belongs in it only when image generation exists in your tool surface. Without image generation there is nothing to choose and nothing to say.
-- Use the `workspaces` table to show the user which apps carry their own context, which inherit, and which have none, before proposing any change.
-
-## Opting out of the boot check
-
-`platypus context` reports the cheap subset of these findings at boot (throttled once a week per project). Set `"stalenessCheck": false` in `.platypus/config.json` or `PLATYPUS_NO_STALENESS_CHECK=1` for one session to silence it; `doctor` still works on demand. The launcher runs a self-contained binary beside it or downloads once on first run; no Node or other runtime is required.
+`platypus context` surfaces a cheap subset of these checks at boot (throttled weekly per project). Set `"stalenessCheck": false` in `.platypus/config.json` or `PLATYPUS_NO_STALENESS_CHECK=1` to silence boot notices while keeping `doctor` available on demand.

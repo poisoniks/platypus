@@ -1,107 +1,43 @@
-> **Additional context needed**: quality bar and shipping constraints.
+# Final Backend Polish
 
-Polish is refinement, never concealed redesign. Preserve the incumbent visual world, content, behavior, and everything outside scope. If the concept itself is wrong, say so and recommend redesign or `bolder` instead of smuggling in a replacement.
+Polish is pre-ship refinement, never a disguised architectural rewrite. Preserve existing API contracts, schemas, domain boundaries, and everything outside scope. If the core boundary or data model itself is wrong, stop and recommend `/platypus shape` or `/platypus critique` instead.
 
-A detector result is defect evidence, not proof of quality. Inspect the rendered experience and real interaction path.
+A clean `platypus detect` pass is necessary but not sufficient. Inspect handlers, queries, migrations, error paths, and tests end-to-end.
 
-## 1. Establish the system
+## 1. Establish Ground Truth
 
-Read DESIGN.md and representative tokens, shared components, patterns, and neighboring flows. If no formal system exists, use coherent project conventions.
+Read `SYSTEM.md`, `ARCHITECTURE.md` (or query `{{scripts_path}}/platypus architecture-lookup <term>`), any relevant `.platypus/services/` brief, and neighboring endpoints/workers. Classify every discrepancy before editing:
+- **Convention drift:** An endpoint, query, or logger diverges from `ARCHITECTURE.md` frontmatter or sibling modules.
+- **One-off duplication:** Custom validation, authz, or error formatting duplicates a shared helper (`extract`).
+- **Contract/spec mismatch:** Code, validation schema, HTTP status codes, and OpenAPI/SDL/Proto docs disagree.
+- **Local defect:** Missing boundary check, edge case, rollback test, or cleanup item.
 
-Classify each drift before fixing it:
+## 2. Check Prior Critique Backlog
 
-- **missing token:** the system needs a reusable value;
-- **one-off implementation:** an existing shared component or pattern should replace it;
-- **conceptual mismatch:** the flow, information architecture, or hierarchy differs from comparable product areas;
-- **local defect:** the implementation is simply incomplete or inconsistent.
-
-Fix the cause at the narrowest correct level. Ask when a binding system principle cannot be inferred.
-
-## 2. Gather the evidence
-
-Use the feature yourself at the surface's representative sizes: desktop and mobile on the web (`{{scripts_path}}/platypus shot <page or url>` captures both); on a native platform (`ios` / `android` / `adaptive`), the shipped device classes on the simulator, emulator, or hardware, captured per the platform reference's Verifying the build section. Determine:
-
-- whether the path is functionally complete;
-- the intended quality bar and time available;
-- known constraints or deliberately unfinished work;
-- the states, content lengths, roles, and input methods users will actually encounter.
-
-When `platypus context` printed `INSTRUMENTS`, run `{{scripts_path}}/platypus measure align <target>` and `{{scripts_path}}/platypus shot <target> --view guides`, inspect the guides view, fix real findings at their shared CSS/layout root, and re-run `measure align` to verify they clear.
-
-If a prior critique exists, use it as one input:
-
+If a prior critique exists, load its latest snapshot:
 ```bash
 {{scripts_path}}/platypus critique-storage latest "<resolved target>" --json
 ```
+Exit `0` returns the latest snapshot `body` and exact `snapshot_file` identity. Retain `snapshot_file` until Step 5. For local files, the helper compares the file's exact current content fingerprint against the critique snapshot (unchanged staged/unstaged/untracked content stays current; any byte change closes the old backlog and exits `2`). When current, incorporate its `P0`/`P1` findings and name the snapshot read. Perform an independent check either way.
 
-Exit 0 returns JSON with the latest snapshot's `body` and an exact `snapshot_file` identity. Retain `snapshot_file` until the end of the pass. For a local file target, the helper compares the file's exact current content fingerprint with the fingerprint captured by critique. Unchanged staged, unstaged, or untracked content remains current; any byte change, deletion, or replacement with a non-file closes the backlog it identified while preserving its trend history and exits 2. A URL target has no local fingerprint and remains current until explicitly closed. When current, incorporate relevant P0/P1 findings from `body` and name the snapshot read. Exit 2 means none exists or the target changed. Perform an independent pass either way.
+## 3. Triage Order
 
-## 3. Triage
+Fix defects in strict priority order:
+1. **Correctness, Security & Data Integrity:** Authz/tenant isolation gaps, SQL injection, transaction/rollback bugs, race conditions, double-writes, or data-loss risks.
+2. **Contract & Error Parity:** Validation edge cases, HTTP status accuracy (`400`/`401`/`403`/`404`/`409`/`422`/`429`), RFC 9457 error shapes, pagination bounds/cursors, headers (`Location`, `Retry-After`, `Idempotency-Key`), and OpenAPI/SDL/Proto parity.
+3. **Resilience & Observability:** Outbound timeouts, retry bounds, idempotent webhook/consumer handling, structured JSON logs with PII redacted, trace propagation, and health/shutdown hooks.
+4. **Architecture & Boundary Consistency:** Layer violations (`layers.order`), leaked ORM entities, and shared-primitive alignment.
+5. **Code & Test Hygiene:** Dead routes/imports, debug `console.log`/`print`, missing edge/rollback tests, and formatting/lint issues.
 
-Separate functional defects from cosmetic ones and fix in this order:
+## 4. Verify & Finish
 
-1. broken or blocked tasks, data loss, misleading state, and inaccessible paths;
-2. missing loading, empty, error, success, disabled, and permission states;
-3. flow, hierarchy, responsive, and design-system drift;
-4. visual and motion inconsistencies;
-5. code and asset cleanup.
+Walk the complete execution path and run real verification commands (never claim checks you did not run):
+- **Tests:** Unit, integration, authz/cross-tenant rejection, validation errors, idempotency replay, and transaction rollback / migration down-step checks.
+- **Static & Type Checks:** Typechecker, linter, and `{{scripts_path}}/platypus detect --json --changed` (only when `platypus context` reported `MANUAL_DETECTOR_REQUIRED`; do not duplicate an active hook pass).
+- **Source Diff Review:** Inspect `git diff` for accidental edits, orphaned files, stray debug output, or unrequested schema/contract changes.
 
-Do not perfect one corner while leaving the rest below the same quality bar.
-
-## 4. Polish the whole path
-
-### Flow and hierarchy
-
-- Match neighboring mental models, terminology, disclosure, routing, save behavior, and optimistic or pessimistic patterns.
-- Make the primary task and current state obvious without flattening every element to equal weight.
-- Ensure arrival, transition, empty, and recovery paths connect instead of behaving as isolated screens.
-
-### Layout and type
-
-- Align to the project's grid and spacing scale; fix optical as well as mathematical alignment.
-- Group related content tightly and separate distinct groups generously.
-- Keep same-role typography consistent; test measure, wrapping, localization expansion, zoom, and font loading.
-- Verify every supported viewport rather than correcting only the current screenshot.
-
-### Color, imagery, and icons
-
-- Use semantic tokens and stable color meanings across themes.
-- Verify text, control, and focus contrast in every state.
-- Keep icon families, stroke/weight, sizing, and optical alignment coherent.
-- Prevent image layout shift; use correct aspect ratios, responsive sources, and useful alt text.
-
-### Interaction and state
-
-- Every control needs appropriate default, hover, focus, active, disabled, loading, error, and success behavior.
-- Preserve visible keyboard focus, logical tab order, labels, and platform-appropriate touch targets.
-- Keep motion coherent, interruptible, and performant. Do not add animation merely to make polish visible.
-- Validate long, missing, localized, offline, slow, and permission-limited content where the product can encounter it.
-
-### Content and code
-
-- Keep terminology, capitalization, punctuation, and factual copy consistent. Ask before changing claims.
-- Remove debug output, dead code, unused imports, obsolete styles, and polish-created duplication.
-- Replace custom implementations with shared components where the system owns the pattern.
-- Promote genuinely reusable values to tokens; do not create a system abstraction for one local exception.
-
-## 5. Verify and finish
-
-Walk the complete path again with mouse, keyboard, and touch where applicable. Check:
-
-- mobile, intermediate, and wide layouts on the web; phone and tablet size classes in both supported orientations on native;
-- loading, empty, error, success, disabled, long-content, and missing-content states;
-- zoom, contrast, focus, semantics, and screen-reader names;
-- console errors, layout shift, interaction latency, and image loading everywhere; supported browsers on the web; supported OS versions, runtime warnings, and dropped frames on native;
-- agreement with DESIGN.md, neighboring features, and the user's scope.
-
-Follow the quality guidance supplied by `platypus context` and hooks, then run any other relevant QA commands. Context requests a manual scan only when no automatic detector is active; never add another detector pass. Fix real defects and document only narrow intentional exceptions. A clean scan does not replace visual judgment.
-
-Finish with a source diff: remove accidental churn, orphaned code, redundant values, and temporary artifacts. Ship only when the feature is functionally complete and consistently finished across the path.
-
-When this pass clears every Priority Issue it took from a snapshot, close that snapshot:
-
+When this pass resolves every Priority Issue inherited from a current critique snapshot, close that snapshot:
 ```bash
 {{scripts_path}}/platypus critique-storage close "<resolved target>" "<snapshot_file returned by latest>"
 ```
-
-This closes only the snapshot this pass actually processed; if a newer critique landed meanwhile, its backlog stays live. Do not close when no snapshot was read, when `snapshot_file` was not retained, or when Priority Issues remain.
+Only close when a snapshot was read, `snapshot_file` was retained, and all its Priority Issues are cleared (never close if a newer critique landed meanwhile or Priority Issues remain open).
