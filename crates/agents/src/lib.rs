@@ -165,6 +165,7 @@ fn ioerr(e: io::Error) -> (&'static str, String, i32) {
     ("io_error", e.to_string(), 1)
 }
 struct LockGuard {
+    #[cfg_attr(not(unix), allow(dead_code))]
     file: fs::File,
     #[cfg(not(unix))]
     path: PathBuf,
@@ -520,6 +521,7 @@ fn ensure_private_home(path: &Path) -> Result<(), (&'static str, String, i32)> {
     }
     Ok(())
 }
+#[cfg_attr(not(unix), allow(dead_code))]
 fn secure_lock_file(path: &Path, file: &fs::File) -> Result<(), (&'static str, String, i32)> {
     let link_metadata = fs::symlink_metadata(path).map_err(ioerr)?;
     if !link_metadata.file_type().is_file() {

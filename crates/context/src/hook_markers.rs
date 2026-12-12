@@ -50,7 +50,7 @@ pub fn is_platypus_hook_command(command: &str) -> bool {
     LAUNCHER_HOOK_MARKER.is_match(&normalize_hook_separators(command))
 }
 
-/// True when `command` invokes an Platypus hook in the launcher generation
+/// True when `command` invokes a Platypus hook in the launcher generation
 /// only (any hook verb). Tells a repaired manifest from a stale `.mjs`-only
 /// one: install/update use this to decide which manifests still need
 /// migrating to the launcher form.
@@ -190,7 +190,7 @@ pub fn cursor_hook_manifest(command: &str, timeout_seconds: i64) -> serde_json::
     serde_json::json!({ "version": 1, "hooks": hooks })
 }
 
-/// True when a Cursor manifest still runs an Platypus hook on
+/// True when a Cursor manifest still runs a Platypus hook on
 /// `preToolUse`: the before-edit write gate, retired in favor of the
 /// post-edit hook. The gate verb keeps working, so this is a migration, not
 /// a broken hook.
@@ -201,7 +201,7 @@ pub fn cursor_manifest_has_retired_gate(manifest: &serde_json::Value) -> bool {
         .is_some_and(value_has_platypus_hook_marker)
 }
 
-/// True when any string under `v` is an Platypus hook command of either
+/// True when any string under `v` is a Platypus hook command of either
 /// era and any verb.
 pub fn value_has_platypus_hook_marker(v: &serde_json::Value) -> bool {
     match v {

@@ -164,6 +164,17 @@ describe('release gates', () => {
     assert.match(changelogGate(root, V, { file: path.join(root, 'missing.html') }).detail, /no changelog found/);
   });
 
+  it('changelog: reads Markdown CHANGELOG.md entries', () => {
+    const root = fresh('changelog-md', {
+      'CHANGELOG.md': `# Changelog\n\n## v${V}\n- Skill release.\n\n## CLI v${V}\n- CLI release.\n`,
+    });
+    assert.equal(changelogGate(root, V).ok, true);
+    writeAll(root, { 'CHANGELOG.md': `# Changelog\n\n## v${V}\n- Skill only.\n` });
+    const r = changelogGate(root, V);
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /"CLI v4\.14\.0"/);
+  });
+
   it('branch (beta): an unmerged release branch with publishConfig beta passes; each leak refuses', () => {
     const stable = agreeing('4.13.0');
     const release = { ...agreeing(), 'package.json': { ...agreeing()['package.json'], publishConfig: { tag: 'beta' } } };

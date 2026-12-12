@@ -2963,7 +2963,7 @@ fn a_group_or_world_writable_claim_root_is_not_used() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let file = t.write("src/card.ts", DEFERRED_TS);
-    let root = jsp::join(&[&cwd, "claims"]);
+    let _root = jsp::join(&[&cwd, "claims"]);
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
     let stdin = claude_post_tool_use(&cwd, &file, "toolu_open");
@@ -2982,7 +2982,7 @@ fn the_sweep_removes_only_its_own_old_buckets_and_claims() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let file = t.write("src/card.ts", DEFERRED_TS);
-    let root = jsp::join(&[&cwd, "claims"]);
+    let _root = jsp::join(&[&cwd, "claims"]);
     t.write(&format!("claims/2/{OLD_CLAIM}"), "");
     t.write(&format!("claims/1/{OLD_CLAIM}"), "");
     t.write("claims/1/readme.txt", "not ours");

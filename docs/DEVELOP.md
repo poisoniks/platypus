@@ -1,6 +1,6 @@
 # Developer Guide
 
-Documentation for contributors to Impeccable.
+Documentation for contributors to Platypus.
 
 ## Architecture
 
@@ -29,7 +29,7 @@ Your skill instructions here...
 - `name` (required): Skill identifier (1-64 chars, lowercase/numbers/hyphens)
 - `description` (required): What the skill provides (1-1024 chars)
 - `user-invocable` (optional): Boolean -- if `true`, the skill can be invoked as a slash command
-- `argument-hint` (optional): Hint shown during autocomplete (e.g., `[target]`, `[area (feature, page...)]`)
+- `argument-hint` (optional): Hint shown during autocomplete (e.g., `[target]`)
 - `license` (optional): License/attribution info
 - `compatibility` (optional): Environment requirements (1-500 chars)
 - `metadata` (optional): Arbitrary key-value pairs
@@ -40,25 +40,26 @@ Your skill instructions here...
 - `{{config_file}}` -- Provider-specific config file (e.g., "CLAUDE.md", ".cursorrules")
 - `{{ask_instruction}}` -- How to ask the user for clarification
 - `{{command_prefix}}` -- Slash command prefix (`/` for most, `$` for Codex)
-- `{{available_commands}}` -- Comma-separated list of user-invocable commands
+- `{{available_commands}}` -- Comma-separated list of `/platypus <command>` sub-commands
+- `{{scripts_path}}` -- Provider-aware path to the skill's `scripts/` directory
 
 ## Building
 
-### Developer Lab URLs
-
-No-index visual harnesses and internal inspectors live under `/labs/<subject>`. Use a short subject noun (`/labs/live-ui`, later `/labs/detector`), not a second `-lab` suffix. Stable public references such as `/docs` and `/design-system` stay top-level. Keep legacy top-level lab routes working through redirects when a lab moves; migrate existing exceptions when that surface is next changed rather than duplicating the page.
-
 ### Prerequisites
 - Bun (fast JavaScript runtime and package manager)
-- No external dependencies required
+- Node.js >=22.18.0 (dev/test floor; npm shim supports >=18.19.0)
+- Rust toolchain pinned in `rust-toolchain.toml` (for engine changes under `crates/`)
 
 ### Commands
 
 ```bash
-# Build all provider formats
+# Build dist/ provider output without syncing tracked root harness dirs
 bun run build
 
-# Clean dist folder
+# Build dist/ and sync tracked root harness dirs + plugin/ + cursor-plugin/
+bun run build:release
+
+# Clean dist/ and build/
 bun run clean
 
 # Rebuild from scratch
@@ -69,38 +70,10 @@ bun run rebuild
 
 ```
 skill/                           -> dist/
-  SKILL.src.md                     {provider}/{configDir}/skills/impeccable/SKILL.md
+  SKILL.src.md                     {provider}/{configDir}/skills/platypus/SKILL.md
 ```
 
 Each provider gets its own output directory.
-
-### Try the local build of the Chrome extension
-
-Run `bun run build:extension` once first: it writes the detector into `extension/detector/`. Then:
-
-1. Open `chrome://extensions`.
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked**.
-4. Choose the `extension` folder of this repository.
-
-#### Journeys in the unpacked build
-
-The folder you load is the permissive development build (`extension/shared/build.js`): it can sign in to an account, and it takes journeys from Impeccable's staging hosts and from this machine as well as from production. `bun run build:extension` stages the store build into `dist/extension-chrome/`, which signs in to nothing and takes journeys from Impeccable's production pages only.
-
-- **A journey needs Impeccable's server**, which is private: sign-in, personas and the journey itself all come from it. Without it the detector works as usual, but no journey can start.
-- **A journey runs only the extension's own page helpers** (`extension/walks/page-helpers.js`), which the server names (an older server may still send its own page scripts), and answers cookie banners with DuckDuckGo's autoconsent rules (MPL-2.0, `extension/walks/consent-rules.js`). Both are generated outside this repository and pinned by the `HASH` at the end of `page-helpers.js` (the hello test in `tests/extension-walks.test.mjs` computes it): don't edit them by hand, open an issue for a helper change.
-- **Every side panel state draws offline.** Open `chrome-extension://<extension id>/walks/panel/panel.html?stub=<name>`, with `<name>` a key of `STUBS` or `PRE` in `extension/walks/panel/stub.js` (`idle`, `paused`, `asking`, `done`, `home`, `plan`, `history`, ...). The store build ignores `?stub`.
-- **The server switch** is the Account server field on the extension's options page (right-click the toolbar icon, then Options). It shows in the unpacked build only and takes production, staging or `http://api.localhost:<port>`.
-- **A journey from this machine** is taken only from the local stack of the account server chosen there: `localhost` and `app.localhost` on that server's port. With production or staging chosen, no `localhost` page can hand a journey over.
-
-#### Known limits
-
-- The outing page on Impeccable's site is the trust root of a journey: the extension asks the person nothing before it starts the journey that page hands over. A script injected into that page could start a journey on the origins it names (up to eight). Revisit this before the Chrome Web Store launch.
-- After the person presses Continue at a sign-in, an empty password field at that same address no longer pauses the journey.
-- Code the server put in a page before a sign-in pause stays in that page.
-- Password fields in a frame on another origin or in a closed shadow root are not seen, so a screenshot can include them (typing into them is still refused).
-- A filled card field blocks typing only: screenshots and page scripts go on.
-- A one-time-code box without `autocomplete="one-time-code"` is not seen as one.
 
 ## Build System Details
 
@@ -113,8 +86,8 @@ scripts/
     utils.js                      # Frontmatter parsing, placeholder replacement, YAML generation
     zip.js                        # ZIP bundle generation
     transformers/
-      factory.js                  # createTransformer() -- generates transformer functions from config
-      providers.js                # PROVIDERS config map -- one entry per provider
+      factory.js                  # Config-driven transformer factory
+      providers.js                # Provider config map
       index.js                    # Re-exports factory-generated transformer functions
 ```
 
@@ -166,9 +139,11 @@ scripts/
 ## Testing
 
 ```bash
-bun run test                  # Default suite — unit + static fixtures (no API keys needed)
-bun run test:live-e2e         # Opt-in — full-cycle live-mode E2E across framework fixtures (~2 min, needs `npx playwright install chromium` once)
-bun run test:skill-behavior   # Opt-in — LLM-backed checks that the SKILL.md Setup flow actually drives the agent (~5 min, costs cents, needs `~/.config/impeccable/dev.env`)
+bun run test                  # Default suite: core + oracle + plugin-e2e
+bun run test:core             # Build, transformers, hook manifests, plugin validators, prose & budget gates
+bun run test:oracle           # Replay tests/oracle against $PLATYPUS_BIN
+cargo test --workspace        # Rust workspace unit + integration tests
+bun run test:skill-behavior   # Opt-in — LLM-backed checks that the SKILL.md Setup flow drives the agent (needs ~/.config/platypus/dev.env)
 ```
 
 The skill-behavior suite runs the models in `DEFAULT_MODELS` (`tests/skill-behavior/providers.mjs`) with the source `skill/SKILL.src.md` inlined as the system prompt and a workspace-scoped `bash`/`read`/`write`/`list` tool set. It then asserts on the tool-call trace, not on free-form output. Use it whenever you edit `skill/SKILL.src.md`'s Setup section or any Setup-touching reference (`init.md`, `document.md`, `new-work.md`, sub-command refs). Per-scenario assertions and the current baseline live in `tests/skill-behavior/README.md`. Missing provider keys skip cleanly.
@@ -205,30 +180,32 @@ The skill-behavior suite runs the models in `DEFAULT_MODELS` (`tests/skill-behav
 ## Repository Structure
 
 ```
-impeccable/
+platypus/
   skill/                           # Edit these! Source of truth
-    SKILL.src.md                   # Frontmatter, shared design laws, command router
+    SKILL.src.md                   # Frontmatter, shared backend principles, command router
     reference/                     # One <command>.md per command + domain references
-    scripts/                       # Launcher, pinned engine VERSION, command metadata, page JS
-    agents/                        # Nested subagent definitions
-  cli/                             # Standalone `impeccable` CLI (npm package)
-  extension/                       # Chrome extension
+    scripts/                       # Launcher, pinned engine VERSION, command metadata
+    agents/                        # Specialist subagent definitions
+  crates/                          # Static Rust engine workspace
+  cli/                             # Standalone `@poisoniks/platypus` CLI (npm shim)
   plugin/                          # Committed Claude Code plugin build output
+  cursor-plugin/                   # Committed Cursor plugin build output
   dist/                            # Generated provider output (gitignored)
   scripts/
     build.js                       # Main orchestrator
     lib/
-      utils.js                     # Shared utilities
+      utils.js                     # Frontmatter parsing, placeholder replacement, YAML generation
       zip.js                       # ZIP generation
       transformers/
         factory.js                 # Config-driven transformer factory
         providers.js               # Provider config map
         index.js                   # Re-exports
-  tests/                           # Bun test suite
+  tests/                           # Bun + Node test suite and oracle corpus
   docs/
     HARNESSES.md                   # Provider capabilities reference
     STYLE.md                       # Editorial style guide
-    adr-live-variant-mode.md       # Live mode architecture decision record
+    ENGINE.md                      # Rust workspace map
+    CLI-CONTRACT.md                # Observable verb contract
     DEVELOP.md                     # This file
   README.md                        # User documentation
 ```
@@ -252,4 +229,4 @@ impeccable/
 
 ## Questions?
 
-Open an issue first. If a maintainer approves the direction, offer to follow up with a PR. Regular contributors `pbakaus` and `abdulwahabone` may open PRs directly.
+Open an issue or pull request against `main` (see `AGENTS.md`).

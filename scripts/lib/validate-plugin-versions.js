@@ -122,9 +122,7 @@ export function collectPluginVersions(rootDir, { includeTrackedSubtrees = true }
     {
       // The npm CLI shares the skill's version: one number for users to read
       // off npm, the plugin and the changelog. Only this repo's package.json is
-      // the CLI, and it is the one that pins the engine's platform packages:
-      // impeccable-site builds the skill from a tree whose root package.json is
-      // the site's own, also named impeccable, at its own version.
+      // the CLI, and it is the one that pins the engine's platform packages.
       relPath: 'package.json',
       read: (raw) => {
         const pkg = JSON.parse(raw);

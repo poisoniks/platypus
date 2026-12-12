@@ -608,11 +608,11 @@ fn note_unmanaged_codex_skill(sys: &Sys, io: &mut Io, root: &str, user: bool, ha
     } else {
         format!("Run {install} to install it there, then delete {shown}{tail}")
     };
-    out(io, &format!("Found an Platypus skill at {shown}, which update does not manage: {reads}. {step}."));
+    out(io, &format!("Found a Platypus skill at {shown}, which update does not manage: {reads}. {step}."));
 }
 
 /// Ends an update with the doctor pass over the project: the skill just
-/// refreshed may read PRODUCT.md, DESIGN.md and the config differently from
+/// refreshed may read SYSTEM.md, ARCHITECTURE.md and the config differently from
 /// the version that wrote them. A report only; update repairs nothing in it.
 /// The fixes it names are the agent's to offer, so a run that installed a new
 /// version ends by sending the user to the `doctor` command there.

@@ -591,4 +591,47 @@ describe('release.mjs engine source paths', () => {
     assert.ok(embedded.has('scripts/bundle-signing-keys.json'), 'the scan found none of the known embeds');
     assert.deepEqual([...embedded].filter((f) => !covered.has(f)), []);
   });
+
+  it('supports Markdown CHANGELOG.md entries for skill and CLI releases', () => {
+    const mdWork = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-release-md-'));
+    try {
+      const mdBare = path.join(mdWork, 'origin.git');
+      const mdRepo = path.join(mdWork, 'work');
+      execFileSync('git', ['init', '--bare', mdBare]);
+      fs.mkdirSync(mdRepo);
+      git(mdRepo, 'init', '-b', 'main');
+      git(mdRepo, 'config', 'user.email', 'test@example.com');
+      git(mdRepo, 'config', 'user.name', 'Release Test');
+      fs.mkdirSync(path.join(mdRepo, 'scripts'));
+      fs.copyFileSync(RELEASE_SCRIPT, path.join(mdRepo, 'scripts', 'release.mjs'));
+      for (const dep of ['check-engine-release.mjs', 'fetch-engine.mjs', 'sign-bundle.mjs', 'bundle-signing-keys.json', 'release-gates.mjs']) {
+        fs.copyFileSync(path.join(REPO_ROOT, 'scripts', dep), path.join(mdRepo, 'scripts', dep));
+      }
+      const w = (rel, contents) => {
+        const abs = path.join(mdRepo, rel);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, contents);
+      };
+      w('.claude-plugin/plugin.json', JSON.stringify({ name: 'platypus', version: '1.2.3' }));
+      w('.claude-plugin/marketplace.json', JSON.stringify({ plugins: [{ name: 'platypus', version: '1.2.3' }] }));
+      w('package.json', JSON.stringify({ name: 'platypus', version: '9.9.9', optionalDependencies: { '@poisoniks/platypus-cli-linux-x64': '0.1.0' } }));
+      w('ENGINE_VERSION', '0.1.0\n');
+      w('CHANGELOG.md', '# Changelog\n\n## v1.2.3\n\n- Initial backend skill release.\n\n## CLI v9.9.9\n\n- Initial CLI release.\n');
+      w('dist/universal.zip', 'zip');
+      git(mdRepo, 'add', '-A');
+      git(mdRepo, 'commit', '-m', 'fixture');
+      git(mdRepo, 'remote', 'add', 'origin', mdBare);
+      git(mdRepo, 'push', '-u', 'origin', 'main');
+
+      const skillRes = runRelease(mdRepo, 'skill');
+      assert.equal(skillRes.code, 0, skillRes.stderr);
+      assert.match(skillRes.stdout, /Initial backend skill release\./);
+
+      const cliRes = runRelease(mdRepo, 'cli');
+      assert.equal(cliRes.code, 0, cliRes.stderr);
+      assert.match(cliRes.stdout, /Initial CLI release\./);
+    } finally {
+      fs.rmSync(mdWork, { recursive: true, force: true });
+    }
+  });
 });

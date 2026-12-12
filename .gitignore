@@ -13,8 +13,6 @@ build/
 # can copy them into tmp git repos and assert is-generated behavior.
 !tests/framework-fixtures/**/dist/
 !tests/framework-fixtures/**/dist/**
-# Same for the oracle workspaces: live-html carries a dist/generated.html
-# that the generated-file cases point at.
 !tests/oracle/workspaces/**/dist/
 !tests/oracle/workspaces/**/dist/**
 
@@ -66,48 +64,21 @@ src/__platypus_provider_smoke_*.html
 skill/scripts/bin/
 **/skills/platypus/scripts/bin/
 
-# Legacy design context
-.impeccable.md
-# Note: PRODUCT.md and DESIGN.md are INTENTIONALLY tracked in this repo for
-# upstream compatibility until Phase 4 introduces SYSTEM.md and ARCHITECTURE.md.
-
-# Evals (private, commercial)
+# Private evals
 evals/
 tests/evals-v2/
 
-# Video backlog & scripts (local working files, not for distribution)
-videos/
-
-# Talk decks & speaker materials (local working files, not for distribution)
-talks/
-
-# Generated sub-pages (legacy, now replaced by Astro content collections)
-
-# World design-system cards live in R2 (functions/worlds/cards); only the
-# manifest is tracked. Generate: bun run world-cards; upload: world-cards:publish.
-
-# Build artifacts written to site/public/ so Astro copies them to build/
-
 # Note: harness skill directories (.claude/skills/, .cursor/skills/, etc.)
 # are intentionally tracked. npx skills reads them from this repo at install
-# time, and they enable clean submodule use. Run `bun run build` to refresh
-# them after editing skill/.
+# time, and they enable clean submodule use. Run `bun run build:release` to
+# refresh them after editing skill/.
 #
-# Codex CLI consumes `.agents/skills/`; the asset-producer subagent ships
-# nested inside that skill (agents/*.toml), auto-discovered on install.
+# Codex CLI consumes `.agents/skills/`; specialist subagents ship nested
+# inside that skill (agents/*.toml), auto-discovered on install.
 # The project-local hook manifest is the one tracked `.codex/` artifact.
 .codex/*
 !.codex/hooks.json
-.astro/
 
-# Local-only scratch for exploratory scripts, parked pages, and unused asset candidates.
+# Local-only scratch
 tmp/
-
-# Isolated ablation staging (impeccable-evals copies the built staged skill here
-# per rule, removes one rule, points a worker at it). Throwaway; never committed.
 .ablate-stage/
-
-# Local scratch from iterating on the OG card (weight comparisons, intermediate
-# PNGs, the old card backup). The canonical generator is `bun run og-image`
-# (scripts/generate-og-image.js); this dir is throwaway and safe to delete.
-.og-build/

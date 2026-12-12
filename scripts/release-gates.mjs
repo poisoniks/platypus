@@ -96,9 +96,10 @@ export function lockGate(root, { cargo = 'cargo' } = {}) {
   }
 }
 
-/** The changelog source: this repo's, else the sibling platypus-site checkout. */
+/** The changelog source: CHANGELOG.md, else site/pages/changelog.astro. */
 export function changelogPath(root) {
   const candidates = [
+    path.join(root, 'CHANGELOG.md'),
     path.join(root, 'site/pages/changelog.astro'),
     path.join(root, '..', 'platypus-site', 'site/pages/changelog.astro'),
   ];
@@ -106,17 +107,20 @@ export function changelogPath(root) {
 }
 
 /**
- * Both entries exist. `file` (--changelog) is either the source
- * (site/pages/changelog.astro, `<span class="cf-version">v4.14.0</span>`) or
- * the published page (https://example.com/changelog, which renders each
- * entry as `<article class="release" id="v4.14.0" …>` and `id="cli-v4.14.0"`),
- * so the release workflow can check it without a private checkout.
+ * Both entries exist. `file` (--changelog) is either `CHANGELOG.md`
+ * (`## vX.Y.Z` / `## CLI vX.Y.Z`), the legacy Astro source, or the published HTML page.
  */
 export function changelogGate(root, version, { file = changelogPath(root) } = {}) {
-  if (!file || !existsSync(file)) return refuse('no changelog found (pass --changelog, or have site/pages/changelog.astro here or in ../platypus-site)');
-  const html = readFileSync(file, 'utf8');
-  const has = (label, id) =>
-    html.includes(`<span class="cf-version">${label}</span>`) || new RegExp(`<article class="release[^"]*" id="${id.replace(/\./g, '\\.')}"`).test(html);
+  if (!file || !existsSync(file)) return refuse('no changelog found (pass --changelog, or have CHANGELOG.md or site/pages/changelog.astro)');
+  const text = readFileSync(file, 'utf8');
+  const isMarkdown = file.toLowerCase().endsWith('.md');
+  const has = (label, id) => {
+    if (isMarkdown) {
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`^##\\s+(?:\\[)?${escaped}(?:\\])?(?:\\s|$)`, 'm').test(text);
+    }
+    return text.includes(`<span class="cf-version">${label}</span>`) || new RegExp(`<article class="release[^"]*" id="${id.replace(/\./g, '\\.')}"`).test(text);
+  };
   const missing = [[`v${version}`, `v${version}`], [`CLI v${version}`, `cli-v${version}`]].filter(([label, id]) => !has(label, id)).map(([label]) => label);
   return missing.length
     ? refuse(`no changelog entry labelled ${missing.map((m) => `"${m}"`).join(' or ')} in ${path.isAbsolute(file) ? path.relative(root, file) || file : file}`)

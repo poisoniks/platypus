@@ -96,11 +96,11 @@ Tag every finding **P0–P3** (`P0` Blocking/security/data-loss, `P1` Major pre-
 - **Impact**: Concrete exploit, data-corruption, or outage consequence
 - **Standard / Rule**: OWASP API Top 10, RFC 9457, or `platypus detect` rule ID
 - **Recommendation**: Exact minimal fix
-- **Suggested command**: From `$platypus adapt, $platypus animate, $platypus audit, $platypus bolder, $platypus clarify, $platypus colorize, $platypus critique, $platypus delight, $platypus distill, $platypus document, $platypus harden, $platypus layout, $platypus onboard, $platypus optimize, $platypus overdrive, $platypus polish, $platypus quieter, $platypus shape, $platypus typeset`
+- **Suggested command**: From `$platypus audit, $platypus clarify, $platypus contract, $platypus critique, $platypus distill, $platypus document, $platypus extract, $platypus harden, $platypus init, $platypus observe, $platypus optimize, $platypus orchestrate, $platypus polish, $platypus schema, $platypus shape`
 
 ### Patterns, Positive Findings & Recommended Actions
 - Summarize systemic cross-file patterns and 2–3 verified strengths.
-- List recommended commands in priority order (`P0` first), ending with `$platypus polish` if any code fixes are needed. Only use commands from `$platypus adapt, $platypus animate, $platypus audit, $platypus bolder, $platypus clarify, $platypus colorize, $platypus critique, $platypus delight, $platypus distill, $platypus document, $platypus harden, $platypus layout, $platypus onboard, $platypus optimize, $platypus overdrive, $platypus polish, $platypus quieter, $platypus shape, $platypus typeset`.
+- List recommended commands in priority order (`P0` first), ending with `$platypus polish` if any code fixes are needed. Only use commands from `$platypus audit, $platypus clarify, $platypus contract, $platypus critique, $platypus distill, $platypus document, $platypus extract, $platypus harden, $platypus init, $platypus observe, $platypus optimize, $platypus orchestrate, $platypus polish, $platypus schema, $platypus shape`.
 
 ## Save the Report
 

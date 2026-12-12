@@ -1,5 +1,5 @@
 {
-  "stdout": "No platypus skill folders found in this project or at the user level.\nFound an Platypus skill at .codex/skills/platypus, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx @poisoniks/platypus install --providers=codex` to install it there, then delete .codex/skills/platypus.\nRun `npx @poisoniks/platypus install` to install first.\n",
+  "stdout": "No platypus skill folders found in this project or at the user level.\nFound a Platypus skill at .codex/skills/platypus, which update does not manage: Codex reads repository skills from .agents/skills, so that copy is never loaded. Run `npx @poisoniks/platypus install --providers=codex` to install it there, then delete .codex/skills/platypus.\nRun `npx @poisoniks/platypus install` to install first.\n",
   "stderr": "",
   "exit": 1,
   "signal": null,

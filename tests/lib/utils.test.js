@@ -646,8 +646,12 @@ describe('replacePlaceholders', () => {
     // to the PLATYPUS_SUB_COMMANDS sub-commands rendered as `/platypus <sub>`.
     const result = replacePlaceholders('Commands: {{available_commands}}', 'claude-code', []);
     expect(result.startsWith('Commands: /platypus ')).toBe(true);
-    expect(result).toContain('/platypus audit');
-    expect(result).toContain('/platypus polish');
+    for (const cmd of ['audit', 'contract', 'critique', 'document', 'extract', 'harden', 'init', 'observe', 'optimize', 'orchestrate', 'polish', 'schema', 'shape']) {
+      expect(result).toContain(`/platypus ${cmd}`);
+    }
+    for (const legacy of ['adapt', 'animate', 'bolder', 'colorize', 'delight', 'layout', 'onboard', 'overdrive', 'quieter', 'typeset']) {
+      expect(result).not.toContain(`/platypus ${legacy}`);
+    }
   });
 
   test('should replace multiple placeholders in the same string', () => {

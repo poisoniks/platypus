@@ -294,40 +294,57 @@ if (remoteTags.split('\n').some((line) => line.endsWith(`refs/tags/${tag}`))) {
 ok('tag is free');
 
 step(`Extracting changelog entry for "${cfg.changelogLabel}${version}"`);
-// The site (and its changelog) lives in the private platypus-site repo;
-// fall back to a sibling checkout when releasing from the public repo.
 const changelogCandidates = [
+  path.join(repoRoot, 'CHANGELOG.md'),
   path.join(repoRoot, 'site/pages/changelog.astro'),
   path.join(repoRoot, '..', 'platypus-site', 'site/pages/changelog.astro'),
 ];
 const changelogSource = changelogCandidates.find(p => existsSync(p)) || changelogCandidates[0];
-const changelogHtml = readFileSync(changelogSource, 'utf8');
-const expectedHeader = `<span class="cf-version">${cfg.changelogLabel}${version}</span>`;
-const headerIdx = changelogHtml.indexOf(expectedHeader);
-if (headerIdx === -1) {
-  fail(`No changelog entry found for "${cfg.changelogLabel}${version}" in site/pages/changelog.astro. Add one before releasing.`);
-}
+const changelogRaw = readFileSync(changelogSource, 'utf8');
+let notes;
+let entryHtml = '';
+if (changelogSource.toLowerCase().endsWith('.md')) {
+  const label = `${cfg.changelogLabel}${version}`;
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const headingRe = new RegExp(`^##\\s+(?:\\[)?${escaped}(?:\\])?(?:\\s[^\\n]*)?$`, 'm');
+  const match = headingRe.exec(changelogRaw);
+  if (!match) {
+    fail(`No changelog entry found for "${label}" in ${path.relative(repoRoot, changelogSource)}. Add one before releasing.`);
+  }
+  const afterHeading = changelogRaw.slice(match.index + match[0].length);
+  const nextHeading = afterHeading.search(/^##\s+/m);
+  notes = (nextHeading === -1 ? afterHeading : afterHeading.slice(0, nextHeading)).trim();
+  if (!notes) {
+    fail(`The changelog entry for "${label}" in ${path.relative(repoRoot, changelogSource)} is empty.`);
+  }
+} else {
+  const expectedHeader = `<span class="cf-version">${cfg.changelogLabel}${version}</span>`;
+  const headerIdx = changelogRaw.indexOf(expectedHeader);
+  if (headerIdx === -1) {
+    fail(`No changelog entry found for "${cfg.changelogLabel}${version}" in site/pages/changelog.astro. Add one before releasing.`);
+  }
 
-const articleEnd = changelogHtml.indexOf('</article>', headerIdx);
-if (articleEnd === -1) fail('Changelog entry markup is malformed.');
-// EVERY list in the entry, not the first. A long release is grouped into
-// themed <ul>s behind cf-group labels, and taking only the first published one
-// theme and silently dropped the rest.
-const entryScope = changelogHtml.slice(headerIdx, articleEnd);
-const lists = entryScope.match(/<ul class="cf-items">[\s\S]*?<\/ul>/g);
-if (!lists || !lists.length) {
-  // An unclosed list and a missing one are different repairs, so they get
-  // different messages. Reporting "no list" for markup that plainly has one
-  // sends you looking for the wrong thing.
-  const opened = entryScope.includes('<ul class="cf-items">');
-  fail(opened
-    ? `The changelog entry for "${cfg.changelogLabel}${version}" opens a <ul class="cf-items"> that is never closed inside its <article>. Fix the markup.`
-    : `The changelog entry for "${cfg.changelogLabel}${version}" has no <ul class="cf-items"> of its own. `
-      + 'Its bullets are in a list this script cannot read, and no notes would ship.');
-}
-const entryHtml = lists.join('\n');
+  const articleEnd = changelogRaw.indexOf('</article>', headerIdx);
+  if (articleEnd === -1) fail('Changelog entry markup is malformed.');
+  // EVERY list in the entry, not the first. A long release is grouped into
+  // themed <ul>s behind cf-group labels, and taking only the first published one
+  // theme and silently dropped the rest.
+  const entryScope = changelogRaw.slice(headerIdx, articleEnd);
+  const lists = entryScope.match(/<ul class="cf-items">[\s\S]*?<\/ul>/g);
+  if (!lists || !lists.length) {
+    // An unclosed list and a missing one are different repairs, so they get
+    // different messages. Reporting "no list" for markup that plainly has one
+    // sends you looking for the wrong thing.
+    const opened = entryScope.includes('<ul class="cf-items">');
+    fail(opened
+      ? `The changelog entry for "${cfg.changelogLabel}${version}" opens a <ul class="cf-items"> that is never closed inside its <article>. Fix the markup.`
+      : `The changelog entry for "${cfg.changelogLabel}${version}" has no <ul class="cf-items"> of its own. `
+        + 'Its bullets are in a list this script cannot read, and no notes would ship.');
+  }
+  entryHtml = lists.join('\n');
 
-const notes = htmlToMarkdown(entryHtml);
+  notes = htmlToMarkdown(entryHtml);
+}
 ok('extracted');
 
 step('Verifying release artifacts exist');
@@ -402,7 +419,7 @@ if (cfg.postReleaseHint && !beta) {
   console.log(`\n→ Next step: ${cfg.postReleaseHint}`);
 }
 
-const tweet = renderTweet(cfg, version, entryHtml, tag);
+const tweet = renderTweet(cfg, version, entryHtml, tag, notes);
 console.log(`\n--- Tweet (${tweet.length}/${TWEET_LIMIT} chars) for @platypus_ai ---`);
 console.log(tweet);
 console.log('--- end tweet ---');
@@ -410,33 +427,42 @@ console.log('--- end tweet ---');
 // Pull the bold lead text from each changelog bullet. Each <li> reads
 // "<strong>Headline.</strong> Body...", so the strong text alone is a
 // tweet-grade summary. Returns a list ordered by appearance.
-function extractHighlights(entryHtml) {
+function extractHighlights(entryHtml, notes = '') {
   const highlights = [];
-  const liRe = /<li>([\s\S]*?)<\/li>/g;
-  let match;
-  while ((match = liRe.exec(entryHtml))) {
-    const strong = match[1].match(/<strong>([\s\S]*?)<\/strong>/);
-    if (!strong) continue;
-    const text = strong[1]
-      .replace(/<[^>]+>/g, '')
-      .replace(/&times;/g, '×')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/\s+/g, ' ')
-      .replace(/[.!?]+\s*$/, '')
-      .trim();
-    if (text) highlights.push(text);
+  if (entryHtml) {
+    const liRe = /<li>([\s\S]*?)<\/li>/g;
+    let match;
+    while ((match = liRe.exec(entryHtml))) {
+      const strong = match[1].match(/<strong>([\s\S]*?)<\/strong>/);
+      if (!strong) continue;
+      const text = strong[1]
+        .replace(/<[^>]+>/g, '')
+        .replace(/&times;/g, '×')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .replace(/[.!?]+\s*$/, '')
+        .trim();
+      if (text) highlights.push(text);
+    }
+  } else if (notes) {
+    for (const line of notes.split(/\r?\n/)) {
+      const m = line.match(/^\s*[-*]\s+(?:\*\*([^*]+)\*\*|([^\n]+))/);
+      if (!m) continue;
+      const text = (m[1] || m[2]).replace(/[.!?]+\s*$/, '').trim();
+      if (text) highlights.push(text);
+    }
   }
   return highlights;
 }
 
-function renderTweet(cfg, version, entryHtml, tag) {
+function renderTweet(cfg, version, entryHtml, tag, notes = '') {
   const releaseUrl = `${REPO_URL}/releases/tag/${tag}`;
   const header = cfg.tweetHeader(version);
-  const highlights = extractHighlights(entryHtml);
+  const highlights = extractHighlights(entryHtml, notes);
   const tail = [cfg.tweetCta, releaseUrl].filter(Boolean).join('\n');
 
   // Greedy: include as many highlights as fit. Always include the URL.

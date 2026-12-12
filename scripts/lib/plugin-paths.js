@@ -6,7 +6,7 @@ import { generateYamlFrontmatter, parseFrontmatter } from './utils.js';
  * Rewrite project-relative script paths for the plugin subtree (issue #523).
  *
  * The ./plugin subtree is a verbatim copy of the dist/claude-code output,
- * where {{scripts_path}} resolves to `.claude/skills/impeccable/scripts`,
+ * where {{scripts_path}} resolves to `.claude/skills/platypus/scripts`,
  * a path relative to the user's project. Run from the plugin cache, that
  * path points at whatever the project has installed: a plugin-only user
  * gets MODULE_NOT_FOUND, and a dual-install user silently runs the
@@ -24,7 +24,7 @@ import { generateYamlFrontmatter, parseFrontmatter } from './utils.js';
  */
 
 // The resolved {{scripts_path}} in dist/claude-code output, fixed by the
-// Claude Code transformer's configDir (.claude) + skill name (impeccable).
+// Claude Code transformer's configDir (.claude) + skill name (platypus).
 export const CLAUDE_PROJECT_SCRIPTS_PATH = '.claude/skills/platypus/scripts';
 
 export const PLUGIN_SCRIPTS_PATH = '${CLAUDE_SKILL_DIR}/scripts';
@@ -92,8 +92,8 @@ export function rewritePluginMarkdown(content, { isSkillEntrypoint = true } = {}
     // carries natively (Setup step 1). Runs after the path replacement so
     // one pattern covers both origins; already-quoted forms don't match.
     .replace(/node (\$\{CLAUDE_SKILL_DIR\}|<skill-base-dir>)\/scripts\/([^\s`"]+)/g, 'node "$1/scripts/$2"')
-    // The engine launcher is the command itself (`${CLAUDE_SKILL_DIR}/scripts/impeccable <verb>`,
-    // or `impeccable.cmd` on a Windows shell without sh), so the launcher path
+    // The engine launcher is the command itself (`${CLAUDE_SKILL_DIR}/scripts/platypus <verb>`,
+    // or `platypus.cmd` on a Windows shell without sh), so the launcher path
     // is what gets quoted; the verb and its arguments follow unquoted.
     .replace(
       /(?<!["\w/])(\$\{CLAUDE_SKILL_DIR\}|<skill-base-dir>)\/scripts\/platypus(\.cmd)?(?=[\s`])/g,

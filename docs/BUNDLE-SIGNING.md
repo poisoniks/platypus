@@ -1,17 +1,17 @@
 # Skill bundle signatures
 
-`impeccable install`, `update`, and `check` authenticate a remote skill ZIP
+`platypus install`, `update`, and `check` authenticate a remote skill ZIP
 before extracting it. `universal.zip.sig.json` is an Ed25519 signature over
 the ZIP's SHA-256 digest, byte length, release version, artifact name, and key
 ID. The engine trusts only `scripts/bundle-signing-keys.json`, compiled into
 the binary. A signature cannot introduce a new trusted key.
 
-The download endpoint on impeccable.style redirects to a versioned GitHub
-release. The installer resolves that redirect once and downloads the ZIP and
-its signature from that same release. Every subsequent redirect must use
-HTTPS. Missing signatures, unknown keys, changed metadata, and changed ZIP
-bytes stop the operation before extraction or writes to installed skills.
-The temporary download directory is removed on failure.
+Downloads resolve against the versioned GitHub release under
+`https://github.com/poisoniks/platypus/releases/download/skill-v<version>/`.
+The installer downloads the ZIP and its signature from that same release.
+Every redirect must use HTTPS. Missing signatures, unknown keys, changed
+metadata, and changed ZIP bytes stop the operation before extraction or writes
+to installed skills. The temporary download directory is removed on failure.
 
 ## Sign a release
 
@@ -21,15 +21,15 @@ Set references, not key material, in your shell:
 
 ```sh
 export OP_ACCOUNT='<account ID or sign-in address>'
-export IMPECCABLE_SIGNING_KEY_REF='op://<vault ID>/<item ID>/private-key'
+export PLATYPUS_SIGNING_KEY_REF='op://<vault ID>/<item ID>/private-key'
 bun run release:skill
 ```
 
 For a persistent setup on your machine, use local Git settings instead:
 
 ```sh
-git config --local impeccable.signingAccount '<account ID or sign-in address>'
-git config --local impeccable.signingKeyRef 'op://<vault ID>/<item ID>/private-key'
+git config --local platypus.signingAccount '<account ID or sign-in address>'
+git config --local platypus.signingKeyRef 'op://<vault ID>/<item ID>/private-key'
 ```
 
 Those values stay in `.git/config`, outside version control. Environment
@@ -56,9 +56,9 @@ node scripts/sign-bundle.mjs 4.2.0 /path/to/universal.zip
 Check the resulting sidecar against the Rust verifier and compiled public key:
 
 ```sh
-IMPECCABLE_VERIFY_BUNDLE=/path/to/universal.zip \
-IMPECCABLE_VERIFY_BUNDLE_VERSION=4.2.0 \
-cargo test -p impeccable-skills verifies_reviewed_release_with_production_keyring -- --ignored
+PLATYPUS_VERIFY_BUNDLE=/path/to/universal.zip \
+PLATYPUS_VERIFY_BUNDLE_VERSION=0.1.0 \
+cargo test -p platypus-skills verifies_reviewed_release_with_production_keyring -- --ignored
 ```
 
 This creates only the local sidecar. It neither uploads it nor replaces the
@@ -67,11 +67,11 @@ release. Uploading the sidecar is a separate maintainer approval step.
 
 ## Rollout and rotation
 
-Before shipping the enforcing engine, publish a valid signature beside the
-exact ZIP currently served by impeccable.style. Verify the pair using a
-locally built engine, then release the engine, its npm platform packages, and
-the CLI/skill pins. Keep the existing release available throughout. Do not
-release an enforcing engine with an empty keyring or an unsigned served ZIP.
+Before shipping an enforcing engine, populate `scripts/bundle-signing-keys.json`
+with the trusted Ed25519 public key and publish a valid `.sig.json` beside
+the `universal.zip` release asset. Verify the pair using a locally built engine,
+then release the engine, its npm platform packages, and the CLI/skill pins. Do
+not release an enforcing engine with an empty keyring or an unsigned served ZIP.
 
 For planned rotation, ship an engine trusting both the old and new public
 keys before signing with the new key. Older engines that do not know the new
@@ -90,7 +90,7 @@ state are separate work. Signatures do not establish that authored skill
 content is safe. Separately downloaded engine binaries are covered only
 through the `scripts/engine-checksums.txt` digests the signed bundle carries.
 
-`IMPECCABLE_BUNDLE_PATH` and `impeccable link` are explicit local-development
+`PLATYPUS_BUNDLE_PATH` and `platypus link` are explicit local-development
 trust paths. They continue to accept unsigned local files/directories. Do not
 use those overrides to get around a failed remote verification. There is no
 unsigned-network fallback or skip-signature flag.
@@ -104,7 +104,7 @@ fields are rejected. The signature payload is UTF-8 with LF line endings
 and a final LF:
 
 ```text
-impeccable-skill-bundle-v1
+platypus-skill-bundle-v1
 <keyId>
 skill-v<version>
 universal.zip

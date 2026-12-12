@@ -226,7 +226,7 @@ jobs:
   #
   # A hard gate since engine-v0.1.0 shipped: the assets for the pinned
   # ENGINE_VERSION must exist before a skill/CLI release or a merge that bumps the
-  # pin, or the launcher, the npm shim and `impeccable install` dead-end.
+  # pin, or the launcher, the npm shim and `platypus install` dead-end.
   # release.mjs hard-fails `release:skill`/`release:cli` on the same check.
   engine-release-ready:
     runs-on: ubuntu-latest

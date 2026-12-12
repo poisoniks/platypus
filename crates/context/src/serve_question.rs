@@ -2586,7 +2586,7 @@ impl ServerState {
             String::new()
         };
         let canon = if truthy(payload, "canon") && !truthy(payload, "canonCard") {
-            "<button id=\"canon\" title=\"Skip the roll: build the page this category ships, executed impeccably\">Play it straight</button>"
+            "<button id=\"canon\" title=\"Skip the roll: apply standard architecture conventions\">Play it straight</button>"
         } else {
             ""
         };

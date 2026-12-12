@@ -1,8 +1,10 @@
 use super::*;
 use crate::cli::list;
 use crate::render::{render_codex_config, render_rule};
+#[cfg(unix)]
 use std::sync::Mutex;
 
+#[cfg(unix)]
 static MCP_ENV_LOCK: Mutex<()> = Mutex::new(());
 #[cfg(unix)]
 fn fake_claude(root: &Path) -> (PathBuf, PathBuf) {
@@ -1318,20 +1320,20 @@ fn list_reports_every_installation_past_a_bad_journal_or_an_unchecked_resource()
         serde_json::to_vec(&loop_journal).unwrap(),
     )
     .unwrap();
-    let mut design = committed("platypus-arch", "design.json");
+    let mut arch = committed("platypus-arch", "architecture.json");
     // A resource only the harness CLI can check, with that CLI gone.
-    design.resources.push(ResourceRecord {
-        resource_id: "mcp:design".into(),
+    arch.resources.push(ResourceRecord {
+        resource_id: "mcp:arch".into(),
         kind: "mcp-server".into(),
-        path: PathBuf::from("claude:design"),
+        path: PathBuf::from("claude:arch"),
         state: ResourceState::Created,
         original_value: None,
         last_written_value: json!({"name":"platypus"}),
         claims: vec![],
     });
     fs::write(
-        home.join("design.json"),
-        serde_json::to_vec(&design).unwrap(),
+        home.join("architecture.json"),
+        serde_json::to_vec(&arch).unwrap(),
     )
     .unwrap();
     fs::write(home.join("broken.json"), b"not json").unwrap();
