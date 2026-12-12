@@ -171,7 +171,11 @@ pub use platypus_core::registry::IMMEDIATE_TIER_RULES;
 /// A legacy id fallback that keeps older detector findings recognizable when
 /// they carry neither the runtime flag nor the canonical advisory severity.
 /// Current findings are classified by their serialized metadata (#709).
-pub const ADVISORY_RULES: &[&str] = &["em-dash-overuse"];
+pub const ADVISORY_RULES: &[&str] = &[
+    "unstructured-console-log",
+    "god-service-file",
+    "missing-health-probe",
+];
 
 /// JS: isAdvisoryFinding(finding)
 pub fn is_advisory_finding(f: &Finding) -> bool {
@@ -1020,7 +1024,7 @@ pub fn filter_findings(findings: Vec<Finding>, config: &HookConfig) -> Vec<Findi
         ignore_rules: config.ignore_rules.clone(),
         ignore_files: vec![],
         ignore_values: config.ignore_values.clone(),
-        design_system_enabled: None,
+        architecture_enabled: None,
         advisory_rules: None,
         extensions: vec![],
     };
@@ -1058,6 +1062,16 @@ pub fn per_edit_tiering_active(config: &HookConfig, harness: &str) -> bool {
 
 /// JS: findingCacheKey(finding). The pending ack's label for a finding, with
 /// its line; no longer a cache key (see [`finding_cache_keys`]).
+fn strip_more_suffix(s: &str) -> &str {
+    let trimmed = s.trim();
+    if let Some(idx) = trimmed.rfind(" (and ") {
+        if trimmed.ends_with(" more)") {
+            return trimmed[..idx].trim_end();
+        }
+    }
+    trimmed
+}
+
 pub fn pending_label(f: &Finding) -> String {
     let line = if f.line.is_nan() { 0.0 } else { f.line };
     let value = extract_finding_ignore_value(f);
@@ -1070,8 +1084,8 @@ pub fn pending_label(f: &Finding) -> String {
     if !value.is_empty() {
         return format!("{}:0:{}", f.antipattern, value);
     }
-    let (uncounted, _) = platypus_core::checks::rules::split_more_count(&f.snippet);
-    let snippet = slice_prefix(js::trim(&uncounted), 80);
+    let uncounted = strip_more_suffix(&f.snippet);
+    let snippet = slice_prefix(js::trim(uncounted), 80);
     if snippet.is_empty() {
         format!("{}:0", f.antipattern)
     } else {
@@ -1089,8 +1103,8 @@ fn finding_identity(f: &Finding) -> String {
     // A finding that counts the copies it speaks for is the same finding
     // when the count moves: one more link wearing a reported colour pair is
     // not a new finding to repeat.
-    let (uncounted, _) = platypus_core::checks::rules::split_more_count(&f.snippet);
-    let snippet = slice_prefix(js::trim(&uncounted), 80);
+    let uncounted = strip_more_suffix(&f.snippet);
+    let snippet = slice_prefix(js::trim(uncounted), 80);
     if snippet.is_empty() {
         f.antipattern.to_string()
     } else {
@@ -1181,8 +1195,8 @@ pub fn reported_finding_key(rt: &Runtime, project_cwd: &str, file_path: &str, f:
     use sha2::{Digest, Sha256};
     let rel = relativize(rt, file_path, project_cwd);
     let rule = normalize_ignore_rule(&f.antipattern);
-    let (uncounted, _) = platypus_core::checks::rules::split_more_count(&f.snippet);
-    let snippet = collapse_ws(js::trim(&uncounted));
+    let uncounted = strip_more_suffix(&f.snippet);
+    let snippet = collapse_ws(js::trim(uncounted));
     let mut h = Sha256::new();
     h.update(rel.as_bytes());
     h.update(b"\0");
@@ -1307,7 +1321,7 @@ fn collapse_ws(s: &str) -> String {
 
 /// JS: extractFindingIgnoreValueRaw(finding, rule) — the display (un-lowercased)
 /// value the ignore hint quotes. Mirrors the detect crate's private helper.
-fn extract_finding_ignore_value_raw(f: &Finding, rule: &str) -> String {
+fn extract_finding_ignore_value_raw(f: &Finding, _rule: &str) -> String {
     let extra = |k: &str| match f.extras.get(k) {
         Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
         Some(v)
@@ -1317,92 +1331,14 @@ fn extract_finding_ignore_value_raw(f: &Finding, rule: &str) -> String {
         }
         _ => None,
     };
-    let direct = clean_ignore_value_display(
+    clean_ignore_value_display(
         &extra("ignoreValue")
             .or_else(|| extra("value"))
             .unwrap_or_default(),
-    );
-    if !direct.is_empty() {
-        return direct;
-    }
-    let mut candidates: Vec<String> = Vec::new();
-    if let Some(Value::String(d)) = f.extras.get("detail") {
-        if !d.is_empty() {
-            candidates.push(d.clone());
-        }
-    }
-    if !f.snippet.is_empty() {
-        candidates.push(f.snippet.clone());
-    }
-    for text in &candidates {
-        if rule == "bounce-easing" {
-            let motion = extract_motion_ignore_value(text);
-            if !motion.is_empty() {
-                return motion;
-            }
-            continue;
-        }
-        if let Some(m) = PRIMARY_FONT_RE.captures(text) {
-            return clean_ignore_value_display(&m[1]);
-        }
-        if let Some(m) = GOOGLE_LABEL_RE.captures(text) {
-            return clean_ignore_value_display(&m[1]);
-        }
-        if let Some(m) = FAMILY_RE.captures(text) {
-            return clean_ignore_value_display(&m[1]);
-        }
-        if let Some(m) = GOOGLE_PARAM_RE.captures(text) {
-            return clean_ignore_value_display(&platypus_detect::config::decode_uri_component(
-                &m[1],
-            ));
-        }
-    }
-    String::new()
+    )
 }
 
-re!(
-    PRIMARY_FONT_RE,
-    format!("(?i:Primary font):{WS}*([^()\n;]+)")
-);
-re!(
-    GOOGLE_LABEL_RE,
-    format!("(?i:Google Fonts):{WS}*([^()\n;]+)")
-);
-re!(
-    FAMILY_RE,
-    format!(r#"(?i:font-family){WS}*:{WS}*["']?([^'",;\n]+)"#)
-);
-re!(GOOGLE_PARAM_RE, "[?&](?i:family)=([^&:;\n]+)");
-re!(ANIMATE_BOUNCE_RE, r"(?-u:\b)(?i:animate-bounce)(?-u:\b)");
-re!(BEZIER_RE, r"(?i:cubic-bezier)\([^)]+\)");
-re!(
-    ANIMATION_RE,
-    format!("(?i:animation)(?:-(?i:name))?{WS}*:{WS}*([^;\n]+)")
-);
-re!(MOTION_TOKEN_RE, "(?i:bounce|elastic|wobble|jiggle|spring)");
-re!(
-    COMMA_WS_SPLIT_RE,
-    format!("[,{}]+", platypus_core::js::WS_CHARS)
-);
 re!(EDGE_QUOTE_RE, r#"^["']|["']$"#);
-
-fn extract_motion_ignore_value(text: &str) -> String {
-    if let Some(m) = ANIMATE_BOUNCE_RE.find(text) {
-        return clean_ignore_value_display(m.as_str());
-    }
-    if let Some(m) = BEZIER_RE.find(text) {
-        return clean_ignore_value_display(m.as_str());
-    }
-    if let Some(m) = ANIMATION_RE.captures(text) {
-        if let Some(t) = COMMA_WS_SPLIT_RE
-            .split(&m[1])
-            .find(|part| MOTION_TOKEN_RE.is_match(part))
-        {
-            return clean_ignore_value_display(t);
-        }
-    }
-    String::new()
-}
 
 /// JS: cleanIgnoreValueDisplay(value)
 fn clean_ignore_value_display(value: &str) -> String {
@@ -1849,6 +1785,7 @@ pub fn should_emit_ack_for_file(file_path: &str, config: &HookConfig) -> bool {
 #[derive(Default, Clone)]
 pub struct HookScanOptions {
     pub rule_pack: Option<&'static dyn platypus_core::rule_pack::RulePack>,
+    pub architecture: Option<Rc<platypus_core::architecture::ArchitecturePolicy>>,
     pub md_newer_than_json: bool,
     pub ignored_linked_stylesheet: Option<Rc<dyn Fn(&str) -> bool>>,
 }
@@ -1860,7 +1797,7 @@ impl HookScanOptions {
     pub fn to_scan_options(&self) -> ScanOptions {
         ScanOptions {
             inline_ignores: true,
-            design_system: None,
+            architecture: self.architecture.clone(),
             profile: None,
             rule_pack: self.rule_pack,
         }
@@ -1912,8 +1849,14 @@ pub fn architecture_options(config: &HookConfig, project_cwd: &str) -> HookScanO
     if !config.architecture_enabled {
         return HookScanOptions::default();
     }
+    let arch = platypus_detect::architecture::load_architecture_at(project_cwd).map(Rc::new);
+    let md_newer = arch
+        .as_ref()
+        .map(|a| a.md_newer_than_json)
+        .unwrap_or_else(|| architecture_md_newer(project_cwd));
     HookScanOptions {
-        md_newer_than_json: architecture_md_newer(project_cwd),
+        architecture: arch,
+        md_newer_than_json: md_newer,
         ..HookScanOptions::default()
     }
 }
@@ -1976,10 +1919,20 @@ pub fn architecture_options_for_file_content(
     } else {
         &project.repo_root
     };
-    HookScanOptions {
-        rule_pack: rt.rule_pack,
-        ..architecture_options(config, root)
+    let mut opts = architecture_options(config, root);
+    if opts.architecture.is_none() {
+        opts.architecture = platypus_detect::architecture::load_architecture_for_target(
+            file_path,
+            None,
+            project_cwd,
+            &rt.homedir(),
+        );
+        if let Some(a) = &opts.architecture {
+            opts.md_newer_than_json = a.md_newer_than_json;
+        }
     }
+    opts.rule_pack = rt.rule_pack;
+    opts
 }
 
 /// The detector the hook drives: the text engine from `platypus-detect`.
@@ -1990,10 +1943,9 @@ pub fn detector_detect_text(
 ) -> Vec<Finding> {
     let opts = TextOptions {
         profile: None,
-        design_system: None,
+        architecture: scan.architecture.as_deref(),
         inline_ignores: true,
         rule_pack: scan.rule_pack,
-        tokens: None,
     };
     detect_text(content, file_path, &opts)
 }

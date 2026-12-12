@@ -307,7 +307,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             }
         } else {
             mark_co_scanned(&mut cache, &session_id, file_path);
-            cache_dirty = true;
         }
 
         let findings = detector_detect_text(&content, file_path, scan);
@@ -324,7 +323,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             if !is_primary {
                 mark_co_scanned(&mut cache, &session_id, file_path);
             }
-            cache_dirty = true;
             deferred_total += deferred.len();
         }
         let immediate_keys = finding_cache_keys(&immediate);
@@ -809,6 +807,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
         let mut scans = HashMap::new();
         let mut groups: Vec<Group> = Vec::new();
         let mut dirty = false;
+        let mut scanned_contents: Vec<(String, String)> = Vec::new();
         for file_path in &touched {
             if scanned >= STOP_MAX_FILES {
                 break;
@@ -841,6 +840,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             let scan = scans.entry(file_path.clone()).or_insert_with(|| {
                 architecture_options_for_file_content(rt, &root_config, root, file_path, Some(&content))
             });
+            scanned_contents.push((file_path.clone(), content.clone()));
             let findings = detector_detect_text(&content, file_path, scan);
             stop_baseline::reconcile(&mut root_cache, &session_id, file_path, &findings);
             let filtered = filter_findings(findings, &root_config);
@@ -857,6 +857,53 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
                     file_path: file_path.clone(),
                     findings: fresh,
                 });
+            }
+        }
+        if scanned_contents.len() >= 2 {
+            let file_list: Vec<String> = scanned_contents.iter().map(|(p, _)| p.clone()).collect();
+            let edges: Vec<(String, Vec<(String, usize)>)> = scanned_contents
+                .iter()
+                .map(|(file, content)| {
+                    let mut deps = Vec::new();
+                    for imp in platypus_core::ast::extract_imports(content, file) {
+                        if let Some(resolved) =
+                            platypus_detect::file_system::resolve_import(&imp.specifier, file, &file_list)
+                        {
+                            if !deps.iter().any(|(r, _)| r == &resolved) {
+                                deps.push((resolved, imp.line));
+                            }
+                        }
+                    }
+                    (file.clone(), deps)
+                })
+                .collect();
+            for f in platypus_core::checks::check_circular_imports(&edges) {
+                let target = f.file.clone();
+                let src = scanned_contents
+                    .iter()
+                    .find(|(p, _)| p == &target)
+                    .map(|(_, c)| c.as_str());
+                let kept = platypus_core::inline_ignores::apply_inline_ignores(vec![f], src);
+                let filtered = filter_findings(kept, &root_config);
+                if filtered.is_empty() {
+                    continue;
+                }
+                let keys = finding_cache_keys(&filtered);
+                let fresh_pairs =
+                    filter_unreported_findings(rt, root, &target, &filtered, &already_reported);
+                let fresh: Vec<Finding> = fresh_pairs.iter().map(|(x, _)| x.clone()).collect();
+                remember_findings(&mut root_cache, &session_id, &target, &keys);
+                dirty = true;
+                if !fresh.is_empty() {
+                    if let Some(g) = groups.iter_mut().find(|g| g.file_path == target) {
+                        g.findings.extend(fresh);
+                    } else {
+                        groups.push(Group {
+                            file_path: target,
+                            findings: fresh,
+                        });
+                    }
+                }
             }
         }
         passes.push(RootPass {

@@ -1,0 +1,29 @@
+openapi: 3.1.0
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      responses:
+        '200':
+          description: OK
+  /orders:
+    get:
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Paginated orders
+  /orders/{orderId}:
+    get:
+      responses:
+        '200':
+          description: Single order

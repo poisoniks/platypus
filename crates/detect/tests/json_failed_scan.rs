@@ -1,6 +1,5 @@
 //! `--json` prints `[]` only for a scan that ran: a target that could not be
-//! scanned leaves stdout empty, so the run cannot read as zero findings
-//! (#1713). A partial scan still prints the findings it has.
+//! scanned leaves stdout empty, so the run cannot read as zero findings.
 
 use std::collections::HashMap;
 
@@ -8,7 +7,7 @@ use platypus_common::Io;
 use platypus_detect::cli::run_detect;
 
 fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
-    let args: Vec<String> = ["--no-config", "--no-design-system", "--json"]
+    let args: Vec<String> = ["--no-config", "--no-architecture", "--json"]
         .iter()
         .chain(targets)
         .map(|s| s.to_string())
@@ -23,18 +22,18 @@ fn run(dir: &std::path::Path, targets: &[&str]) -> (i32, String) {
 fn failed_json_scan_prints_no_findings_array() {
     let dir = std::env::temp_dir().join(format!("platypus-json-failed-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("clean.css"), ".a { color: inherit; }\n").unwrap();
+    std::fs::write(dir.join("clean.ts"), "export const ok = 1;\n").unwrap();
     std::fs::write(
-        dir.join("stripe.css"),
-        ".card { border-left: 4px solid #ff0000; border-radius: 12px; }\n",
+        dir.join("bad.ts"),
+        "export function f() { try { return 1; } catch (e) {} }\n",
     )
     .unwrap();
 
-    assert_eq!(run(&dir, &["clean.css"]), (0, "[]\n".to_string()));
-    assert_eq!(run(&dir, &["missing.css"]), (1, String::new()));
-    assert_eq!(run(&dir, &["clean.css", "missing.css"]), (1, String::new()));
+    assert_eq!(run(&dir, &["clean.ts"]), (0, "[]\n".to_string()));
+    assert_eq!(run(&dir, &["missing.ts"]), (1, String::new()));
+    assert_eq!(run(&dir, &["clean.ts", "missing.ts"]), (1, String::new()));
 
-    let (code, out) = run(&dir, &["stripe.css", "missing.css"]);
+    let (code, out) = run(&dir, &["bad.ts", "missing.ts"]);
     assert_eq!(code, 1);
     let findings: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert!(!findings.as_array().unwrap().is_empty(), "{out}");

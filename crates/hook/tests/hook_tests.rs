@@ -3,8 +3,8 @@
 //! classifiers, config merging, cache GC, git exclude, rendering and quoting,
 //! target expansion, and the run flows (tiering, suppression, oversized files,
 //! symlinked roots, umbrella launches, Stop pass, before-edit shell shapes,
-//! hook-admin scoping). Findings come from the real regex engine, so fixture
-//! bodies carry known slop: `gradient-text` (immediate tier) and `side-tab`
+//! hook-admin scoping). Findings come from the real AST/lexical engine, so fixture
+//! bodies carry known antipatterns: `raw-sql-interpolation` (immediate tier) and `unbounded-select`
 //! (deferred tier).
 
 use std::collections::HashMap;
@@ -228,8 +228,8 @@ fn stop_event(cwd: &str, session: &str) -> String {
     json!({ "session_id": session, "cwd": cwd, "hook_event_name": "Stop", "stop_hook_active": false }).to_string()
 }
 
-const GRADIENT_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst title = css`.title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }`;\n";
-const SIDE_TAB_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst card = css`.card { border-left: 4px solid #6366f1; border-radius: 8px; }`;\n";
+const IMMEDIATE_TS: &str = "export async function getUser(pool: any, email: string) {\n  return pool.query(`SELECT id, email FROM users WHERE email = '${email}'`);\n}\n";
+const DEFERRED_TS: &str = "export async function listOrders(prisma: any) {\n  return prisma.order.findMany({ where: { status: 'paid' } });\n}\n";
 const CLEAN_SQL: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n";
 
 fn monorepo_architecture_fixture(root_arch: bool) -> Tmp {
@@ -265,16 +265,16 @@ fn cursor_post_tool_use_feeds_findings_back_as_additional_context() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
 
-    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, SIDE_TAB_TS));
+    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, DEFERRED_TS));
 
     let out: Value = serde_json::from_str(&res.stdout).unwrap_or_else(|_| panic!("{}", res.stdout));
     let keys: Vec<&String> = out.as_object().unwrap().keys().collect();
     assert_eq!(keys, vec!["additional_context"], "{}", res.stdout);
     let text = out["additional_context"].as_str().unwrap();
-    assert!(text.contains("side-tab"), "{text}");
+    assert!(text.contains("unbounded-select"), "{text}");
     // Un-tiered: Cursor has no Stop deep pass, so nothing is deferred.
     assert!(res.audit.get("deferred").is_none_or(|v| v == &json!(0)), "{:?}", res.audit);
 }
@@ -286,7 +286,7 @@ fn cursor_additional_context_stays_under_cursors_cap() {
     t.write("SYSTEM.md", "# S\n");
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxChars":50000,"maxFindings":1000}}}"#);
     let ts: String = (0..400)
-        .map(|i| format!("const c{i} = css`.c{i} {{ border-left: 4px solid #{:06x}; border-radius: 8px; background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }}`;\n", 0x630000 + i))
+        .map(|i| format!("export async function q{i}(pool: any, id: string) {{ return pool.query(`SELECT id FROM t{i} WHERE id = '${{id}}'`); }}\n"))
         .collect();
     let file = t.write("src/many.ts", &ts);
     let r = rt(&cwd);
@@ -343,7 +343,7 @@ fn monorepo_architecture_batch_notes_follow_the_displayed_file() {
         for stale_app in ["a", "b"] {
             let t = monorepo_architecture_fixture(true);
             let cwd = t.path();
-            let a = t.write("services/a/src/handler.ts", SIDE_TAB_TS);
+            let a = t.write("services/a/src/handler.ts", DEFERRED_TS);
             let b = t.write("services/b/src/handler.ts", "export const x = 1;\n");
             let r = rt(&cwd);
             let sidecar = t.write(if stale_app == "a" { "services/a/.platypus/architecture.json" }
@@ -378,25 +378,25 @@ fn edit_with_original(cwd: &str, file: &str, session: &str, before: &str, old: &
 }
 
 #[test]
-fn stop_baseline_import_only_edit_does_not_blame_existing_font() {
+fn stop_baseline_import_only_edit_does_not_blame_existing_finding() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
     // A plain .ts scans only in a project that uses Platypus (#1237).
     t.write("SYSTEM.md", "# System\n");
     // This is the actual working-tree preimage, not HEAD (which might differ).
-    let before = "import dead from 'dead';\nconst report = `<style>body { font-family: Fraunces; }</style>`;\n";
+    let before = "import dead from 'dead';\nexport async function listAll(db: any) { return db.order.findMany(); }\n";
     let after = before.replacen("import dead from 'dead';\n", "", 1);
     let file = t.write("query.ts", &after);
     let r = rt(&cwd);
-    assert!(detector_detect_text(before, &file, &HookScanOptions::default()).iter().any(|f| f.antipattern == "overused-font"));
+    assert!(detector_detect_text(before, &file, &HookScanOptions::default()).iter().any(|f| f.antipattern == "unbounded-select"));
     hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", before, "import dead from 'dead';\n", ""));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(stop.stdout.is_empty(), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(1));
-    assert!(!t.read(".platypus/hook.cache.json").contains("const report"), "do not persist source contents");
+    assert!(!t.read(".platypus/hook.cache.json").contains("listAll"), "do not persist source contents");
     assert!(!t.exists(".platypus/config.local.json"), "baseline is not an ignore");
-    assert!(detector_detect_text(&after, &file, &HookScanOptions::default()).iter().any(|f| f.antipattern == "overused-font"), "explicit scans stay unchanged");
+    assert!(detector_detect_text(&after, &file, &HookScanOptions::default()).iter().any(|f| f.antipattern == "unbounded-select"), "explicit scans stay unchanged");
 }
 
 #[test]
@@ -405,14 +405,14 @@ fn stop_baseline_reports_new_findings_and_keeps_first_preimage() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
-    let second = format!("/* later */\n{SIDE_TAB_TS}");
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", DEFERRED_TS));
+    let second = format!("/* later */\n{DEFERRED_TS}");
     t.write("src/card.ts", &second);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &second));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, &second));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(stop.stdout.contains("[side-tab]"));
+    assert!(stop.stdout.contains("[unbounded-select]"));
     assert!(!stop.stdout.contains("[attribution unknown]"), "{}", stop.stdout);
     assert_eq!(stop.audit["newFindings"], json!(1));
 }
@@ -423,12 +423,12 @@ fn stop_does_not_repeat_findings_after_an_edit_above_them() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", DEFERRED_TS));
     assert!(!hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
     // A line inserted above moves the finding; it is the same finding.
-    t.write("src/card.ts", &format!("/* later */\n{SIDE_TAB_TS}"));
+    t.write("src/card.ts", &format!("/* later */\n{DEFERRED_TS}"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
 }
 
@@ -438,9 +438,9 @@ fn a_per_edit_pass_keeps_what_stop_already_reported() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", DEFERRED_TS));
     assert!(!hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
     hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
@@ -453,13 +453,13 @@ fn stop_baseline_missing_or_mismatched_preimage_reports_without_attribution_unkn
         let cwd = t.path();
         t.write("package.json", "{}");
         t.write("SYSTEM.md", "# System\n");
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let file = t.write("src/card.ts", DEFERRED_TS);
         let r = rt(&cwd);
-        let event = original.map(|before| edit_with_original(&cwd, &file, "s1", before, "export const x = 1;", SIDE_TAB_TS))
+        let event = original.map(|before| edit_with_original(&cwd, &file, "s1", before, "export const x = 1;", DEFERRED_TS))
             .unwrap_or_else(|| edit_event(&cwd, &file, "s1"));
         hook::run_hook(&r, &event);
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-        assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+        assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
         assert!(!stop.stdout.contains("[attribution unknown]"), "{}", stop.stdout);
         assert!(!stop.stdout.contains("may predate this session"), "{}", stop.stdout);
     }
@@ -474,11 +474,11 @@ fn stop_baseline_existing_debt_fixed_then_reintroduced_is_new() {
     let clean = "export const x = 1;\n";
     let file = t.write("src/card.ts", clean);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, clean));
-    t.write("src/card.ts", SIDE_TAB_TS);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", clean, clean, SIDE_TAB_TS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, clean));
+    t.write("src/card.ts", DEFERRED_TS);
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", clean, clean, DEFERRED_TS));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(0));
     assert_eq!(stop.audit["newFindings"], json!(1));
 }
@@ -489,14 +489,14 @@ fn stop_baseline_late_preimage_does_not_suppress_unbaselined_debt() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
     hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
-    let second = format!("/* later */\n{SIDE_TAB_TS}");
+    let second = format!("/* later */\n{DEFERRED_TS}");
     t.write("src/card.ts", &second);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &second));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, &second));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(0));
 }
 
@@ -507,10 +507,10 @@ fn stop_baseline_extra_identical_occurrence_is_not_suppressed() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
     // The text detector deduplicates identical snippets within two lines.
-    let after = format!("{SIDE_TAB_TS}\n\n\n{SIDE_TAB_TS}");
+    let after = format!("{DEFERRED_TS}\n\n\n{DEFERRED_TS}");
     let file = t.write("src/card.ts", &after);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &after));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, &after));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(stop.audit["preExistingFindings"], json!(1));
     assert_eq!(stop.audit["newFindings"], json!(1));
@@ -523,14 +523,14 @@ fn stop_baseline_write_create_is_new_and_missing_update_preimage_still_reports()
         let cwd = t.path();
         t.write("package.json", "{}");
         t.write("SYSTEM.md", "# System\n");
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let file = t.write("src/card.ts", DEFERRED_TS);
         let r = rt(&cwd);
         let event = json!({"cwd": cwd, "session_id": "s1", "tool_name": "Write",
-            "tool_input": {"file_path": file, "content": SIDE_TAB_TS},
-            "tool_response": {"type": kind, "filePath": file, "content": SIDE_TAB_TS, "originalFile": null}}).to_string();
+            "tool_input": {"file_path": file, "content": DEFERRED_TS},
+            "tool_response": {"type": kind, "filePath": file, "content": DEFERRED_TS, "originalFile": null}}).to_string();
         hook::run_hook(&r, &event);
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-        assert!(stop.stdout.contains("[side-tab]"), "{kind}: {}", stop.stdout);
+        assert!(stop.stdout.contains("[unbounded-select]"), "{kind}: {}", stop.stdout);
         assert!(!stop.stdout.contains("[attribution unknown]"), "{kind}: {}", stop.stdout);
         assert_eq!(stop.audit["newFindings"], json!(expected_new));
     }
@@ -544,7 +544,7 @@ fn stop_output_respects_small_budget_and_stale_sidecar_notice() {
         t.write("package.json", "{}");
         t.write("SYSTEM.md", "# System\n");
         t.write(".platypus/config.json", &json!({"hook":{"limits":{"maxChars":budget}}}).to_string());
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let file = t.write("src/card.ts", DEFERRED_TS);
         let r = rt(&cwd);
         hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
         if stale {
@@ -560,7 +560,7 @@ fn stop_output_respects_small_budget_and_stale_sidecar_notice() {
         assert!(text.encode_utf16().count() <= budget, "{text}");
         assert!(!text.contains("may predate this session"), "{text}");
         assert!(!text.contains("[attribution unknown]"), "{text}");
-        assert!(text.contains("[side-tab]"), "{text}");
+        assert!(text.contains("[unbounded-select]"), "{text}");
         assert!(text.contains("card.ts"), "{text}");
         if stale {
             assert_eq!(text.contains("ARCHITECTURE.md is newer"), true, "{text}");
@@ -579,14 +579,14 @@ fn stop_small_grouped_output_keeps_finding_without_attribution_banner() {
     t.write(".platypus/config.json", r#"{"hook":{"limits":{"maxChars":500}}}"#);
     let r = rt(&cwd);
     for path in ["one/card.ts", "two/card.ts"] {
-        let file = t.write(path, SIDE_TAB_TS);
+        let file = t.write(path, DEFERRED_TS);
         hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
     }
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     let output: Value = serde_json::from_str(&stop.stdout).unwrap();
     let text = output["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
     assert!(text.encode_utf16().count() <= 500, "{text}");
-    assert!(text.contains("[side-tab]"), "{text}");
+    assert!(text.contains("[unbounded-select]"), "{text}");
     assert!(!text.contains("[attribution unknown]"), "{text}");
     assert!(!text.contains("may predate this session"), "{text}");
 }
@@ -610,8 +610,8 @@ fn stop_baseline_uses_dirty_worktree_not_git_head() {
     git(&["add", "card.css", "package.json"]);
     git(&["commit", "--quiet", "-m", "clean baseline"]);
     t.write("SYSTEM.md", "# S\n");
-    let before = format!("/* unrelated */\n{SIDE_TAB_TS}");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let before = format!("/* unrelated */\n{DEFERRED_TS}");
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
     hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", &before, "/* unrelated */\n", ""));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
@@ -626,15 +626,15 @@ fn stop_baseline_untrusted_shapes_do_not_suppress_findings() {
         let cwd = t.path();
         t.write("package.json", "{}");
         t.write("SYSTEM.md", "# S\n");
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
-        let mut event: Value = serde_json::from_str(&edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, SIDE_TAB_TS)).unwrap();
+        let file = t.write("src/card.ts", DEFERRED_TS);
+        let mut event: Value = serde_json::from_str(&edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, DEFERRED_TS)).unwrap();
         match variant {
             "modified" => event["tool_response"]["userModified"] = json!(true),
             "wrong-path" => event["tool_response"]["filePath"] = json!("another.ts"),
             "no-session" => event["session_id"] = Value::Null,
             "oversized" => event["tool_response"]["originalFile"] = json!("x".repeat(512 * 1024 + 1)),
             "ambiguous" => {
-                let repeated = SIDE_TAB_TS.repeat(2);
+                let repeated = DEFERRED_TS.repeat(2);
                 t.write("src/card.ts", &repeated);
                 event["tool_response"]["originalFile"] = json!(repeated);
             }
@@ -644,7 +644,7 @@ fn stop_baseline_untrusted_shapes_do_not_suppress_findings() {
         hook::run_hook(&r, &event.to_string());
         let session = if variant == "no-session" { "unknown" } else { "s1" };
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, session));
-        assert!(stop.stdout.contains("[side-tab]"), "{variant}: {}", stop.stdout);
+        assert!(stop.stdout.contains("[unbounded-select]"), "{variant}: {}", stop.stdout);
         assert!(!stop.stdout.contains("[attribution unknown]"), "{variant}: {}", stop.stdout);
         assert_eq!(stop.audit["preExistingFindings"], json!(0), "{variant}");
     }
@@ -656,14 +656,14 @@ fn stop_baseline_scan_suppression_discards_exemptions() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let r = rt(&cwd);
-    let event = edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, SIDE_TAB_TS);
+    let event = edit_with_original(&cwd, &file, "s1", DEFERRED_TS, DEFERRED_TS, DEFERRED_TS);
     for _ in 0..=EDIT_COUNT_THRESHOLD {
         hook::run_hook(&r, &event);
     }
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(0));
 }
 
@@ -815,8 +815,8 @@ fn read_config_merges_shared_then_local_and_legacy_keys() {
             .iter()
             .map(|e| (e.ext.as_str(), e.engine.as_str()))
             .collect::<Vec<_>>(),
-        vec![(".blade.php", "html"), (".heex", "html")],
-        "local override wins per ext, string entries default to html"
+        vec![(".blade.php", "text"), (".heex", "text")],
+        "local override wins per ext, string entries default to text"
     );
     assert_eq!(c.ignore_values.len(), 1);
     let e = &c.ignore_values[0];
@@ -877,38 +877,33 @@ fn cache_round_trip_and_gc() {
     let mut cache = read_cache(&cwd);
     assert_eq!(bump_edit_count(&mut cache, "s", "/x/a.tsx"), 1.0);
     assert_eq!(bump_edit_count(&mut cache, "s", "/x/a.tsx"), 2.0);
-    let g = f("gradient-text", 3.0, "G", "d", "s");
+    let g = f("raw-sql-interpolation", 3.0, "G", "d", "s");
     remember_findings(&mut cache, "s", "/x/a.tsx", &finding_cache_keys(&[g.clone()]));
     assert!(persist_cache(&r, &cwd, &cache));
     let back = read_cache(&cwd);
     let entry = &back["sessions"]["s"]["files"]["/x/a.tsx"];
     assert_eq!(entry["editCount"], json!(2));
-    assert_eq!(entry["findings"], json!(["gradient-text:s#1"]));
+    assert_eq!(entry["findings"], json!(["raw-sql-interpolation:s#1"]));
     let mut cache2 = back.clone();
     assert!(dedupe_against_cache(&[g.clone()], &finding_cache_keys(&[g.clone()]), &mut cache2, "s", "/x/a.tsx").is_empty());
     // the same finding one line lower is not fresh; one more identical finding is exactly one fresh
-    let lower = f("gradient-text", 9.0, "G", "d", "s");
+    let lower = f("raw-sql-interpolation", 9.0, "G", "d", "s");
     let both = [g.clone(), lower];
     let keys = finding_cache_keys(&both);
     assert_eq!(dedupe_against_cache(&both, &keys, &mut cache2, "s", "/x/a.tsx").len(), 1);
-    assert_eq!(finding_cache_keys(&[f("gradient-text", 5.0, "G", "d", "s")]), finding_cache_keys(&[g.clone()]));
+    assert_eq!(finding_cache_keys(&[f("raw-sql-interpolation", 5.0, "G", "d", "s")]), finding_cache_keys(&[g.clone()]));
     // a line-less page copy of a located finding is that finding (#1597)
-    let page_copy = f("gradient-text", 0.0, "G", "d", "s");
+    let page_copy = f("raw-sql-interpolation", 0.0, "G", "d", "s");
     let keys = finding_cache_keys(&[g.clone(), page_copy.clone()]);
     assert_eq!(keys[0], keys[1]);
-    let keys = finding_cache_keys(&[page_copy.clone(), g.clone(), f("gradient-text", 9.0, "G", "d", "s")]);
+    let keys = finding_cache_keys(&[page_copy.clone(), g.clone(), f("raw-sql-interpolation", 9.0, "G", "d", "s")]);
     assert_eq!((keys[0] == keys[1], keys[1] == keys[2]), (true, false));
     // same-line value-specific findings stay distinct
-    let mut a = f("overused-font", 1.0, "O", "d", "font-family: Inter");
-    a.extras.insert("ignoreValue".into(), json!("Inter"));
+    let mut a = f("hardcoded-secret", 1.0, "O", "d", "const k = 'alpha'");
+    a.extras.insert("ignoreValue".into(), json!("alpha"));
     let mut b = a.clone();
-    b.extras.insert("ignoreValue".into(), json!("Roboto"));
+    b.extras.insert("ignoreValue".into(), json!("beta"));
     assert_ne!(finding_cache_keys(&[a]), finding_cache_keys(&[b]));
-    // a colour pair that gains a copy is the same finding (r14-t2)
-    let pair = f("low-contrast", 0.0, "L", "d", "2.3:1 (need 4.5:1) — text #aaaaaa on #ffffff (and 2 more)");
-    let mut more = pair.clone();
-    more.snippet = "2.3:1 (need 4.5:1) — text #aaaaaa on #ffffff (and 3 more)".into();
-    assert_eq!(finding_cache_keys(&[pair]), finding_cache_keys(&[more]));
     // gc: 10 sessions -> newest 8 kept
     let mut big = read_cache(&cwd);
     for i in 0..10 {
@@ -996,52 +991,53 @@ fn git_excludes_in_a_linked_worktree_reach_the_exclude_file_git_reads() {
 #[test]
 fn filter_findings_rules_advisory_and_values() {
     let mut c = HookConfig::default();
-    let em = f("em-dash-overuse", 1.0, "E", "d", "s");
-    let side = f("side-tab", 1.0, "S", "d", "s");
-    let mut font = f(
-        "overused-font",
+    let adv = f("unstructured-console-log", 1.0, "E", "d", "s");
+    let def_rule = f("unbounded-select", 1.0, "S", "d", "s");
+    let mut packed = f(
+        "hardcoded-secret",
         2.0,
         "O",
         "d",
-        "body { font-family: \"Inter\", sans-serif; }",
+        "pool.query('...')",
     );
-    font.file = "/p/src/a.css".into();
+    packed.extras.insert("ignoreValue".into(), json!("Inter"));
+    packed.file = "/p/src/a.ts".into();
     assert_eq!(
-        filter_findings(vec![em.clone(), side.clone()], &c).len(),
+        filter_findings(vec![adv.clone(), def_rule.clone()], &c).len(),
         1,
         "advisory dropped by default"
     );
     c.advisory_rules = "include".into();
-    assert_eq!(filter_findings(vec![em.clone(), side.clone()], &c).len(), 2);
-    c.ignore_rules = vec!["Side-Tab".into()];
+    assert_eq!(filter_findings(vec![adv.clone(), def_rule.clone()], &c).len(), 2);
+    c.ignore_rules = vec!["Unbounded-Select".into()];
     assert_eq!(
-        filter_findings(vec![side.clone(), font.clone()], &c).len(),
+        filter_findings(vec![def_rule.clone(), packed.clone()], &c).len(),
         1
     );
     c.ignore_rules.clear();
     c.ignore_values = platypus_detect::config::normalize_ignore_value_entries(&[
-        json!({"rule": "overused-font", "value": "inter"}),
+        json!({"rule": "hardcoded-secret", "value": "inter"}),
     ]);
-    assert!(filter_findings(vec![font.clone()], &c).is_empty());
+    assert!(filter_findings(vec![packed.clone()], &c).is_empty());
     c.ignore_values = platypus_detect::config::normalize_ignore_value_entries(&[
-        json!({"rule": "overused-font", "value": "*", "files": ["src/*.css"]}),
+        json!({"rule": "hardcoded-secret", "value": "*", "files": ["src/*.ts"]}),
     ]);
     assert!(
-        filter_findings(vec![font.clone()], &c).is_empty(),
+        filter_findings(vec![packed.clone()], &c).is_empty(),
         "wildcard scoped to a suffix glob"
     );
     c.ignore_values = platypus_detect::config::normalize_ignore_value_entries(&[
-        json!({"rule": "overused-font", "value": "*"}),
+        json!({"rule": "hardcoded-secret", "value": "*"}),
     ]);
     assert_eq!(
-        filter_findings(vec![font.clone()], &c).len(),
+        filter_findings(vec![packed.clone()], &c).len(),
         1,
         "bare wildcard never matches"
     );
     let (imm, def) =
-        split_findings_by_tier(vec![f("gradient-text", 1.0, "G", "d", "s"), side.clone()]);
-    assert_eq!(imm[0].antipattern, "gradient-text");
-    assert_eq!(def[0].antipattern, "side-tab");
+        split_findings_by_tier(vec![f("raw-sql-interpolation", 1.0, "G", "d", "s"), def_rule.clone()]);
+    assert_eq!(imm[0].antipattern, "raw-sql-interpolation");
+    assert_eq!(def[0].antipattern, "unbounded-select");
     assert!(per_edit_tiering_active(&HookConfig::default(), "claude"));
     assert!(!per_edit_tiering_active(&HookConfig::default(), "cursor"));
     assert!(!per_edit_tiering_active(&HookConfig::default(), "github"));
@@ -1065,7 +1061,7 @@ fn render_template_caps_and_footers() {
     let r = rt("/x");
     let c = HookConfig::default();
     let many: Vec<Finding> = (0..12)
-        .map(|i| f("side-tab", (i + 1) as f64, &format!("R{i}"), "d", "s"))
+        .map(|i| f("unbounded-select", (i + 1) as f64, &format!("R{i}"), "d", "s"))
         .collect();
     let text = render_template(&r, &many, "/x/service.ts", &c, &opts("/x"));
     assert!(text.starts_with(
@@ -1094,12 +1090,12 @@ fn render_template_caps_and_footers() {
     assert!(!short.contains("ask before `ignore-file`/`ignore-rule`"));
     let zero = render_template(
         &r,
-        &[f("side-tab", 0.0, "X", "d", "s")],
+        &[f("unbounded-select", 0.0, "X", "d", "s")],
         "/x/a.tsx",
         &c,
         &opts("/x"),
     );
-    assert!(zero.contains("\n- [side-tab] X. d\n"));
+    assert!(zero.contains("\n- [unbounded-select] X. d\n"));
 }
 
 #[test]
@@ -1107,70 +1103,42 @@ fn render_template_dedupes_descriptions_and_quotes_hints() {
     let r = rt("/x");
     let c = HookConfig::default();
     let desc = "Long registry description that should appear once.";
+    let with_val = |line: f64, val: &str| {
+        let mut x = f("hardcoded-secret", line, "Hardcoded secret", desc, "s");
+        x.extras.insert("ignoreValue".into(), json!(val));
+        x
+    };
     let text = render_template(
         &r,
-        &[
-            f(
-                "overused-font",
-                2.0,
-                "Overused font",
-                desc,
-                "font-family: \"Roboto\"",
-            ),
-            f(
-                "overused-font",
-                9.0,
-                "Overused font",
-                desc,
-                "font-family: \"Inter\"",
-            ),
-        ],
-        "/x/fonts.css",
+        &[with_val(2.0, "Roboto"), with_val(9.0, "Inter")],
+        "/x/service.ts",
         &c,
         &opts("/x"),
     );
     assert_eq!(text.matches(desc).count(), 1);
     assert!(text.contains(
-        "- L9 [overused-font] Overused font. If intentional: `ignore-value overused-font Inter`."
+        "- L9 [hardcoded-secret] Hardcoded secret. If intentional: `ignore-value hardcoded-secret Inter`."
     ));
-    assert!(text.contains("`ignore-value overused-font Roboto`"));
-    let bounce = render_template(
-        &r,
-        &[f(
-            "bounce-easing",
-            1.0,
-            "Bounce",
-            "d",
-            "animation: bounce-ball",
-        )],
-        "/x/main.css",
-        &c,
-        &opts("/x"),
-    );
-    assert!(bounce.contains("If intentional: `ignore-value bounce-easing bounce-ball`."));
+    assert!(text.contains("`ignore-value hardcoded-secret Roboto`"));
     let hostile = render_template(
         &r,
-        &[f(
-            "overused-font",
-            1.0,
-            "Overused font",
-            "d",
-            "body { font-family: \"$(touch pwned)\", sans-serif; }",
-        )],
-        "/x/fonts.css",
+        &[with_val(1.0, "$(touch pwned)")],
+        "/x/service.ts",
         &c,
         &opts("/x"),
     );
     assert!(hostile.contains(&format!(
-        "ignore-value overused-font {}",
+        "ignore-value hardcoded-secret {}",
         quote_command_arg("$(touch pwned)", cfg!(windows))
     )));
-    let no_hint = {
-        let mut x = f("side-tab", 1.0, "Side tab", "d", "s");
-        x.extras.insert("ignoreValue".into(), json!("Inter"));
-        render_template(&r, &[x], "/x/a.tsx", &c, &opts("/x"))
-    };
-    assert!(!no_hint.contains("ignore-value side-tab"));
+    let no_hint = render_template(
+        &r,
+        &[f("raw-sql-interpolation", 1.0, "Raw SQL", "d", "s")],
+        "/x/db.ts",
+        &c,
+        &opts("/x"),
+    );
+    assert!(!no_hint.contains("ignore-value raw-sql-interpolation"));
     // platform quoting (#476 / #533)
     // The Windows .cmd launcher is quoted, so PowerShell needs `&` (#744);
     // the sh launcher and bare names keep their spelling.
@@ -1203,7 +1171,7 @@ fn render_template_clamps_inside_budget_and_keeps_policy() {
     let six: Vec<Finding> = (0..6)
         .map(|i| {
             f(
-                "side-tab",
+                "unbounded-select",
                 (i + 1) as f64,
                 "Side tab",
                 "Colored side border.",
@@ -1224,16 +1192,16 @@ fn render_template_clamps_inside_budget_and_keeps_policy() {
     assert!(text.chars().count() <= 500, "{}", text.chars().count());
     assert!(text.ends_with("or note why left."));
     let huge: Vec<Finding> = (0..5)
-        .map(|i| f("side-tab", (i + 1) as f64, "X", &"y".repeat(2000), "s"))
+        .map(|i| f("unbounded-select", (i + 1) as f64, "X", &"y".repeat(2000), "s"))
         .collect();
     let text = render_template(&r, &huge, "/x/a.tsx", &c, &opts("/x"));
     assert!(text.chars().count() <= 500);
     let one = render_template(&r, &huge[..1], "/x/a.tsx", &c, &opts("/x"));
     assert!(one.chars().count() <= 500);
-    assert!(one.contains("[side-tab]"));
+    assert!(one.contains("[unbounded-select]"));
     assert!(one.contains("Fix real issues, suppress false positives via `ignore-value`"));
     let three: Vec<Finding> = (1..=3)
-        .map(|l| f("side-tab", l as f64, "X", "short issue", "s"))
+        .map(|l| f("unbounded-select", l as f64, "X", "short issue", "s"))
         .collect();
     let text = render_template(&r, &three, "/x/a.tsx", &c, &opts("/x"));
     assert!(text.chars().count() <= 500);
@@ -1246,19 +1214,19 @@ fn render_template_clamps_inside_budget_and_keeps_policy() {
         Group {
             file_path: "/x/a.css".into(),
             findings: (1..=4)
-                .map(|l| f("side-tab", l as f64, "X", "d", "s"))
+                .map(|l| f("unbounded-select", l as f64, "X", "d", "s"))
                 .collect(),
         },
         Group {
             file_path: "/x/b.css".into(),
             findings: (1..=3)
-                .map(|l| f("gradient-text", l as f64, "G", "d", "s"))
+                .map(|l| f("raw-sql-interpolation", l as f64, "G", "d", "s"))
                 .collect(),
         },
     ];
     let text = render_grouped_template(&r, &groups, &HookConfig::default(), &opts("/x"));
     assert!(text.starts_with("[platypus@1] Architecture hook findings requiring review across 2 files (7 issue(s)):\na.css (4 issue(s)):\n"));
-    assert!(text.contains("b.css (3 issue(s)):\n- L1 [gradient-text] G. d\n- ... 2 more in b.css (see /platypus audit)."));
+    assert!(text.contains("b.css (3 issue(s)):\n- L1 [raw-sql-interpolation] G. d\n- ... 2 more in b.css (see /platypus audit)."));
     let pending = render_pending_ack(
         &r,
         "/x/a.css",
@@ -1381,17 +1349,17 @@ fn run_hook_fresh_then_pending_then_stop() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
+    let ts = t.write("src/a.ts", &format!("{IMMEDIATE_TS}{DEFERRED_TS}"));
     let ev = edit_event(&cwd, &ts, "s1");
     let one = hook::run_hook(&r, &ev);
     assert!(one
         .stdout
         .contains("Architecture hook findings requiring review in src/a.ts (1 issue(s))"));
     assert!(
-        one.stdout.contains("[gradient-text]"),
+        one.stdout.contains("[raw-sql-interpolation]"),
         "immediate tier only"
     );
-    assert!(!one.stdout.contains("[side-tab]"));
+    assert!(!one.stdout.contains("[unbounded-select]"));
     assert_eq!(one.audit["deferred"], json!(1));
     assert_eq!(one.audit["freshFindings"], json!(1));
     assert!(t.exists(".platypus/hook.cache.json"));
@@ -1401,11 +1369,11 @@ fn run_hook_fresh_then_pending_then_stop() {
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(stop.stdout.contains("\"hookEventName\":\"Stop\""));
     assert!(
-        stop.stdout.contains("[side-tab]"),
+        stop.stdout.contains("[unbounded-select]"),
         "deep pass surfaces the deferred tier"
     );
     assert!(
-        !stop.stdout.contains("[gradient-text]"),
+        !stop.stdout.contains("[raw-sql-interpolation]"),
         "already reported per edit"
     );
     assert!(
@@ -1414,17 +1382,17 @@ fn run_hook_fresh_then_pending_then_stop() {
         stop.stdout
     );
     // 3c442af7: the Stop pass now syncs the remembered set to the live scan
-    // (including the per-edit-surfaced gradient-text), so a second Stop with
+    // (including the per-edit-surfaced raw-sql-interpolation), so a second Stop with
     // nothing new is silent instead of re-reporting it.
     let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(again.stdout, "", "second Stop is clean: {}", again.stdout);
     assert_eq!(audit_str(&again.audit, "skipped"), Some("stop-clean"));
     // a session whose deep pass found everything is silent on the next Stop
-    let ts2 = t.write("src/b.ts", SIDE_TAB_TS);
+    let ts2 = t.write("src/b.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &ts2, "s2"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s2"))
         .stdout
-        .contains("[side-tab]"));
+        .contains("[unbounded-select]"));
     assert_eq!(
         audit_str(
             &hook::run_stop_hook(&r, &stop_event(&cwd, "s2")).audit,
@@ -1467,10 +1435,10 @@ fn run_hook_acks_and_quiet_modes() {
     let ts = t.write("src/util.ts", "export const x = 1;\n");
     let three = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     assert_eq!(audit_str(&three.audit, "skipped"), Some("plain-script-ack"));
-    let ts_slop = t.write("src/slop.ts", "const s = `.t{background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent;}`;\n");
+    let ts_slop = t.write("src/slop.ts", IMMEDIATE_TS);
     let four = hook::run_hook(&r, &edit_event(&cwd, &ts_slop, "s1"));
     assert!(
-        four.stdout.contains("[gradient-text]"),
+        four.stdout.contains("[raw-sql-interpolation]"),
         "findings still surface for .ts"
     );
     let quiet = rt_with(&cwd, env(&[("PLATYPUS_HOOK_QUIET", "1")]));
@@ -1528,16 +1496,17 @@ fn run_hook_skips_unsafe_and_foreign_targets() {
         Some("outside-project")
     );
     assert!(!t.exists(".platypus"));
-    // template extensions (#316): .blade.php is skipped without config,
-    // routed through the text engine with `engine: text`
-    let blade = t.write("views/a.blade.php", "<style>.t{background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent;}</style>");
+    // custom extensions (#316): .blade.php is skipped without config,
+    // routed through the text engine once configured.
+    let blade = t.write("views/a.blade.php", "<div>{{ $user->name }}</div>");
     assert_eq!(audit_str(&go(&blade).audit, "skipped"), Some("extension"));
     t.write(
         ".platypus/config.json",
         r#"{"detector":{"extensions":[{"ext":".blade.php","engine":"text"}]}}"#,
     );
     let res = go(&blade);
-    assert!(res.stdout.contains("[gradient-text]"), "{}", res.stdout);
+    assert_eq!(audit_str(&res.audit, "skipped"), None);
+    assert!(res.stdout.contains("No deterministic architecture issues found"), "{}", res.stdout);
     assert_eq!(audit_str(&res.audit, "ext"), Some(".blade.php"));
 }
 
@@ -1562,7 +1531,7 @@ fn run_hook_symlinked_cwd_and_umbrella_launch() {
     // umbrella: cwd has no marker; the child project gets the cache
     t.write("app/package.json", "{}");
     t.write("app/SYSTEM.md", "# S\n");
-    let ts = t.write("app/src/a.ts", GRADIENT_TS);
+    let ts = t.write("app/src/a.ts", IMMEDIATE_TS);
     let res = hook::run_hook(&r, &edit_event(&root, &ts, "u1"));
     assert!(res.stdout.contains("Architecture hook findings requiring review"));
     assert_eq!(
@@ -1580,7 +1549,7 @@ fn run_hook_scans_files_named_by_vscode_tool_inputs() {
     let cwd = t.path();
     std::fs::create_dir_all(t.0.join(".platypus")).unwrap();
     let r = rt_with(&cwd, env(&[("PLATYPUS_HOOK_HARNESS", "vscode")]));
-    let main = t.write("src/main.ts", GRADIENT_TS);
+    let main = t.write("src/main.ts", IMMEDIATE_TS);
     let patch = format!("*** Begin Patch\n*** Update File: {main}\n@@\n-a\n+b\n*** End Patch\n");
     let inputs = [
         json!(patch),
@@ -1612,7 +1581,7 @@ fn run_hook_oversized_files_and_suppression() {
     assert_eq!(res.audit["bytes"], json!(200 * 1024 + 6));
     let main = t.write(
         "src/main.ts",
-        &format!("/* {} */\n{GRADIENT_TS}", "x".repeat(90 * 1024)),
+        &format!("/* {} */\n{IMMEDIATE_TS}", "x".repeat(90 * 1024)),
     );
     let res = hook::run_hook(&r, &edit_event(&cwd, &main, "s1"));
     assert_eq!(res.audit["emitted"], json!(true));
@@ -1636,7 +1605,7 @@ fn run_hook_oversized_files_and_suppression() {
     // suppression: the 7th edit emits the notice once, later edits stay silent
     t.write(".platypus/config.json", "{}");
     t.write("SYSTEM.md", "# S\n");
-    let ts = t.write("src/b.ts", GRADIENT_TS);
+    let ts = t.write("src/b.ts", IMMEDIATE_TS);
     let mut outputs = Vec::new();
     for _ in 0..9 {
         outputs.push(hook::run_hook(&r, &edit_event(&cwd, &ts, "sup")));
@@ -1657,7 +1626,7 @@ fn run_hook_tiering_and_ignore_config() {
     let r = rt(&cwd);
     let app = t.write(
         "src/app.ts",
-        &format!("{SIDE_TAB_TS}{GRADIENT_TS}"),
+        &format!("{DEFERRED_TS}{IMMEDIATE_TS}"),
     );
     let res = hook::run_hook(&r, &edit_event(&cwd, &app, "s1"));
     assert!(
@@ -1677,14 +1646,14 @@ fn run_hook_tiering_and_ignore_config() {
         r#"{"hook":{"perEditRules":"all"}}"#,
     );
     let res = hook::run_hook(&r, &edit_event(&cwd, &app, "s2"));
-    assert!(res.stdout.contains("[side-tab]"), "{}", res.stdout);
+    assert!(res.stdout.contains("[unbounded-select]"), "{}", res.stdout);
     assert!(res.stdout.contains("(2 issue(s))"));
     // github harness keeps the full set too
     t.write(".platypus/config.json", "{}");
     let gh = rt_with(&cwd, env(&[("PLATYPUS_HOOK_HARNESS", "github")]));
     let res = hook::run_hook(&gh, &edit_event(&cwd, &app, "s3"));
     assert!(res.stdout.starts_with("{\"additionalContext\":"));
-    assert!(res.stdout.contains("[side-tab]"));
+    assert!(res.stdout.contains("[unbounded-select]"));
     // ignoreFiles glob and ignoreRules
     t.write(
         ".platypus/config.json",
@@ -1694,7 +1663,7 @@ fn run_hook_tiering_and_ignore_config() {
     assert_eq!(audit_str(&res.audit, "skipped"), Some("config-ignore-file"));
     t.write(
         ".platypus/config.json",
-        r#"{"detector":{"ignoreRules":["gradient-text"]}}"#,
+        r#"{"detector":{"ignoreRules":["raw-sql-interpolation"]}}"#,
     );
     let sql = t.write("db/clean.sql", CLEAN_SQL);
     let res = hook::run_hook(&r, &edit_event(&cwd, &sql, "s5"));
@@ -1765,7 +1734,7 @@ fn before_edit_skips_oversized_proposed_content() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let slop = GRADIENT_TS;
+    let slop = IMMEDIATE_TS;
     let (small_out, _) = hbe(
         &r,
         &cursor(&cwd, "Write", json!({"file_path": "src/x.ts", "content": slop})),
@@ -1787,7 +1756,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let slop = GRADIENT_TS;
+    let slop = IMMEDIATE_TS;
     let deny = |stdin: &str, label: &str| {
         let (out, code) = hbe(&r, stdin);
         assert_eq!(code, 0);
@@ -1900,7 +1869,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
     let cache = read_cache(&cwd);
     assert_eq!(
         cache["sessions"]["cv1"]["files"][jsp::join(&[&cwd, "src/new.ts"])]["cursorDenials"]
-            ["gradient-text:2"],
+            ["raw-sql-interpolation:2"],
         json!(7)
     );
     assert_eq!(cache["sessions"]["cv1"]["footerShown"], json!(true));
@@ -1924,11 +1893,14 @@ fn admin_ignore_value_scoping_and_idempotency() {
     let t = Tmp::new();
     let cwd = t.path();
     let r = rt(&cwd);
-    let (out, _, code) = admin_run(&r, &["ignore-value", "overused-font", "Inter"]);
+    let (out, _, code) = admin_run(
+        &r,
+        &["ignore-value", "raw-sql-interpolation", "*", "--file", "src/db.ts"],
+    );
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        format!("Added overused-font=inter to shared detector.ignoreValues ({}).\n", shared_config_rel())
+        format!("Added raw-sql-interpolation=* scoped to src/db.ts to shared detector.ignoreValues ({}).\n", shared_config_rel())
     );
     assert!(!t.exists(".platypus/config.local.json"));
     let cfg: Value = serde_json::from_str(&t.read(".platypus/config.json")).unwrap();
@@ -1940,11 +1912,11 @@ fn admin_ignore_value_scoping_and_idempotency() {
             .keys()
             .cloned()
             .collect::<Vec<_>>(),
-        vec!["rule", "value", "createdAt"]
+        vec!["rule", "value", "files", "createdAt"]
     );
     let before = t.read(".platypus/config.json");
     // an unrelated edit keeps the entry byte-identical
-    admin_run(&r, &["ignore-rule", "side-tab"]);
+    admin_run(&r, &["ignore-rule", "unbounded-select"]);
     let after = t.read(".platypus/config.json");
     assert!(after.contains(
         &before[before.find("\"ignoreValues\"").unwrap()..before.find("\n  }").unwrap()]
@@ -1953,7 +1925,7 @@ fn admin_ignore_value_scoping_and_idempotency() {
         &r,
         &[
             "ignore-value",
-            "design-system-font-size",
+            "swallowed-error",
             "*",
             "--file",
             "src/z.js",
@@ -1963,18 +1935,18 @@ fn admin_ignore_value_scoping_and_idempotency() {
             "--local",
         ],
     );
-    assert_eq!(out, format!("Added design-system-font-size=* scoped to src/a.js, src/z.js to local detector.ignoreValues ({}).\n", local_config_rel()));
+    assert_eq!(out, format!("Added swallowed-error=* scoped to src/a.js, src/z.js to local detector.ignoreValues ({}).\n", local_config_rel()));
     let (out, _, _) = admin_run(&r, &["status"]);
     assert!(out.contains(
-        "ignoreValues: overused-font=inter, design-system-font-size=* [src/a.js, src/z.js]\n"
+        "ignoreValues: raw-sql-interpolation=* [src/db.ts], swallowed-error=* [src/a.js, src/z.js]\n"
     ));
-    assert!(out.contains("ignoreRules:  side-tab\n"));
-    let (_, err, code) = admin_run(&r, &["ignore-value", "overused-font", "*"]);
+    assert!(out.contains("ignoreRules:  unbounded-select\n"));
+    let (_, err, code) = admin_run(&r, &["ignore-value", "raw-sql-interpolation", "*"]);
     assert_eq!(code, 1);
-    assert_eq!(err, "Error: Wildcard value ignores must be scoped with --file <glob>, e.g. /platypus hooks ignore-value no-raw-sql \"*\" --file \"src/db.ts\". To suppress the rule project-wide use /platypus hooks ignore-rule overused-font --all-values.\n");
-    let (_, err, _) = admin_run(&r, &["ignore-value", "overused-font", "Inter", "--file="]);
+    assert_eq!(err, "Error: Wildcard value ignores must be scoped with --file <glob>, e.g. /platypus hooks ignore-value raw-sql-interpolation \"*\" --file \"src/db.ts\". To suppress the rule project-wide use /platypus hooks ignore-rule raw-sql-interpolation.\n");
+    let (_, err, _) = admin_run(&r, &["ignore-value", "raw-sql-interpolation", "*", "--file="]);
     assert_eq!(err, "Error: --file requires a non-empty glob\n");
-    let (_, err, _) = admin_run(&r, &["ignore-value", "overused-font", "Inter", "--shard"]);
+    let (_, err, _) = admin_run(&r, &["ignore-value", "raw-sql-interpolation", "*", "--shard"]);
     assert_eq!(err, "Error: Unknown ignore-value flag: --shard\n");
     let (_, err, code) = admin_run(&r, &["bogus"]);
     assert_eq!(code, 1);
@@ -1984,39 +1956,33 @@ fn admin_ignore_value_scoping_and_idempotency() {
     assert!(!t.exists(".platypus/config.json"));
 }
 
-/// Upstream be87f5eb (#662), the `hooks ignore-value` twin of the detect-side
-/// port (engine 09f8ae7): exact values for rules whose findings can never
-/// extract a value are refused with the wildcard-plus-file route; wildcard
-/// scoped entries and extractable rules stay accepted.
+/// Exact values for rules whose findings never extract a value are refused with
+/// the wildcard-plus-file route; wildcard scoped entries stay accepted.
 #[test]
 fn admin_ignore_value_refuses_inert_exact_values() {
     let t = Tmp::new();
     let cwd = t.path();
     let r = rt(&cwd);
-    let (_, err, code) = admin_run(&r, &["ignore-value", "cramped-padding", "padding: 4px 8px"]);
+    let (_, err, code) = admin_run(&r, &["ignore-value", "raw-sql-interpolation", "SELECT 1"]);
     assert_eq!(code, 1);
-    assert_eq!(err, "Error: cramped-padding has no extractable ignore value. Use /platypus hooks ignore-value cramped-padding \"*\" --file <glob> to suppress it in matching files.\n");
-    let (_, err, code) = admin_run(&r, &["ignore-value", "side-tab", "Inter", "--file", "a.css"]);
+    assert_eq!(err, "Error: raw-sql-interpolation has no extractable ignore value. Use /platypus hooks ignore-value raw-sql-interpolation \"*\" --file <glob> to suppress it in matching files.\n");
+    let (_, err, code) = admin_run(&r, &["ignore-value", "unbounded-select", "findMany", "--file", "src/repo.ts"]);
     assert_eq!(code, 1);
-    assert_eq!(err, "Error: side-tab has no extractable ignore value. Use /platypus hooks ignore-value side-tab \"*\" --file <glob> to suppress it in matching files.\n");
+    assert_eq!(err, "Error: unbounded-select has no extractable ignore value. Use /platypus hooks ignore-value unbounded-select \"*\" --file <glob> to suppress it in matching files.\n");
     assert!(!t.exists(".platypus/config.json"), "a refused ignore must not write config");
 
-    let (out, _, code) = admin_run(&r, &["ignore-value", "overused-font", "Inter"]);
-    assert_eq!(code, 0);
-    assert!(out.contains("Added overused-font=inter"), "{out}");
-
-    let (_, _, code) = admin_run(&r, &["ignore-value", "cramped-padding", "*", "--file", "index.html"]);
+    let (_, _, code) = admin_run(&r, &["ignore-value", "raw-sql-interpolation", "*", "--file", "src/db.ts"]);
     assert_eq!(code, 0);
     let cfg: Value = serde_json::from_str(&t.read(".platypus/config.json")).unwrap();
     let entries: Vec<&Value> = cfg["detector"]["ignoreValues"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["rule"] == json!("cramped-padding"))
+        .filter(|e| e["rule"] == json!("raw-sql-interpolation"))
         .collect();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["value"], json!("*"));
-    assert_eq!(entries[0]["files"], json!(["index.html"]));
+    assert_eq!(entries[0]["files"], json!(["src/db.ts"]));
 }
 
 #[test]
@@ -2510,7 +2476,7 @@ fn grok_post_tool_use_scans_and_stop_reports_everything() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
+    let ts = t.write("src/a.ts", &format!("{IMMEDIATE_TS}{DEFERRED_TS}"));
     // Grok Build PostToolUse: camelCase fields must normalize into a scan,
     // not skip with no-file-path (#646).
     let post = json!({
@@ -2519,7 +2485,7 @@ fn grok_post_tool_use_scans_and_stop_reports_everything() {
     })
     .to_string();
     let one = hook::run_hook(&r, &post);
-    assert!(one.stdout.contains("gradient-text"), "{}", one.stdout);
+    assert!(one.stdout.contains("raw-sql-interpolation"), "{}", one.stdout);
     assert_eq!(audit_str(&one.audit, "harness"), Some("grok"));
 
     // Grok discards PostToolUse stdout, so Stop must re-report the immediate
@@ -2528,7 +2494,7 @@ fn grok_post_tool_use_scans_and_stop_reports_everything() {
     let stop = json!({ "hookEventName": "stop", "sessionId": "g1", "cwd": cwd, "reason": "end_turn" }).to_string();
     let deep = hook::run_stop_hook(&r, &stop);
     assert!(
-        deep.stdout.contains("[gradient-text]") && deep.stdout.contains("[side-tab]"),
+        deep.stdout.contains("[raw-sql-interpolation]") && deep.stdout.contains("[unbounded-select]"),
         "{}",
         deep.stdout
     );
@@ -2552,7 +2518,7 @@ fn antigravity_harness_detection_and_lifecycle() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
+    let ts = t.write("src/a.ts", &format!("{IMMEDIATE_TS}{DEFERRED_TS}"));
 
     let post_val = json!({
         "hookEventName": "PostToolUse",
@@ -2583,7 +2549,7 @@ fn antigravity_harness_detection_and_lifecycle() {
     let parsed: Value = serde_json::from_str(&deep.stdout).unwrap();
     assert_eq!(parsed["decision"], "continue");
     let reason = parsed["reason"].as_str().unwrap();
-    assert!(reason.contains("[gradient-text]") && reason.contains("[side-tab]"), "{reason}");
+    assert!(reason.contains("[raw-sql-interpolation]") && reason.contains("[unbounded-select]"), "{reason}");
 
     // Non-NO_TOOL_CALL terminationReason is skipped.
     let canceled = json!({
@@ -2626,7 +2592,7 @@ fn antigravity_fresh_project_stop_reports_immediate_only_findings() {
     // Z_m: Antigravity ignores PostToolUse stdout, so its fresh findings are
     // never emitted there. In a project with no `.platypus/` and nothing
     // deferred the cache used to be dropped, and Stop saw no touched file.
-    for body in [GRADIENT_TS, SIDE_TAB_TS] {
+    for body in [IMMEDIATE_TS, DEFERRED_TS] {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("SYSTEM.md", "# S\n");
@@ -2647,7 +2613,7 @@ fn antigravity_fresh_project_stop_reports_immediate_only_findings() {
         let parsed: Value = serde_json::from_str(&res.stdout).unwrap_or_else(|_| panic!("{body}: {:?}", res.audit));
         assert_eq!(parsed["decision"], "continue");
         let reason = parsed["reason"].as_str().unwrap();
-        assert!(reason.contains("[gradient-text]") || reason.contains("[side-tab]"), "{reason}");
+        assert!(reason.contains("[raw-sql-interpolation]") || reason.contains("[unbounded-select]"), "{reason}");
     }
 }
 
@@ -2660,7 +2626,7 @@ fn antigravity_root_comes_from_workspace_paths_not_the_process_cwd() {
     let project = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/a.ts", SIDE_TAB_TS);
+    let file = t.write("src/a.ts", DEFERRED_TS);
     t.write(".agents/hooks.json", "{}");
     t.write("elsewhere/.gemini/config/hooks.json", "{}");
     for proc_dir in [jsp::join(&[&project, ".agents"]), jsp::join(&[&project, "elsewhere", ".gemini", "config"])] {
@@ -2675,7 +2641,7 @@ fn antigravity_root_comes_from_workspace_paths_not_the_process_cwd() {
             "terminationReason": "NO_TOOL_CALL",
         });
         let res = hook::run_stop_hook(&r, &stop.to_string());
-        assert!(res.stdout.contains("[side-tab]"), "{proc_dir}: {:?}", res.audit);
+        assert!(res.stdout.contains("[unbounded-select]"), "{proc_dir}: {:?}", res.audit);
         assert!(!std::path::Path::new(&jsp::join(&[&proc_dir, ".platypus"])).exists(), "{proc_dir}");
     }
 }
@@ -2688,7 +2654,7 @@ fn antigravity_same_tool_call_scans_once() {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("SYSTEM.md", "# S\n");
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let file = t.write("src/card.ts", DEFERRED_TS);
         let e = claim_env(&t, &[]);
         let stdin = agy_post(&cwd, &file, call.clone()).to_string();
         let first = hook::run_hook(&rt_with(&cwd, e.clone()), &stdin);
@@ -2727,14 +2693,14 @@ fn stop_reports_a_given_finding_at_most_once_per_session() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     let first = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(first.stdout.contains("[side-tab]"), "{}", first.stdout);
+    assert!(first.stdout.contains("[unbounded-select]"), "{}", first.stdout);
     t.write("src/a.ts", "export const ok = 1;\n");
     let clean = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(audit_str(&clean.audit, "skipped"), Some("stop-clean"));
-    t.write("src/a.ts", SIDE_TAB_TS);
+    t.write("src/a.ts", DEFERRED_TS);
     let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(again.stdout, "", "same finding never repeats in one session: {}", again.stdout);
 }
@@ -2747,7 +2713,7 @@ fn stop_from_a_subfolder_finds_the_root_cache() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
     let cwd = t.path();
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     let docs = jsp::join(&[&cwd, "docs"]);
     t.write("docs/readme.txt", "x");
     let app = jsp::join(&[&cwd, "app"]);
@@ -2755,7 +2721,7 @@ fn stop_from_a_subfolder_finds_the_root_cache() {
     for (session, sub) in [("s1", &docs), ("s2", &app)] {
         hook::run_hook(&rt(&cwd), &edit_event(&cwd, &ts, session));
         let res = hook::run_stop_hook(&rt(sub), &stop_event(sub, session));
-        assert!(res.stdout.contains("[side-tab]"), "{session}: {}", res.stdout);
+        assert!(res.stdout.contains("[unbounded-select]"), "{session}: {}", res.stdout);
         assert_eq!(audit_str(&res.audit, "cwd"), Some(cwd.as_str()));
     }
 }
@@ -2776,13 +2742,13 @@ fn codex_stop_emits_decision_block() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     let stop = json!({ "session_id": "s1", "cwd": cwd, "hook_event_name": "Stop", "turn_id": "t-9" }).to_string();
     let deep = hook::run_stop_hook(&r, &stop);
     let out: Value = serde_json::from_str(&deep.stdout).unwrap();
     assert_eq!(out["decision"], json!("block"));
-    assert!(out["reason"].as_str().unwrap().contains("[side-tab]"));
+    assert!(out["reason"].as_str().unwrap().contains("[unbounded-select]"));
     assert!(out.get("hookSpecificOutput").is_none());
 }
 
@@ -2804,7 +2770,7 @@ fn hermes_harness_shapes_each_pass() {
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
     let r = rt_with(&cwd, env(&[("PLATYPUS_HOOK_HARNESS", "hermes")]));
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     let edit = json!({
         "session_id": "h1", "cwd": cwd, "hook_event_name": "PostToolUse",
         "tool_name": "Write", "tool_input": { "file_path": ts },
@@ -2812,12 +2778,12 @@ fn hermes_harness_shapes_each_pass() {
     .to_string();
     let quiet = hook::run_hook(&r, &edit);
     assert_eq!(audit_str(&quiet.audit, "harness"), Some("hermes"));
-    assert!(!quiet.stdout.contains("[side-tab]"), "side-tab is deferred to Stop: {}", quiet.stdout);
+    assert!(!quiet.stdout.contains("[unbounded-select]"), "unbounded-select is deferred to Stop: {}", quiet.stdout);
     let stop = stop_event(&cwd, "h1");
     let deep = hook::run_stop_hook(&r, &stop);
     let out: Value = serde_json::from_str(&deep.stdout).unwrap();
     assert_eq!(out["decision"], json!("block"));
-    assert!(out["reason"].as_str().unwrap().contains("[side-tab]"));
+    assert!(out["reason"].as_str().unwrap().contains("[unbounded-select]"));
     assert!(out.get("hookSpecificOutput").is_none());
     assert_eq!(hook::run_stop_hook(&r, &stop).stdout, "", "a repeat Stop stays silent");
 }
@@ -2863,8 +2829,8 @@ fn concurrent_duplicate_invocations_of_one_event_scan_once() {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("SYSTEM.md", "# S\n");
-        let file = t.write("src/card.ts", GRADIENT_TS);
-        let stdin = payload(&cwd, &file, GRADIENT_TS);
+        let file = t.write("src/card.ts", IMMEDIATE_TS);
+        let stdin = payload(&cwd, &file, IMMEDIATE_TS);
         let e = claim_env(&t, &[]);
         let results: Vec<hook::RunResult> = std::thread::scope(|s| {
             let handles: Vec<_> = (0..4)
@@ -2889,8 +2855,8 @@ fn different_edit_events_each_scan() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
-    let other = t.write("src/other.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
+    let other = t.write("src/other.ts", DEFERRED_TS);
     let e = claim_env(&t, &[]);
     let first = hook::run_hook(&rt_with(&cwd, e.clone()), &claude_post_tool_use(&cwd, &file, "toolu_1"));
     let next_call = hook::run_hook(&rt_with(&cwd, e.clone()), &claude_post_tool_use(&cwd, &file, "toolu_2"));
@@ -2907,7 +2873,7 @@ fn plugin_and_project_hooks_for_one_codex_event_scan_once() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let stdin = codex_post_tool_use(&cwd, &file, "call-7");
     let plugin = hook::run_hook(&rt_with(&cwd, claim_env(&t, &[("PLATYPUS_HOOK_HARNESS", "codex")])), &stdin);
     let project = hook::run_hook(&rt_with(&cwd, claim_env(&t, &[])), &stdin);
@@ -2922,7 +2888,7 @@ fn events_without_a_tool_call_id_are_never_claimed() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let e = claim_env(&t, &[]);
     for _ in 0..2 {
         let res = hook::run_hook(&rt_with(&cwd, e.clone()), &edit_event(&cwd, &file, "s-noid"));
@@ -2936,7 +2902,7 @@ fn an_unusable_claim_dir_still_scans() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let blocker = t.write("claims-file", "not a dir");
     let mut e = env(&[]);
     e.insert("PLATYPUS_HOOK_CLAIM_DIR".into(), jsp::join(&[&blocker, "nested"]));
@@ -2969,7 +2935,7 @@ fn a_symlinked_claim_root_is_never_followed() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     t.write("victim/2024/keep.txt", "mine");
     t.write(&format!("victim/1/{OLD_CLAIM}"), "");
     let victim = jsp::join(&[&cwd, "victim"]);
@@ -2996,7 +2962,7 @@ fn a_group_or_world_writable_claim_root_is_not_used() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let root = jsp::join(&[&cwd, "claims"]);
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -3015,7 +2981,7 @@ fn the_sweep_removes_only_its_own_old_buckets_and_claims() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let root = jsp::join(&[&cwd, "claims"]);
     t.write(&format!("claims/2/{OLD_CLAIM}"), "");
     t.write(&format!("claims/1/{OLD_CLAIM}"), "");
@@ -3051,7 +3017,7 @@ fn claims_default_to_the_users_home() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("SYSTEM.md", "# S\n");
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let file = t.write("src/card.ts", DEFERRED_TS);
     let home = jsp::join(&[&cwd, "home"]);
     std::fs::create_dir(&home).unwrap();
     let e = env(&[("HOME", &home), ("USERPROFILE", &home)]);
@@ -3070,7 +3036,7 @@ fn concurrent_first_edits_in_a_fresh_home_scan_once() {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("SYSTEM.md", "# S\n");
-        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let file = t.write("src/card.ts", DEFERRED_TS);
         let home = jsp::join(&[&cwd, "home"]);
         std::fs::create_dir(&home).unwrap();
         let e = env(&[("HOME", &home), ("USERPROFILE", &home)]);
@@ -3123,12 +3089,12 @@ fn umbrella(t: &Tmp, projects: &[(&str, &str)]) -> (String, Vec<String>) {
 fn stop_from_an_umbrella_cwd_finds_the_project_below_it() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     let edit = hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, &files[0], "p1"));
     let site = jsp::join(&[&work, "site"]);
     assert_eq!(audit_str(&edit.audit, "cwd"), Some(site.as_str()));
     let stop = hook::run_stop_hook(&rt_with(&work, e.clone()), &stop_event(&work, "p1"));
-    assert!(stop.stdout.contains("[side-tab]"), "{} {:?}", stop.stdout, stop.audit);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{} {:?}", stop.stdout, stop.audit);
     assert_eq!(audit_str(&stop.audit, "cwd"), Some(site.as_str()));
     assert!(stop.audit.get("roots").is_none(), "{:?}", stop.audit);
     // Nothing lands in the umbrella folder itself (#346).
@@ -3147,7 +3113,7 @@ fn stop_from_an_umbrella_cwd_finds_the_project_below_it() {
 fn stop_reports_every_project_the_session_edited_within_the_caps() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("app", DEFERRED_TS), ("site", DEFERRED_TS)]);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
     }
@@ -3163,13 +3129,13 @@ fn stop_reports_every_project_the_session_edited_within_the_caps() {
     // The lead project's caps bound the combined output.
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("app", DEFERRED_TS), ("site", DEFERRED_TS)]);
     t.write("work/app/.platypus/config.json", r#"{"hook":{"limits":{"maxFindings":1}}}"#);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
     }
     let stop = hook::run_stop_hook(&rt_with(&work, e.clone()), &stop_event(&work, "p1"));
-    let finding_lines = stop.stdout.matches("[side-tab]").count();
+    let finding_lines = stop.stdout.matches("[unbounded-select]").count();
     assert_eq!(finding_lines, 1, "{}", stop.stdout);
     assert!(stop.stdout.contains("more in site/src/a.ts"), "{}", stop.stdout);
     // Both projects remembered what this Stop saw: the next is silent.
@@ -3181,13 +3147,13 @@ fn stop_reports_every_project_the_session_edited_within_the_caps() {
 fn a_disabled_or_native_project_drops_out_and_the_other_still_reports() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("app", DEFERRED_TS), ("site", DEFERRED_TS)]);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
     }
     t.write("work/app/.platypus/config.json", r#"{"hook":{"enabled":false}}"#);
     let stop = hook::run_stop_hook(&rt_with(&work, e.clone()), &stop_event(&work, "p1"));
-    assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
     assert!(!stop.stdout.contains("app/src"), "{}", stop.stdout);
     assert_eq!(audit_str(&stop.audit, "cwd"), Some(jsp::join(&[&work, "site"]).as_str()));
 }
@@ -3196,7 +3162,7 @@ fn a_disabled_or_native_project_drops_out_and_the_other_still_reports() {
 fn without_a_session_id_stop_walks_up_as_before_and_records_nothing() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     let edit = json!({ "cwd": work, "hook_event_name": "PostToolUse", "tool_name": "Edit",
         "tool_input": { "file_path": files[0] } }).to_string();
     hook::run_hook(&rt_with(&work, e.clone()), &edit);
@@ -3208,13 +3174,13 @@ fn without_a_session_id_stop_walks_up_as_before_and_records_nothing() {
     let site = jsp::join(&[&work, "site"]);
     let stop = json!({ "cwd": site, "hook_event_name": "Stop", "stop_hook_active": false }).to_string();
     let res = hook::run_stop_hook(&rt_with(&site, e), &stop);
-    assert!(res.stdout.contains("[side-tab]"), "{:?}", res.audit);
+    assert!(res.stdout.contains("[unbounded-select]"), "{:?}", res.audit);
 }
 
 #[test]
 fn without_a_usable_home_stop_walks_up_as_before() {
     let t = Tmp::new();
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     hook::run_hook(&rt(&work), &edit_event(&work, &files[0], "p1"));
     let res = hook::run_stop_hook(&rt(&work), &stop_event(&work, "p1"));
     assert_eq!(audit_str(&res.audit, "skipped"), Some("no-touched-files"));
@@ -3227,7 +3193,7 @@ fn without_a_usable_home_stop_walks_up_as_before() {
 fn a_symlinked_index_root_is_never_followed() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     let victim = jsp::join(&[&t.path(), "victim"]);
     t.write(&format!("victim/{OLD_CLAIM}/{OLD_CLAIM}"), &work);
     t.write("home/.platypus/keep.txt", "");
@@ -3246,7 +3212,7 @@ fn a_group_or_world_writable_index_root_is_not_used() {
     use std::os::unix::fs::PermissionsExt;
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     let root = index_dir(&t);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -3273,7 +3239,7 @@ fn sha256(s: &str) -> String {
 fn a_record_that_does_not_hash_to_its_name_is_ignored() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
+    let (work, files) = umbrella(&t, &[("site", DEFERRED_TS)]);
     hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, &files[0], "p1"));
     let session_dir = jsp::join(&[&index_dir(&t), &sha256("p1")]);
     let site = jsp::join(&[&work, "site"]);
@@ -3709,7 +3675,7 @@ fn ren_2921_stop_ignores_other_sessions_files_in_shared_checkout() {
     t.write("ARCHITECTURE.md", "---\nname: Api\ntopology: monolith\n---\n");
     let transcript = t.write(".test-home/transcript.jsonl", "{}\n");
     // Another session writes backend, pipeline, and test files in the same checkout.
-    t.write("src/other-session.ts", SIDE_TAB_TS);
+    t.write("src/other-session.ts", DEFERRED_TS);
     t.write("src/pipeline/token-pairing.ts", "export const accent = '#ff00aa';\n");
     t.write("tests/hillclimb.test.ts", "export const swatch = '#ff00aa';\n");
     // This session edits nothing: Stop must stay completely silent.
@@ -3727,7 +3693,7 @@ fn ren_2921_stop_ignores_other_sessions_files_in_shared_checkout() {
 
     // When this session edits its own file, only THAT file reports, without
     // [attribution unknown].
-    let mine = t.write("src/mine.ts", SIDE_TAB_TS);
+    let mine = t.write("src/mine.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &mine, "captain-1"));
     let res2 = hook::run_stop_hook(&r, &stop_none);
     assert!(res2.stdout.contains("src/mine.ts"), "{}", res2.stdout);
@@ -3749,20 +3715,20 @@ fn ren_2921_finding_reported_at_most_once_per_session_even_after_cache_eviction(
     let r = rt_with(&cwd, e.clone());
     t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t.write("SYSTEM.md", "# S\n");
-    let ts = t.write("src/card.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
+    let ts = t.write("src/card.ts", &format!("{IMMEDIATE_TS}{DEFERRED_TS}"));
 
     let first_edit = hook::run_hook(&r, &edit_event(&cwd, &ts, "captain"));
-    assert!(first_edit.stdout.contains("[gradient-text]"), "{}", first_edit.stdout);
+    assert!(first_edit.stdout.contains("[raw-sql-interpolation]"), "{}", first_edit.stdout);
     let second_edit = hook::run_hook(&r, &edit_event(&cwd, &ts, "captain"));
     assert_eq!(second_edit.stdout, "", "repeat edit stays silent: {}", second_edit.stdout);
 
     let first_stop = hook::run_stop_hook(&r, &stop_event(&cwd, "captain"));
-    assert!(first_stop.stdout.contains("[side-tab]"), "{}", first_stop.stdout);
-    assert!(!first_stop.stdout.contains("[gradient-text]"), "{}", first_stop.stdout);
+    assert!(first_stop.stdout.contains("[unbounded-select]"), "{}", first_stop.stdout);
+    assert!(!first_stop.stdout.contains("[raw-sql-interpolation]"), "{}", first_stop.stdout);
 
     // 12 other sessions in the same shared checkout evict "captain" from
     // .platypus/hook.cache.json (CACHE_MAX_SESSIONS = 8).
-    let other_ts = t.write("src/other.ts", GRADIENT_TS);
+    let other_ts = t.write("src/other.ts", IMMEDIATE_TS);
     for i in 0..12 {
         hook::run_hook(&r, &edit_event(&cwd, &other_ts, &format!("worker-{i}")));
     }
@@ -3795,7 +3761,7 @@ fn backend_scope_skips_ui_and_sensitive_files_and_gates_plain_scripts() {
         "src/App.svelte",
         "src/Layout.astro",
     ] {
-        let p = t.write(rel, SIDE_TAB_TS);
+        let p = t.write(rel, DEFERRED_TS);
         let out = hook::run_hook(&r, &edit_event(&cwd, &p, "ui-skip"));
         assert_eq!(audit_str(&out.audit, "skipped"), Some("extension"), "{rel}: {:?}", out.audit);
     }
@@ -3850,30 +3816,30 @@ fn ren_2921_sidecar_stale_nag_and_full_footer_fire_at_most_once_per_session() {
     let sidecar = t.write(".platypus/architecture.json", "{}");
     set_mtime(&sidecar, 1_600_000_000_000);
 
-    let a = t.write("src/a.ts", GRADIENT_TS);
+    let a = t.write("src/a.ts", IMMEDIATE_TS);
     let first = hook::run_hook(&r, &edit_event(&cwd, &a, "captain"));
     assert!(first.stdout.contains("ARCHITECTURE.md is newer"), "first emit shows stale note: {}", first.stdout);
     assert!(first.stdout.contains("ask before `ignore-file`/`ignore-rule`"), "first emit shows trimmed full footer: {}", first.stdout);
     assert!(directive_footer(&r, false).len() < 320, "trimmed full footer stays concise");
 
     // Evict "captain" from shared hook.cache.json with 12 other sessions.
-    let z = t.write("src/z.ts", GRADIENT_TS);
+    let z = t.write("src/z.ts", IMMEDIATE_TS);
     for i in 0..12 {
         hook::run_hook(&r, &edit_event(&cwd, &z, &format!("other-{i}")));
     }
 
     // Second distinct file in "captain": NO second sidecar nag, SHORT footer.
-    let b = t.write("src/b.ts", GRADIENT_TS);
+    let b = t.write("src/b.ts", IMMEDIATE_TS);
     let second = hook::run_hook(&r, &edit_event(&cwd, &b, "captain"));
-    assert!(second.stdout.contains("[gradient-text]"), "{}", second.stdout);
+    assert!(second.stdout.contains("[raw-sql-interpolation]"), "{}", second.stdout);
     assert!(!second.stdout.contains("ARCHITECTURE.md is newer"), "sidecar nag must not repeat: {}", second.stdout);
     assert!(second.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "short footer survives eviction: {}", second.stdout);
 
     // Stop with a new deferred finding in "captain": still NO second sidecar nag, SHORT footer.
-    let c = t.write("src/c.ts", SIDE_TAB_TS);
+    let c = t.write("src/c.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &c, "captain"));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "captain"));
-    assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("[unbounded-select]"), "{}", stop.stdout);
     assert!(!stop.stdout.contains("ARCHITECTURE.md is newer"), "Stop must not repeat sidecar nag: {}", stop.stdout);
     assert!(stop.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "{}", stop.stdout);
 
@@ -3887,9 +3853,9 @@ fn ren_2921_sidecar_stale_nag_and_full_footer_fire_at_most_once_per_session() {
     t2.write("ARCHITECTURE.md", "---\nname: Orders\ntopology: monolith\n---\n");
     let sidecar2 = t2.write(".platypus/architecture.json", "{}");
     set_mtime(&sidecar2, 1_600_000_000_000);
-    let d = t2.write("src/d.ts", GRADIENT_TS);
+    let d = t2.write("src/d.ts", IMMEDIATE_TS);
     let cross = hook::run_hook(&r2, &edit_event(&cwd2, &d, "captain"));
-    assert!(cross.stdout.contains("[gradient-text]"), "{}", cross.stdout);
+    assert!(cross.stdout.contains("[raw-sql-interpolation]"), "{}", cross.stdout);
     assert!(!cross.stdout.contains("ARCHITECTURE.md is newer"), "cross-project edit must not repeat sidecar nag: {}", cross.stdout);
     assert!(cross.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "cross-project edit keeps short footer: {}", cross.stdout);
 }
@@ -3940,7 +3906,7 @@ fn ren_2921_parallel_edits_do_not_repeat_full_footer_or_sidecar_notice() {
 
     let workers = 4usize;
     let files: Vec<String> = (0..workers)
-        .map(|i| t.write(&format!("src/p{i}.ts"), GRADIENT_TS))
+        .map(|i| t.write(&format!("src/p{i}.ts"), IMMEDIATE_TS))
         .collect();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers));
     let outputs: Vec<String> = std::thread::scope(|s| {
@@ -3963,7 +3929,7 @@ fn ren_2921_parallel_edits_do_not_repeat_full_footer_or_sidecar_notice() {
     });
 
     for (i, out) in outputs.iter().enumerate() {
-        assert!(out.contains("[gradient-text]"), "worker {i} should emit finding: {out}");
+        assert!(out.contains("[raw-sql-interpolation]"), "worker {i} should emit finding: {out}");
     }
     let stale_count = outputs.iter().filter(|o| o.contains("ARCHITECTURE.md is newer")).count();
     let full_footer_count = outputs
@@ -4030,15 +3996,14 @@ fn ren_2921_hooks_reset_clears_only_that_projects_session_state() {
     t_b.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t_a.write("SYSTEM.md", "# S\n");
     t_b.write("SYSTEM.md", "# S\n");
-    let grad_ts = "const css = (s: TemplateStringsArray) => s;\nconst h = css`.h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }`;\n";
-    let file_a = t_a.write("src/a.ts", grad_ts);
-    let def_a = t_a.write("src/def.ts", SIDE_TAB_TS);
-    let file_b = t_b.write("src/b.ts", grad_ts);
+    let file_a = t_a.write("src/a.ts", IMMEDIATE_TS);
+    let def_a = t_a.write("src/def.ts", DEFERRED_TS);
+    let file_b = t_b.write("src/b.ts", IMMEDIATE_TS);
 
     // Edit in both projects in the same session.
-    assert!(hook::run_hook(&r_a, &edit_event(&cwd_a, &file_a, session)).stdout.contains("[gradient-text]"));
+    assert!(hook::run_hook(&r_a, &edit_event(&cwd_a, &file_a, session)).stdout.contains("[raw-sql-interpolation]"));
     hook::run_hook(&r_a, &edit_event(&cwd_a, &def_a, session));
-    assert!(hook::run_hook(&r_b, &edit_event(&cwd_b, &file_b, session)).stdout.contains("[gradient-text]"));
+    assert!(hook::run_hook(&r_b, &edit_event(&cwd_b, &file_b, session)).stdout.contains("[raw-sql-interpolation]"));
 
     // Reset ONLY project A.
     let (out, _, code) = admin_run(&r_a, &["reset"]);
@@ -4049,7 +4014,7 @@ fn ren_2921_hooks_reset_clears_only_that_projects_session_state() {
     assert_eq!(stop_a.stdout, "", "reset cleared project A edited files: {}", stop_a.stdout);
     let reedit_a = hook::run_hook(&r_a, &edit_event(&cwd_a, &file_a, session));
     assert!(
-        reedit_a.stdout.contains("[gradient-text]"),
+        reedit_a.stdout.contains("[raw-sql-interpolation]"),
         "reset cleared project A reported findings: {}",
         reedit_a.stdout
     );
@@ -4074,31 +4039,31 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     let r = rt_with(&cwd, e);
     t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxFindings":1}}}"#);
-    let grad = "const css = (s: TemplateStringsArray) => s;\nconst h = css`.h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }`;\n";
-    let both = format!("{grad}{SIDE_TAB_TS}");
+    let imm = IMMEDIATE_TS;
+    let both = format!("{imm}{DEFERRED_TS}");
     let f = t.write("src/hero.ts", &both);
 
     let first = hook::run_hook(&r, &edit_event(&cwd, &f, "cap-sess"));
     assert!(first.stdout.contains("... and 1 more"), "second finding was hidden by maxFindings: {}", first.stdout);
-    let first_had_gradient = first.stdout.contains("[gradient-text]");
-    let first_had_tab = first.stdout.contains("[side-tab]");
-    assert!(first_had_gradient ^ first_had_tab, "exactly one finding shown: {}", first.stdout);
+    let first_had_imm = first.stdout.contains("[raw-sql-interpolation]");
+    let first_had_def = first.stdout.contains("[unbounded-select]");
+    assert!(first_had_imm ^ first_had_def, "exactly one finding shown: {}", first.stdout);
 
     // Fix the shown finding, leaving only the previously hidden finding.
-    let remaining_content = if first_had_gradient { SIDE_TAB_TS } else { grad };
+    let remaining_content = if first_had_imm { DEFERRED_TS } else { imm };
     t.write("src/hero.ts", remaining_content);
     let second = hook::run_hook(&r, &edit_event(&cwd, &f, "cap-sess"));
-    if first_had_gradient {
-        assert!(second.stdout.contains("[side-tab]"), "previously hidden finding now appears: {}", second.stdout);
+    if first_had_imm {
+        assert!(second.stdout.contains("[unbounded-select]"), "previously hidden finding now appears: {}", second.stdout);
     } else {
-        assert!(second.stdout.contains("[gradient-text]"), "previously hidden finding now appears: {}", second.stdout);
+        assert!(second.stdout.contains("[raw-sql-interpolation]"), "previously hidden finding now appears: {}", second.stdout);
     }
 
     // Stop pass with maxFindings: 1 across two deferred-finding files:
     // Stop #1 shows file 1 only; fixing file 1 and stopping again reveals file 2.
     t.write(".platypus/config.json", r#"{"hook":{"limits":{"maxFindings":1}}}"#);
-    let d1 = t.write("src/d1.ts", SIDE_TAB_TS);
-    let d2 = t.write("src/d2.ts", "const css = (s: TemplateStringsArray) => s;\nconst card2 = css`.card2 { border-left: 4px solid #3b82f6; border-radius: 10px; padding: 16px; }`;\n");
+    let d1 = t.write("src/d1.ts", DEFERRED_TS);
+    let d2 = t.write("src/d2.ts", "export async function listInvoices(prisma: any) {\n  return prisma.invoice.findMany();\n}\n");
     hook::run_hook(&r, &edit_event(&cwd, &d1, "cap-stop"));
     hook::run_hook(&r, &edit_event(&cwd, &d2, "cap-stop"));
     let stop1 = hook::run_stop_hook(&r, &stop_event(&cwd, "cap-stop"));
@@ -4109,19 +4074,19 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     t.write("src/d1.ts", "export const ok = 1;\n");
     hook::run_hook(&r, &edit_event(&cwd, &d1, "cap-stop"));
     let stop2 = hook::run_stop_hook(&r, &stop_event(&cwd, "cap-stop"));
-    assert!(stop2.stdout.contains("src/d2.ts") && stop2.stdout.contains("[side-tab]"), "stop2 reveals previously hidden d2: {}", stop2.stdout);
+    assert!(stop2.stdout.contains("src/d2.ts") && stop2.stdout.contains("[unbounded-select]"), "stop2 reveals previously hidden d2: {}", stop2.stdout);
 
     // Tight maxChars (500) with maxFindings allowing all: findings dropped by
     // budget clamp must NOT be marked reported either.
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxFindings":5,"maxChars":500}}}"#);
-    let font = "const b = css`.b { font-family: 'Inter', sans-serif; }`;\n";
-    let three = format!("{grad}{SIDE_TAB_TS}{font}");
+    let timeout_snip = "export async function ping() {\n  return fetch(\"https://example.com/health\");\n}\n";
+    let three = format!("{imm}{DEFERRED_TS}{timeout_snip}");
     let c = t.write("src/clamp.ts", &three);
     let c1 = hook::run_hook(&r, &edit_event(&cwd, &c, "cap-chars"));
     assert!(c1.stdout.contains("... and more"), "budget clamp should drop at least one finding: {}", c1.stdout);
     let mut hidden_snippet = String::new();
     let mut hidden_rule = "";
-    for (rule, snippet) in [("[gradient-text]", grad), ("[side-tab]", SIDE_TAB_TS), ("[overused-font]", font)] {
+    for (rule, snippet) in [("[raw-sql-interpolation]", imm), ("[unbounded-select]", DEFERRED_TS), ("[missing-timeout-outbound]", timeout_snip)] {
         if !c1.stdout.contains(rule) {
             hidden_rule = rule;
             hidden_snippet = snippet.to_string();
@@ -4146,8 +4111,8 @@ fn concurrent_duplicate_stop_invocations_run_one_deep_pass() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
     let e = claim_env(&t, &[]);
-    let file = t.write("src/card.ts", SIDE_TAB_TS);
-    // The per-edit pass records the file; side-tab is deferred to Stop.
+    let file = t.write("src/card.ts", DEFERRED_TS);
+    // The per-edit pass records the file; unbounded-select is deferred to Stop.
     hook::run_hook(&rt_with(&cwd, e.clone()), &edit_event(&cwd, &file, "s-stop"));
     let stdin = stop_event(&cwd, "s-stop");
     let results: Vec<hook::RunResult> = std::thread::scope(|s| {
@@ -4159,7 +4124,7 @@ fn concurrent_duplicate_stop_invocations_run_one_deep_pass() {
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let printed: Vec<&hook::RunResult> = results.iter().filter(|r| r.stdout.contains("[side-tab]")).collect();
+    let printed: Vec<&hook::RunResult> = results.iter().filter(|r| r.stdout.contains("[unbounded-select]")).collect();
     assert_eq!(printed.len(), 1, "{:?}", results.iter().map(|r| &r.audit).collect::<Vec<_>>());
     assert!(results.iter().any(|r| r.audit.get("skipped") == Some(&json!("duplicate-event"))), "the other copies skip as duplicates");
 }
@@ -4172,11 +4137,11 @@ fn a_later_turn_with_a_new_edit_still_runs_its_deep_pass() {
     t.write("SYSTEM.md", "# S\n");
     let e = claim_env(&t, &[]);
     let r = rt_with(&cwd, e);
-    let first = t.write("src/a.ts", SIDE_TAB_TS);
+    let first = t.write("src/a.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &first, "s-turns"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s-turns")).stdout.contains("a.ts"));
     // Same session, identical Stop payload (Claude sends no turn id), new edit.
-    let second = t.write("src/b.ts", SIDE_TAB_TS);
+    let second = t.write("src/b.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &second, "s-turns"));
     let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s-turns"));
     assert!(again.stdout.contains("b.ts"), "{} {:?}", again.stdout, again.audit);
@@ -4188,7 +4153,7 @@ fn concurrent_cache_saves_leave_one_whole_cache_and_no_staging_files() {
     let cwd = t.path();
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# S\n");
-    let files: Vec<String> = (0..8).map(|i| t.write(&format!("src/c{i}.ts"), SIDE_TAB_TS)).collect();
+    let files: Vec<String> = (0..8).map(|i| t.write(&format!("src/c{i}.ts"), DEFERRED_TS)).collect();
     std::thread::scope(|s| {
         for (i, f) in files.iter().enumerate() {
             let cwd = cwd.clone();
@@ -4212,7 +4177,7 @@ fn a_turn_that_only_changed_architecture_md_runs_a_new_deep_pass() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
     let r = rt_with(&cwd, claim_env(&t, &[]));
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&cwd, &ts, "s-arch"));
     hook::run_stop_hook(&r, &stop_event(&cwd, "s-arch"));
     t.write("ARCHITECTURE.md", "# Architecture\n");
@@ -4229,7 +4194,7 @@ fn a_cache_save_keeps_the_file_mode_and_a_symlinked_cache() {
     t.write("package.json", "{}");
     t.write("SYSTEM.md", "# System\n");
     let r = rt(&cwd);
-    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("src/a.ts", DEFERRED_TS);
     // A cache kept elsewhere, linked in, readable only by its owner.
     let real = t.write("elsewhere/cache.json", "{}");
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -4251,7 +4216,7 @@ fn a_turn_that_only_changed_an_inherited_architecture_md_runs_a_new_deep_pass() 
     t.write("app/package.json", "{}");
     let app = jsp::join(&[&t.path(), "app"]);
     let r = rt_with(&app, claim_env(&t, &[]));
-    let ts = t.write("app/src/a.ts", SIDE_TAB_TS);
+    let ts = t.write("app/src/a.ts", DEFERRED_TS);
     hook::run_hook(&r, &edit_event(&app, &ts, "s-inherit"));
     hook::run_stop_hook(&r, &stop_event(&app, "s-inherit"));
     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -4261,7 +4226,7 @@ fn a_turn_that_only_changed_an_inherited_architecture_md_runs_a_new_deep_pass() 
 }
 
 // Plain scripts (.ts/.js/.py) are scanned only in a project that uses Platypus.
-const TS_SLOP: &str = "const s = `.t{background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent;}`;\n";
+const TS_SLOP: &str = IMMEDIATE_TS;
 
 #[test]
 fn plain_scripts_skip_in_a_project_without_platypus_context() {
@@ -4293,7 +4258,7 @@ fn plain_scripts_scan_once_the_project_uses_platypus() {
         let r = rt(&cwd);
         let ts = t.write("src/theme.ts", TS_SLOP);
         let out = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
-        assert!(out.stdout.contains("[gradient-text]"), "{marker}: {:?}", out.audit);
+        assert!(out.stdout.contains("[raw-sql-interpolation]"), "{marker}: {:?}", out.audit);
     }
 }
 
@@ -4309,7 +4274,7 @@ fn plain_scripts_scan_in_a_monorepo_app_that_inherits_architecture_context() {
     let ts = t.write("app/src/theme.ts", TS_SLOP);
     let out = hook::run_hook(&r, &edit_event(&app, &ts, "s-mono"));
     assert_ne!(audit_str(&out.audit, "skipped"), Some("plain-script"), "{:?}", out.audit);
-    assert!(out.stdout.contains("[gradient-text]"), "{:?}", out.audit);
+    assert!(out.stdout.contains("[raw-sql-interpolation]"), "{:?}", out.audit);
 }
 
 #[test]
@@ -4320,7 +4285,7 @@ fn a_configured_extension_is_not_a_plain_script() {
     t.write(".platypus/config.json", r#"{"detector":{"extensions":[{"ext":".js","engine":"text"}]}}"#);
     let r = rt(&cwd);
     let js = t.write("src/a.js", TS_SLOP);
-    assert!(hook::run_hook(&r, &edit_event(&cwd, &js, "s1")).stdout.contains("[gradient-text]"));
+    assert!(hook::run_hook(&r, &edit_event(&cwd, &js, "s1")).stdout.contains("[raw-sql-interpolation]"));
 }
 
 #[test]
@@ -4398,4 +4363,26 @@ fn admin_on_and_off_coexist_with_impeccable_hooks_and_description() {
 
     let cursor_after: Value = serde_json::from_str(&t.read(".cursor/hooks.json")).unwrap();
     assert_eq!(cursor_after["hooks"]["postToolUse"][0]["command"], imp_cursor);
+}
+
+#[test]
+fn post_tool_use_enforces_architecture_layer_boundaries() {
+    let t = Tmp::new();
+    let cwd = t.path();
+    t.write("package.json", "{}");
+    t.write(
+        "ARCHITECTURE.md",
+        "---\nname: Orders\ntopology: modular-monolith\nlayers:\n  order: [domain, application, infrastructure]\n---\n",
+    );
+    let file = t.write(
+        "src/domain/order.ts",
+        "import { OrderRepo } from '../infrastructure/orderRepo';\nexport const check = () => OrderRepo;\n",
+    );
+    let r = rt(&cwd);
+    let res = hook::run_hook(&r, &edit_event(&cwd, &file, "s-arch"));
+    assert!(
+        res.stdout.contains("[layer-boundary-violation]"),
+        "expected layer-boundary-violation in PostToolUse: {}",
+        res.stdout
+    );
 }

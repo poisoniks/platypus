@@ -37,9 +37,9 @@ Value options:
 
 Examples:
   platypus ignores add-file \"src/legacy/**\"
-  platypus ignores add-value overused-font Inter --reason \"Brand font\"
-  platypus ignores add-value design-system-color \"*\" --file \"src/demo.css\"
-  platypus ignores remove-value overused-font Inter
+  platypus ignores add-rule unstructured-console-log
+  platypus ignores add-value raw-sql-interpolation \"*\" --file \"src/legacy/db.ts\"
+  platypus ignores remove-value raw-sql-interpolation \"*\" --file \"src/legacy/db.ts\"
 ";
 
 fn action_for(arg: &str) -> Option<&'static str> {
@@ -148,7 +148,7 @@ fn parse_value_args(args: &[String], allow_unscoped_wildcard: bool) -> R<ValueAr
     let value = normalize_ignore_value(&positionals.get(1..).unwrap_or(&[]).join(" "));
     if rule.is_empty() || value.is_empty() {
         return Err(
-            "Pass a rule id and value, e.g. platypus ignores add-value overused-font Inter"
+            "Pass a rule id and value, e.g. platypus ignores add-value raw-sql-interpolation \"*\" --file \"src/db.ts\""
                 .to_string(),
         );
     }
@@ -206,7 +206,7 @@ fn format_config(label: &str, config: &DetectionConfig) -> String {
         format!("  ignoreValues: {}", format_values(&config.ignore_values)),
         format!(
             "  architecture: {}",
-            if config.design_system_enabled == Some(false) {
+            if config.architecture_enabled == Some(false) {
                 "disabled"
             } else {
                 "enabled"
@@ -281,12 +281,9 @@ fn parse_rule_args(args: &[String]) -> R<(String, bool)> {
 
 fn add_rule(cwd: &str, args: &[String]) -> R<String> {
     let scope = parse_scope(args, false)?;
-    let (rule, all_values) = parse_rule_args(&scope.rest)?;
+    let (rule, _all_values) = parse_rule_args(&scope.rest)?;
     if rule.is_empty() {
-        return Err("Pass a rule id, e.g. platypus ignores add-rule side-tab".to_string());
-    }
-    if rule == "overused-font" && !all_values {
-        return Err("overused-font is value-specific by default. Use add-value overused-font <font>, or add-rule overused-font --all-values for broad suppression.".to_string());
+        return Err("Pass a rule id, e.g. platypus ignores add-rule unstructured-console-log".to_string());
     }
     let mut config = read_raw_detection_config(cwd, scope.local);
     if !config.ignore_rules.contains(&rule) {
@@ -461,7 +458,7 @@ fn remove_rule(cwd: &str, args: &[String]) -> R<String> {
     remove_from_scopes(cwd, args, |config, rest| {
         let rule = js::to_lower_case(js::trim(rest.first().map(String::as_str).unwrap_or("")));
         if rule.is_empty() {
-            return Err("Pass a rule id, e.g. platypus ignores remove-rule side-tab".to_string());
+            return Err("Pass a rule id, e.g. platypus ignores remove-rule unstructured-console-log".to_string());
         }
         let before = config.ignore_rules.len();
         config.ignore_rules.retain(|e| *e != rule);

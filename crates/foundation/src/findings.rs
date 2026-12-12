@@ -90,21 +90,21 @@ mod tests {
 
     #[test]
     fn shape_and_order() {
-        let f = finding("side-tab", "a.html", "snip", 0.0);
+        let f = finding("swallowed-error", "a.ts", "snip", 0.0);
         let json = serde_json::to_string(&f).unwrap();
         assert!(json.starts_with(
-            r#"{"antipattern":"side-tab","name":"Side-tab accent border","description":"#
+            r#"{"antipattern":"swallowed-error","name":"Swallowed exception or rejected promise","description":"#
         ));
         assert!(json.contains(
-            r#""severity":"warning","category":"slop","file":"a.html","line":0,"snippet":"snip"}"#
+            r#""severity":"warning","category":"resilience","file":"a.ts","line":0,"snippet":"snip"}"#
         ));
         assert!(!json.contains("advisory"));
-        let mut adv = finding("em-dash-overuse", "a.html", "s", 3.0);
+        let mut adv = finding("unstructured-console-log", "a.ts", "s", 3.0);
         adv.extras
             .insert("ignoreValue".into(), Value::String("x".into()));
         let json = serde_json::to_string(&adv).unwrap();
         assert!(json.ends_with(r#""snippet":"s","advisory":true,"ignoreValue":"x"}"#));
-        assert_eq!(finding("script-error", "f", "s", 0.0).severity, "error");
+        assert_eq!(finding("raw-sql-interpolation", "f", "s", 0.0).severity, "error");
         assert!(try_finding("nope", "f", "s", 0.0).is_none());
     }
 }

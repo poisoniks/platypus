@@ -103,7 +103,7 @@ pub fn format_list_rules_json(rules: &[&Antipattern]) -> String {
 }
 
 pub const LIST_RULES_SCAN_ERROR: &str =
-    "Error: --list-rules prints the rule catalog and takes no file, URL, or --cdp scan\n";
+    "Error: --list-rules prints the rule catalog and takes no file or directory target\n";
 
 #[cfg(test)]
 mod tests {
@@ -114,20 +114,20 @@ mod tests {
         let rules = collect_catalog_rules(&[], false);
         let all: Vec<_> = all_antipatterns().collect();
         assert_eq!(rules.len(), all.len());
-        assert_eq!(rules[0].id, "side-tab");
-        assert!(rules.iter().any(|r| r.id == "low-contrast"));
+        assert_eq!(rules[0].id, "raw-sql-interpolation");
+        assert!(rules.iter().any(|r| r.id == "layer-boundary-violation"));
         assert!(rules.iter().any(|r| r.severity == Some("advisory")));
     }
 
     #[test]
     fn scope_keeps_only_rules_that_declare_it() {
-        let rules = collect_catalog_rules(&["type".to_string()], false);
-        assert!(rules.iter().any(|r| r.id == "overused-font"));
+        let rules = collect_catalog_rules(&["security".to_string()], false);
+        assert!(rules.iter().any(|r| r.id == "raw-sql-interpolation"));
         assert!(rules
             .iter()
-            .all(|r| r.scopes.unwrap_or(&[]).iter().any(|s| *s == "type")));
-        assert!(!rules.iter().any(|r| r.id == "side-tab"));
-        assert!(!rules.iter().any(|r| r.id == "nested-cards"));
+            .all(|r| r.scopes.unwrap_or(&[]).iter().any(|s| *s == "security")));
+        assert!(!rules.iter().any(|r| r.id == "swallowed-error"));
+        assert!(!rules.iter().any(|r| r.id == "query-in-loop"));
     }
 
     #[test]
@@ -135,8 +135,8 @@ mod tests {
         let rules = collect_catalog_rules(&[], true);
         assert!(!rules.is_empty());
         assert!(rules.iter().all(|r| r.severity != Some("advisory")));
-        assert!(!rules.iter().any(|r| r.id == "bounce-easing"));
-        assert!(rules.iter().any(|r| r.id == "side-tab"));
+        assert!(!rules.iter().any(|r| r.id == "unstructured-console-log"));
+        assert!(rules.iter().any(|r| r.id == "raw-sql-interpolation"));
     }
 
     #[test]
@@ -145,7 +145,7 @@ mod tests {
         let text = format_list_rules_ids(&rules);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), rules.len());
-        assert_eq!(lines[0], "side-tab");
+        assert_eq!(lines[0], "raw-sql-interpolation");
         assert!(text.ends_with('\n'));
     }
 
@@ -153,14 +153,14 @@ mod tests {
     fn text_catalog_groups_by_category_and_marks_advisories() {
         let rules = collect_catalog_rules(&[], false);
         let text = format_list_rules_text(&rules);
-        assert!(text.starts_with("slop\n"));
-        assert!(text.contains("  side-tab\n    Side-tab accent border\n"));
-        assert!(text.contains("  bounce-easing  (advisory)\n"));
-        assert!(text.contains("  gpt-thin-border-wide-shadow  (advisory)\n"));
-        assert!(text.contains("\nquality\n"));
-        assert!(text.contains("  low-contrast\n"));
-        assert_eq!(text.matches("\nslop\n").count(), 0);
-        assert_eq!(text.matches("slop\n").count(), 1);
+        assert!(text.starts_with("security\n"));
+        assert!(text.contains("  raw-sql-interpolation\n    Raw SQL string interpolation\n"));
+        assert!(text.contains("  unstructured-console-log  (advisory)\n"));
+        assert!(text.contains("  god-service-file  (advisory)\n"));
+        assert!(text.contains("\nresilience\n"));
+        assert!(text.contains("  swallowed-error\n"));
+        assert_eq!(text.matches("\nsecurity\n").count(), 0);
+        assert_eq!(text.matches("security\n").count(), 1);
         assert!(text.ends_with(&format!("\n{} rules.\n", rules.len())));
     }
 
@@ -170,15 +170,15 @@ mod tests {
         let parsed: Value = serde_json::from_str(&format_list_rules_json(&rules)).unwrap();
         let arr = parsed.as_array().expect("array");
         assert_eq!(arr.len(), rules.len());
-        assert_eq!(arr[0]["id"], "side-tab");
-        assert_eq!(arr[0]["category"], "slop");
-        assert_eq!(arr[0]["severity"], "warning");
+        assert_eq!(arr[0]["id"], "raw-sql-interpolation");
+        assert_eq!(arr[0]["category"], "security");
+        assert_eq!(arr[0]["severity"], "error");
         assert!(arr[0].get("advisory").is_none());
-        let bounce = arr
+        let console_log = arr
             .iter()
-            .find(|row| row["id"] == "bounce-easing")
-            .expect("bounce-easing");
-        assert_eq!(bounce["advisory"], true);
-        assert_eq!(bounce["severity"], "advisory");
+            .find(|row| row["id"] == "unstructured-console-log")
+            .expect("unstructured-console-log");
+        assert_eq!(console_log["advisory"], true);
+        assert_eq!(console_log["severity"], "advisory");
     }
 }

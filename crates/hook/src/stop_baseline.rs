@@ -231,16 +231,16 @@ mod tests {
     use platypus_core::findings::finding;
 
     #[test]
-    fn stop_baseline_suppresses_pre_existing_design_system_findings_when_recorded() {
+    fn stop_baseline_suppresses_pre_existing_architecture_findings_when_recorded() {
         let mut cache = Cache::new();
-        let font = finding("design-system-font", "a.css", "font-family: serif", 1.0);
-        ensure_file(&mut cache, "s", "a.css").insert(
+        let layer = finding("layer-boundary-violation", "a.ts", "import db from '../infrastructure/db'", 1.0);
+        ensure_file(&mut cache, "s", "a.ts").insert(
             FIELD.into(),
             json!({
-                "version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": counts(std::slice::from_ref(&font)),
+                "version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": counts(std::slice::from_ref(&layer)),
             }),
         );
-        let res = classify(&cache, "s", "a.css", vec![font]);
+        let res = classify(&cache, "s", "a.ts", vec![layer]);
         assert_eq!(res.pre_existing, 1);
         assert!(res.findings.is_empty());
     }
@@ -248,10 +248,10 @@ mod tests {
     #[test]
     fn stop_baseline_survivors_keep_their_occurrence_keys() {
         use crate::hook_lib::{dedupe_against_cache, finding_cache_keys, remember_findings};
-        let same = |line: f64| finding("side-tab", "a.css", "border-left: 4px solid red", line);
+        let same = |line: f64| finding("swallowed-error", "a.ts", "catch (e) {}", line);
         let scan = [same(1.0), same(2.0), same(3.0), same(4.0)];
         let mut cache = Cache::new();
-        ensure_file(&mut cache, "s", "a.css").insert(
+        ensure_file(&mut cache, "s", "a.ts").insert(
             FIELD.into(),
             json!({
                 "version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": counts(&scan[..2]),
@@ -259,11 +259,11 @@ mod tests {
         );
         let keys = finding_cache_keys(&scan);
         // Stop already reported the first three; the fourth is the new one.
-        remember_findings(&mut cache, "s", "a.css", &keys[..3]);
-        let classified = classify(&cache, "s", "a.css", scan.to_vec());
+        remember_findings(&mut cache, "s", "a.ts", &keys[..3]);
+        let classified = classify(&cache, "s", "a.ts", scan.to_vec());
         assert_eq!(classified.kept, vec![2, 3]);
         let kept: Vec<String> = classified.kept.iter().map(|&i| keys[i].clone()).collect();
-        let fresh = dedupe_against_cache(&classified.findings, &kept, &mut cache, "s", "a.css");
+        let fresh = dedupe_against_cache(&classified.findings, &kept, &mut cache, "s", "a.ts");
         assert_eq!(fresh.len(), 1);
         assert_eq!(fresh[0].line, 4.0);
     }
@@ -271,13 +271,13 @@ mod tests {
     #[test]
     fn stop_baseline_old_engine_and_malformed_cache_keep_findings_without_suppressing() {
         let mut cache = Cache::new();
-        let f = finding("side-tab", "a.css", "border-left: 4px solid red", 1.0);
+        let f = finding("swallowed-error", "a.ts", "catch (e) {}", 1.0);
         for record in [
             json!({"version": 1, "engine": "0.0.0", "counts": {}}),
             json!({"version": 1, "engine": env!("CARGO_PKG_VERSION"), "counts": {"bad": -1}}),
         ] {
-            ensure_file(&mut cache, "s", "a.css").insert(FIELD.into(), record);
-            let res = classify(&cache, "s", "a.css", vec![f.clone()]);
+            ensure_file(&mut cache, "s", "a.ts").insert(FIELD.into(), record);
+            let res = classify(&cache, "s", "a.ts", vec![f.clone()]);
             assert_eq!(res.pre_existing, 0);
             assert_eq!(res.findings.len(), 1);
             assert!(!res.findings[0].name.contains("[attribution unknown]"));

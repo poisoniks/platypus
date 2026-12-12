@@ -311,9 +311,9 @@ mod tests {
     #[test]
     fn log_shape_levels_and_catalog_rules() {
         let findings = vec![
-            finding("em-dash-overuse", "copy.html", "—", 3.0),
-            finding("side-tab", "src/card.html", "border-left: 4px", 12.0),
-            finding("script-error", "app.js", "TypeError: x", 8.0),
+            finding("unstructured-console-log", "log.ts", "console.log", 3.0),
+            finding("swallowed-error", "src/orders.ts", "catch (e) {}", 12.0),
+            finding("raw-sql-interpolation", "db.ts", "SELECT", 8.0),
         ];
         let log = parse(&findings, None);
         assert_eq!(log["version"], "2.1.0");
@@ -327,33 +327,45 @@ mod tests {
         assert_eq!(driver["informationUri"], "https://github.com/poisoniks/platypus");
         let rules = driver["rules"].as_array().unwrap();
         let ids: Vec<&str> = rules.iter().map(|r| r["id"].as_str().unwrap()).collect();
-        // Catalog order, not finding order. side-tab is the first registered rule.
-        assert_eq!(ids, ["side-tab", "em-dash-overuse", "script-error"]);
-        let side = rules.iter().find(|r| r["id"] == "side-tab").unwrap();
-        assert_eq!(side["name"], "Side-tab accent border");
-        assert_eq!(side["shortDescription"]["text"], "Side-tab accent border");
-        assert!(side["help"]["text"]
+        // Catalog order, not finding order. raw-sql-interpolation is the first registered rule.
+        assert_eq!(
+            ids,
+            [
+                "raw-sql-interpolation",
+                "swallowed-error",
+                "unstructured-console-log"
+            ]
+        );
+        let sw = rules.iter().find(|r| r["id"] == "swallowed-error").unwrap();
+        assert_eq!(sw["name"], "Swallowed exception or rejected promise");
+        assert_eq!(
+            sw["shortDescription"]["text"],
+            "Swallowed exception or rejected promise"
+        );
+        assert!(sw["help"]["text"]
             .as_str()
             .unwrap()
-            .contains("A bar down one side of a rounded box"));
-        assert_eq!(side["properties"]["category"], "slop");
+            .contains("Empty catch/except block"));
+        assert_eq!(sw["properties"]["category"], "resilience");
         assert!(rules.len() < catalog().len());
 
         let note = result_at(&log, 0);
-        assert_eq!(note["ruleId"], "em-dash-overuse");
+        assert_eq!(note["ruleId"], "unstructured-console-log");
         assert_eq!(note["level"], "note");
         assert_eq!(
             note["ruleIndex"].as_u64().unwrap() as usize,
-            ids.iter().position(|id| *id == "em-dash-overuse").unwrap()
+            ids.iter()
+                .position(|id| *id == "unstructured-console-log")
+                .unwrap()
         );
         let warning = result_at(&log, 1);
         assert_eq!(warning["level"], "warning");
-        assert_eq!(warning["ruleId"], "side-tab");
+        assert_eq!(warning["ruleId"], "swallowed-error");
         let message = warning["message"]["text"].as_str().unwrap();
-        assert!(message.starts_with("border-left: 4px\n"), "{message}");
-        assert!(message.contains("A bar down one side of a rounded box"), "{message}");
+        assert!(message.starts_with("catch (e) {}\n"), "{message}");
+        assert!(message.contains("Empty catch/except block"), "{message}");
         let loc = &warning["locations"][0]["physicalLocation"];
-        assert_eq!(loc["artifactLocation"]["uri"], "src/card.html");
+        assert_eq!(loc["artifactLocation"]["uri"], "src/orders.ts");
         assert_eq!(loc["artifactLocation"]["uriBaseId"], "%SRCROOT%");
         assert_eq!(loc["region"]["startLine"], 12);
         assert_eq!(result_at(&log, 2)["level"], "error");
@@ -374,7 +386,7 @@ mod tests {
 
     #[test]
     fn line_zero_nan_and_empty_file_omit_region_or_location() {
-        let mut zero = finding("side-tab", "a.html", "snip", 0.0);
+        let mut zero = finding("swallowed-error", "a.ts", "snip", 0.0);
         let log = parse(&[zero.clone()], None);
         let phys = &result_at(&log, 0)["locations"][0]["physicalLocation"];
         assert!(phys.get("region").is_none(), "{phys}");
@@ -388,22 +400,22 @@ mod tests {
         assert!(result_at(&log, 0)["locations"][0]["physicalLocation"]
             .get("region")
             .is_none());
-        let bare = finding("side-tab", "", "snip", 4.0);
+        let bare = finding("swallowed-error", "", "snip", 4.0);
         let log = parse(&[bare], None);
         assert!(result_at(&log, 0).get("locations").is_none());
     }
 
     #[test]
     fn workspace_relativizes_and_urls_stay_absolute() {
-        let nested = finding("side-tab", "src/card.html", "snip", 2.0);
+        let nested = finding("swallowed-error", "src/orders.ts", "snip", 2.0);
         let log = parse(&[nested], Some("/repo"));
         let art = &result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"];
-        assert_eq!(art["uri"], "src/card.html");
-        let outside_cwd = finding("side-tab", "/ws/packages/web/src/card.html", "snip", 2.0);
+        assert_eq!(art["uri"], "src/orders.ts");
+        let outside_cwd = finding("swallowed-error", "/ws/packages/api/src/orders.ts", "snip", 2.0);
         let text = format_sarif(
             &[outside_cwd],
             &catalog(),
-            "/ws/packages/web",
+            "/ws/packages/api",
             Some("/ws"),
             "1",
             true,
@@ -411,9 +423,9 @@ mod tests {
         let log: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
-            "packages/web/src/card.html"
+            "packages/api/src/orders.ts"
         );
-        let url = finding("side-tab", "https://example.com/a?b=1", "snip", 1.0);
+        let url = finding("swallowed-error", "https://example.com/a?b=1", "snip", 1.0);
         let log = parse(&[url], Some("/repo"));
         let art = &result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"];
         assert_eq!(art["uri"], "https://example.com/a?b=1");
@@ -422,29 +434,29 @@ mod tests {
 
     #[test]
     fn paths_encode_spaces_and_fragments() {
-        let spaced = finding("side-tab", "my file#1.html", "snip", 1.0);
+        let spaced = finding("swallowed-error", "my file#1.ts", "snip", 1.0);
         let log = parse(&[spaced], None);
         assert_eq!(
             result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
-            "my%20file%231.html"
+            "my%20file%231.ts"
         );
     }
 
     #[test]
     fn a_colon_in_the_first_relative_segment_is_encoded() {
         let uri = |file: &str| {
-            let log = parse(&[finding("side-tab", file, "snip", 1.0)], None);
+            let log = parse(&[finding("swallowed-error", file, "snip", 1.0)], None);
             result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
                 .clone()
         };
-        assert_eq!(uri("theme:dark.css"), "theme%3Adark.css");
-        assert_eq!(uri("a:b/c:d.css"), "a%3Ab/c:d.css");
-        assert_eq!(uri("styles/theme:dark.css"), "styles/theme:dark.css");
+        assert_eq!(uri("api:v1.ts"), "api%3Av1.ts");
+        assert_eq!(uri("a:b/c:d.ts"), "a%3Ab/c:d.ts");
+        assert_eq!(uri("routes/api:v1.ts"), "routes/api:v1.ts");
     }
 
     #[test]
     fn fractional_line_floors_to_an_integer() {
-        let f = finding("side-tab", "a.html", "snip", 2.9);
+        let f = finding("swallowed-error", "a.ts", "snip", 2.9);
         let log = parse(&[f], None);
         assert_eq!(
             result_at(&log, 0)["locations"][0]["physicalLocation"]["region"]["startLine"],
@@ -455,8 +467,8 @@ mod tests {
     #[test]
     fn two_hits_of_one_rule_share_a_descriptor() {
         let findings = vec![
-            finding("side-tab", "a.html", "one", 1.0),
-            finding("side-tab", "b.html", "two", 2.0),
+            finding("swallowed-error", "a.ts", "one", 1.0),
+            finding("swallowed-error", "b.ts", "two", 2.0),
         ];
         let log = parse(&findings, None);
         assert_eq!(
@@ -479,7 +491,7 @@ mod tests {
             description: "Custom help.".into(),
             severity: "warning".into(),
             category: Some("pack".into()),
-            file: "a.html".into(),
+            file: "a.ts".into(),
             line: 3.0,
             snippet: "snip".into(),
             advisory: None,
@@ -496,11 +508,11 @@ mod tests {
 
     #[test]
     fn snippet_or_description_alone_is_the_message() {
-        let mut only_snippet = finding("side-tab", "a.html", "snip", 1.0);
+        let mut only_snippet = finding("swallowed-error", "a.ts", "snip", 1.0);
         only_snippet.description.clear();
         let log = parse(&[only_snippet], None);
         assert_eq!(result_at(&log, 0)["message"]["text"], "snip");
-        let only_desc = finding("side-tab", "a.html", "", 1.0);
+        let only_desc = finding("swallowed-error", "a.ts", "", 1.0);
         let expected = only_desc.description.clone();
         let log = parse(&[only_desc], None);
         assert_eq!(result_at(&log, 0)["message"]["text"], expected);
@@ -508,17 +520,17 @@ mod tests {
 
     #[test]
     fn a_path_outside_the_workspace_is_a_file_uri_without_srcroot() {
-        let outside = finding("side-tab", "/elsewhere/my card.html", "snip", 1.0);
+        let outside = finding("swallowed-error", "/elsewhere/my file.ts", "snip", 1.0);
         let text = format_sarif(&[outside], &catalog(), "/repo", Some("/repo"), "1", true);
         let log: Value = serde_json::from_str(&text).unwrap();
         let art = &result_at(&log, 0)["locations"][0]["physicalLocation"]["artifactLocation"];
-        assert_eq!(art["uri"], "file:///elsewhere/my%20card.html");
+        assert_eq!(art["uri"], "file:///elsewhere/my%20file.ts");
         assert!(art.get("uriBaseId").is_none(), "{art}");
         assert_eq!(
-            absolute_file_path("C:\\work\\a.html").as_deref(),
-            Some("/C:/work/a.html")
+            absolute_file_path("C:\\work\\a.ts").as_deref(),
+            Some("/C:/work/a.ts")
         );
-        assert_eq!(absolute_file_path("src/a.html"), None);
+        assert_eq!(absolute_file_path("src/a.ts"), None);
     }
 
     #[test]

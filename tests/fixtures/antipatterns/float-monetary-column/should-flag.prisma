@@ -1,0 +1,5 @@
+model Order {
+  id           String @id
+  totalPrice   Float  // expect: float-monetary-column
+  shippingFee  Float  // expect: float-monetary-column
+}

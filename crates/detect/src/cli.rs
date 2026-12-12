@@ -1,21 +1,24 @@
 //! `platypus detect` CLI orchestration, text formatter, and stdin dispatch.
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::io::Write;
 
 use platypus_common::Io;
+use platypus_core::checks::{check_circular_imports, check_project_health_probe};
 use platypus_core::findings::Finding;
+use platypus_core::inline_ignores::apply_inline_ignores;
+use platypus_core::lang::{classify_file, FileKind};
 use platypus_core::registry::{filter_by_scopes, rule_scopes};
 use serde_json::Value;
 
+use crate::architecture::{load_architecture_for_target, ArchitectureCache};
 use crate::config::{
     filter_detection_findings, normalize_ignore_rule, read_detection_config,
     should_ignore_detection_file, DetectionConfig,
 };
-use crate::design_system::{load_design_system_for_target, DesignSystemCache};
-use crate::detect_text::{detect_text, ext_from_file_path, TextOptions};
+use crate::detect_text::{detect_text, TextOptions};
 use crate::engines::{EngineError, ScanOptions};
-use crate::file_system::{build_import_graph_reporting, walk_dir_reporting};
+use crate::file_system::{build_import_graph_with_lines, walk_dir_reporting};
 use crate::github_annotations::{
     format_github_annotations, is_advisory, GITHUB_JSON_CONFLICT, GITHUB_LIST_RULES_CONFLICT,
 };
@@ -24,7 +27,6 @@ use crate::list_rules::{
     collect_catalog_rules, format_list_rules_ids, format_list_rules_json, format_list_rules_text,
     LIST_RULES_SCAN_ERROR,
 };
-use crate::project_tokens::{may_need_tokens, ProjectTokens};
 use crate::sarif::{
     format_sarif, SARIF_GITHUB_CONFLICT, SARIF_JSON_CONFLICT, SARIF_LIST_RULES_CONFLICT,
 };
@@ -35,7 +37,7 @@ use crate::util::exists;
 
 pub const USAGE: &str = "Usage: platypus detect [options] [file-or-dir...]
 
-Scan files for anti-patterns and quality issues.
+Scan backend files for anti-patterns and architectural issues.
 
 Options:
   --json              Output results as JSON
@@ -53,13 +55,13 @@ Options:
   --scope <name>      Only report rules in the given domain.
                       Comma-separated.
   --no-config         Do not apply project config, detector ignores, inline
-                      ignore comments, or DESIGN.md
+                      ignore comments, or ARCHITECTURE.md
   --no-inline-ignores Do not honor in-file platypus-disable* ignore comments
   --report-unused-ignores
                       Report inline ignore comments that waived no
                       finding. Not with --no-inline-ignores or
                       --no-config
-  --no-design-system  Do not load local DESIGN.md / .platypus/design.json context
+  --no-architecture   Do not load local ARCHITECTURE.md / .platypus/architecture.json context
   --no-advisory       Suppress advisory findings entirely
   --fix               Apply or preview deterministic fixes (not yet registered)
   --help              Show this help message
@@ -110,10 +112,6 @@ Examples:
   platypus detect --no-config src/
 ";
 
-/// The summary line. `--report-unused-ignores` findings are counted on
-/// their own: a stale waiver is not an anti-pattern, and a run whose only
-/// findings are stale waivers should not read as one that found
-/// anti-patterns. With none, this is the usual line, byte for byte.
 fn format_finding_summary(count: usize, unused: usize) -> String {
     let unused = unused.min(count);
     let antipatterns = count - unused;
@@ -155,7 +153,6 @@ fn partition_advisory(findings: &[Finding]) -> (Vec<&Finding>, Vec<&Finding>) {
     (primary, advisory)
 }
 
-/// JS `dim(text)`: ANSI dim only when stderr is a TTY.
 fn dim(text: &str, stderr_tty: bool) -> String {
     if stderr_tty {
         format!("\x1b[2m{text}\x1b[0m")
@@ -230,7 +227,6 @@ fn format_advisory_section(advisory: &[&Finding], stderr_tty: bool) -> String {
     lines.join("\n")
 }
 
-/// JS: main.mjs#formatFindings
 pub fn format_findings(findings: &[Finding], json_mode: bool, stderr_tty: bool) -> String {
     if json_mode {
         return serde_json::to_string_pretty(findings).unwrap_or_else(|_| "[]".into());
@@ -248,8 +244,6 @@ pub fn format_findings(findings: &[Finding], json_mode: bool, stderr_tty: bool) 
     out.join("\n")
 }
 
-/// The reasons `detectCli` stops before scanning: an exit code the router
-/// returns as-is.
 struct Exit(i32);
 
 struct Ctx<'a> {
@@ -261,65 +255,75 @@ struct Ctx<'a> {
     quiet_mode: bool,
     github_mode: bool,
     sarif_mode: bool,
-    design_system_enabled: bool,
+    architecture_enabled: bool,
     base: ScanOptions,
-    cache: DesignSystemCache,
+    cache: ArchitectureCache,
     stdin_tty: bool,
-    /// At least one requested target could not be scanned, which forces exit 1.
     had_operational_failure: bool,
-    /// Local files the engine read.
     files_scanned: usize,
-    /// UI files scanned (preserved until Phase 4 foundations rewrite).
-    ui_files_scanned: usize,
-    /// Notes recorded during scan.
-    design_notes: Vec<String>,
-    /// `--report-unused-ignores`: engine returned raw findings, and this
-    /// run appends a warning for each waiver that matched nothing.
+    backend_files_scanned: usize,
     report_unused_ignores: bool,
-    /// Custom properties per project.
-    tokens: ProjectTokens,
 }
 
 impl<'a> Ctx<'a> {
     fn report_local_scan_failure(&mut self, target: &str, message: &str) {
         self.had_operational_failure = true;
-        self.io.err(&format!("Error: cannot scan {target}: {message}\n"));
+        self.io
+            .err(&format!("Error: cannot scan {target}: {message}\n"));
     }
 
     fn scan_options_for(&mut self, local_path: Option<&str>) -> ScanOptions {
-        let (Some(local_path), true) = (local_path, self.design_system_enabled) else {
+        let (Some(local_path), true) = (local_path, self.architecture_enabled) else {
             return self.base.clone();
         };
-        match load_design_system_for_target(
+        match load_architecture_for_target(
             local_path,
             Some(&mut self.cache),
             &self.cwd,
             &self.home,
         ) {
-            Some(ds) => ScanOptions {
-                design_system: Some(ds),
+            Some(arch) => ScanOptions {
+                architecture: Some(arch),
                 ..self.base.clone()
             },
             None => self.base.clone(),
         }
     }
 
-    fn note_scanned(&mut self, options: &ScanOptions) {
-        let Some(ds) = options.design_system.as_deref() else {
-            return;
-        };
-        if let Some(note) = crate::design_system::declared_purple_note(ds) {
-            if !self.design_notes.contains(&note) {
-                self.design_notes.push(note);
-            }
+    fn scan_content(
+        &self,
+        file_path: &str,
+        content: &str,
+        options: &ScanOptions,
+    ) -> Vec<Finding> {
+        let findings = detect_text(
+            content,
+            file_path,
+            &TextOptions {
+                profile: options.profile.as_deref(),
+                architecture: options.architecture.as_deref(),
+                inline_ignores: options.inline_ignores,
+                rule_pack: options.rule_pack,
+            },
+        );
+        if !self.report_unused_ignores {
+            return findings;
         }
+        let engine = ScanEngine::for_file(file_path);
+        merge_unused_ignores(
+            file_path,
+            findings,
+            content,
+            engine,
+            options.architecture.as_deref(),
+        )
     }
 
-    fn detect_local_file(
+    fn scan_local_file(
         &mut self,
         file_path: &str,
         options: &ScanOptions,
-    ) -> Result<(Vec<Finding>, String), EngineError> {
+    ) -> Result<Vec<Finding>, EngineError> {
         let bytes = match std::fs::read(file_path) {
             Ok(b) => b,
             Err(e) => {
@@ -333,39 +337,7 @@ impl<'a> Ctx<'a> {
             }
         };
         let content = crate::util::decode_utf8(&bytes);
-        let _ = ext_from_file_path(file_path);
-        let tokens = may_need_tokens(&content).then(|| self.tokens.for_file(file_path));
-        let findings = detect_text(
-            &content,
-            file_path,
-            &TextOptions {
-                profile: options.profile.as_deref(),
-                design_system: options.design_system.as_deref(),
-                inline_ignores: options.inline_ignores,
-                rule_pack: options.rule_pack,
-                tokens: tokens.as_deref(),
-            },
-        );
-        Ok((findings, content))
-    }
-
-    fn scan_local_file(
-        &mut self,
-        file_path: &str,
-        options: &ScanOptions,
-    ) -> Result<Vec<Finding>, EngineError> {
-        let (findings, content) = self.detect_local_file(file_path, options)?;
-        if !self.report_unused_ignores {
-            return Ok(findings);
-        }
-        let engine = ScanEngine::regex_for(&content, file_path);
-        Ok(merge_unused_ignores(
-            file_path,
-            findings,
-            &content,
-            engine,
-            options.design_system.as_deref(),
-        ))
+        Ok(self.scan_content(file_path, &content, options))
     }
 
     fn handle_stdin(&mut self) -> Result<Vec<Finding>, EngineError> {
@@ -379,9 +351,7 @@ impl<'a> Ctx<'a> {
             if let Some(fp) = fp {
                 if !fp.is_empty() && exists(&fp) {
                     let opts = self.scan_options_for(Some(&fp));
-                    let found = self.scan_local_file(&fp, &opts)?;
-                    self.note_scanned(&opts);
-                    return Ok(found);
+                    return self.scan_local_file(&fp, &opts);
                 }
             }
         }
@@ -391,10 +361,9 @@ impl<'a> Ctx<'a> {
             "<stdin>",
             &TextOptions {
                 profile: opts.profile.as_deref(),
-                design_system: opts.design_system.as_deref(),
+                architecture: opts.architecture.as_deref(),
                 inline_ignores: opts.inline_ignores,
                 rule_pack: opts.rule_pack,
-                tokens: None,
             },
         );
         if self.report_unused_ignores {
@@ -402,45 +371,31 @@ impl<'a> Ctx<'a> {
                 "<stdin>",
                 found,
                 &input,
-                ScanEngine::regex_for(&input, "<stdin>"),
-                opts.design_system.as_deref(),
+                ScanEngine::for_file("<stdin>"),
+                opts.architecture.as_deref(),
             ));
         }
         Ok(found)
     }
 }
 
-/// JS: main.mjs#detectCli. `args` are the argv after the `detect` verb (the
-/// leading `detect` the JS strips itself is also stripped here).
 pub fn run_detect(args: &[String], io: &mut Io) -> i32 {
     run_detect_with_pack(args, io, None)
 }
 
-/// A completed scan of one whole local directory.
 #[derive(Debug, Clone)]
 pub struct FullScan {
-    /// The scanned directory, absolute.
     pub root: String,
     pub files_scanned: usize,
-    pub ui_files_scanned: usize,
-    /// What detect reported, after the config, ignores and `--no-advisory`.
+    pub backend_files_scanned: usize,
     pub findings: Vec<Finding>,
-    /// Everything that decides which findings can exist.
     pub ruleset: Vec<String>,
 }
 
-fn is_ui_file(file: &str) -> bool {
-    let lower = file.to_ascii_lowercase();
-    [
-        ".html", ".htm", ".css", ".scss", ".sass", ".less", ".jsx", ".tsx", ".vue", ".svelte",
-        ".astro", ".blade.php",
-    ]
-    .iter()
-    .any(|ext| lower.ends_with(ext))
+fn is_backend_file(file: &str) -> bool {
+    classify_file(file) != FileKind::Unknown
 }
 
-/// [`run_detect_with_pack`] that also hands back a [`FullScan`] when the run
-/// was one. Output and exit code are the same either way.
 pub fn run_detect_reporting(
     args: &[String],
     io: &mut Io,
@@ -453,7 +408,6 @@ pub fn run_detect_reporting(
     }
 }
 
-/// CLI scanning with a build-supplied rule pack.
 pub fn run_detect_with_pack(
     args: &[String],
     io: &mut Io,
@@ -492,9 +446,6 @@ fn detect_cli(
     let changed_mode = has(&args, "--changed");
     if has(&args, "--fast") {
         io.err("Note: --fast is deprecated and ignored. The full scan is fast now and runs every rule.\n");
-    }
-    if has(&args, "--gpt") || has(&args, "--gemini") {
-        io.err("Note: --gpt and --gemini are deprecated and ignored. All rules run by default.\n");
     }
     let config_enabled = !has(&args, "--no-config");
     let cwd = io.cwd.to_string_lossy().into_owned();
@@ -552,14 +503,14 @@ fn detect_cli(
         ));
         return Err(Exit(1));
     }
-    let design_system_enabled = config_enabled
-        && !has(&args, "--no-design-system")
-        && detection_config.design_system_not_disabled();
+    let architecture_enabled = config_enabled
+        && !has(&args, "--no-architecture")
+        && detection_config.architecture_not_disabled();
     let inline_ignores_enabled = config_enabled && !has(&args, "--no-inline-ignores");
     let report_unused_ignores = has(&args, "--report-unused-ignores");
     let base = ScanOptions {
         inline_ignores: inline_ignores_enabled && !report_unused_ignores,
-        design_system: None,
+        architecture: None,
         profile: None,
         rule_pack,
     };
@@ -577,7 +528,10 @@ fn detect_cli(
         io.err("Error: --write requires --fix\n");
         return Err(Exit(1));
     }
-    if args.iter().any(|a| a == "--rule" || a.starts_with("--rule=")) {
+    if args
+        .iter()
+        .any(|a| a == "--rule" || a.starts_with("--rule="))
+    {
         io.err("Error: --rule requires --fix\n");
         return Err(Exit(1));
     }
@@ -625,7 +579,7 @@ fn detect_cli(
         return Err(Exit(1));
     }
     let changed: Option<Vec<String>> = if changed_mode {
-        match crate::changed::changed_ui_files(&cwd, &detection_config.extensions) {
+        match crate::changed::changed_backend_files(&cwd, &detection_config.extensions) {
             Some(files) => Some(files),
             None => {
                 io.err(crate::changed::NOT_A_REPO);
@@ -651,15 +605,13 @@ fn detect_cli(
         quiet_mode,
         github_mode,
         sarif_mode,
-        design_system_enabled,
+        architecture_enabled,
         base,
-        cache: DesignSystemCache::new(),
+        cache: ArchitectureCache::new(),
         stdin_tty,
         had_operational_failure: false,
         files_scanned: 0,
-        ui_files_scanned: 0,
-        design_notes: Vec::new(),
-        tokens: ProjectTokens::default(),
+        backend_files_scanned: 0,
         report_unused_ignores,
     };
 
@@ -707,7 +659,12 @@ fn detect_cli(
         if let Some(root) = root.filter(|r| whole && std::path::Path::new(r).is_dir()) {
             let mut ruleset: Vec<String> = platypus_core::registry::all_antipatterns()
                 .map(|ap| ap.id.to_string())
-                .filter(|id| !ctx.config.ignore_rules.iter().any(|r| normalize_ignore_rule(r) == *id))
+                .filter(|id| {
+                    !ctx.config
+                        .ignore_rules
+                        .iter()
+                        .any(|r| normalize_ignore_rule(r) == *id)
+                })
                 .collect();
             ruleset.sort();
             ruleset.dedup();
@@ -727,30 +684,33 @@ fn detect_cli(
                 .map(|e| serde_json::json!([e.ext, e.engine]).to_string())
                 .collect();
             extensions.sort();
-            let mut design_systems: Vec<String> = ctx
+            let mut arch_policies: Vec<String> = ctx
                 .cache
                 .iter()
-                .filter_map(|(key, ds)| {
-                    let mut ds = (**ds.as_ref()?).clone();
-                    ds.source_path = None;
-                    ds.sidecar_path = None;
-                    ds.md_newer_than_json = false;
+                .filter_map(|(key, arch)| {
+                    let mut arch = (**arch.as_ref()?).clone();
+                    arch.source_path = None;
+                    arch.sidecar_path = None;
+                    arch.md_newer_than_json = false;
                     let dir = key.strip_prefix("root:").unwrap_or(key);
                     let dir = std::path::Path::new(dir)
                         .strip_prefix(&root)
                         .map(|p| p.to_string_lossy().replace('\\', "/"))
                         .unwrap_or_else(|_| "<outside>".to_string());
-                    Some(format!("design-system:{dir}={ds:?}"))
+                    Some(format!("architecture:{dir}={arch:?}"))
                 })
                 .collect();
-            design_systems.sort();
-            ruleset.extend(design_systems);
+            arch_policies.sort();
+            ruleset.extend(arch_policies);
             ruleset.extend([
                 format!("config={config_enabled}"),
                 format!("inline-ignores={inline_ignores_enabled}"),
-                format!("design-system={design_system_enabled}"),
+                format!("architecture={architecture_enabled}"),
                 format!("no-advisory={no_advisory}"),
-                format!("advisory-rules={}", ctx.config.advisory_rules.as_deref().unwrap_or("")),
+                format!(
+                    "advisory-rules={}",
+                    ctx.config.advisory_rules.as_deref().unwrap_or("")
+                ),
                 format!("ignore-files={}", serde_json::json!(files)),
                 format!("ignore-values={}", serde_json::json!(values)),
                 format!("extensions={}", serde_json::json!(extensions)),
@@ -758,7 +718,7 @@ fn detect_cli(
             *report = Some(FullScan {
                 root,
                 files_scanned: ctx.files_scanned,
-                ui_files_scanned: ctx.ui_files_scanned,
+                backend_files_scanned: ctx.backend_files_scanned,
                 findings: all.clone(),
                 ruleset,
             });
@@ -805,7 +765,6 @@ fn detect_cli(
         } else {
             let text = format_findings(&all, false, stderr_tty);
             ctx.io.err(&format!("{text}\n"));
-            print_design_notes(&mut ctx, true);
         }
         return Ok(exit_code);
     }
@@ -815,13 +774,10 @@ fn detect_cli(
         }
     } else if sarif_mode {
         emit_sarif(&mut ctx, &all, &scopes, no_advisory);
-    } else if !github_mode && !quiet_mode {
-        print_design_notes(&mut ctx, false);
     }
     Ok(exit_code)
 }
 
-/// `--sarif` writes a log on every completed scan, including a clean one.
 fn emit_sarif(ctx: &mut Ctx, findings: &[Finding], scopes: &[String], no_advisory: bool) {
     let rules = collect_catalog_rules(scopes, no_advisory);
     let text = format_sarif(
@@ -835,17 +791,7 @@ fn emit_sarif(ctx: &mut Ctx, findings: &[Finding], scopes: &[String], no_advisor
     ctx.io.out(&format!("{text}\n"));
 }
 
-/// A scan large enough to ask before it starts.
 const LARGE_SCAN_FILES: usize = 500;
-
-fn print_design_notes(ctx: &mut Ctx, after_findings: bool) {
-    if ctx.design_notes.is_empty() {
-        return;
-    }
-    let lead = if after_findings { "\n" } else { "" };
-    let text = ctx.design_notes.join("\n");
-    ctx.io.err(&format!("{lead}{text}\n"));
-}
 
 fn node_scan_error(path: &str, err: &std::io::Error) -> String {
     let syscall = if std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false) {
@@ -869,12 +815,7 @@ fn fatal(io: &mut Io, e: EngineError) -> Exit {
     Exit(1)
 }
 
-fn scan_targets(
-    ctx: &mut Ctx,
-    paths: &[String],
-    all: &mut Vec<Finding>,
-) -> Result<(), Exit> {
-    let _unused: BTreeSet<String> = BTreeSet::new();
+fn scan_targets(ctx: &mut Ctx, paths: &[String], all: &mut Vec<Finding>) -> Result<(), Exit> {
     for target in paths {
         let resolved = jsp::resolve(&ctx.cwd, &[target]);
         let Ok(stat) = std::fs::metadata(&resolved) else {
@@ -885,17 +826,28 @@ fn scan_targets(
         if stat.is_dir() {
             let cwd = ctx.cwd.clone();
             let mut walk_failures: Vec<(String, String)> = Vec::new();
-            let files: Vec<String> = walk_dir_reporting(&resolved, &ctx.config.extensions, &mut |dir, err| {
-                walk_failures.push((dir.to_string(), node_scan_error(dir, err)));
-            })
-            .into_iter()
-            .filter(|f| !should_ignore_detection_file(f, &cwd, &ctx.config))
-            .collect();
+            let files: Vec<String> =
+                walk_dir_reporting(&resolved, &ctx.config.extensions, &mut |dir, err| {
+                    walk_failures.push((dir.to_string(), node_scan_error(dir, err)));
+                })
+                .into_iter()
+                .filter(|f| !should_ignore_detection_file(f, &cwd, &ctx.config))
+                .collect();
             for (dir, message) in walk_failures {
                 ctx.report_local_scan_failure(&dir, &message);
             }
-            if files.len() > LARGE_SCAN_FILES && ctx.stdin_tty && !ctx.json_mode && !ctx.quiet_mode && !ctx.github_mode && !ctx.sarif_mode {
-                let place = if target == "." || target == "./" { "this folder".to_string() } else { target.to_string() };
+            if files.len() > LARGE_SCAN_FILES
+                && ctx.stdin_tty
+                && !ctx.json_mode
+                && !ctx.quiet_mode
+                && !ctx.github_mode
+                && !ctx.sarif_mode
+            {
+                let place = if target == "." || target == "./" {
+                    "this folder".to_string()
+                } else {
+                    target.to_string()
+                };
                 ctx.io.err(&format!(
                     "\nFound {} files in {}.\nScanning may take a while.\nTarget a specific subdirectory to narrow scope.\n",
                     files.len(),
@@ -906,48 +858,38 @@ fn scan_targets(
                     return Err(Exit(0));
                 }
             }
-            let mut unreadable_files: Vec<String> = Vec::new();
             let mut read_failures: Vec<(String, String)> = Vec::new();
-            let graph = build_import_graph_reporting(&files, &mut |file, err| {
-                unreadable_files.push(file.to_string());
+            let graph_with_contents = build_import_graph_with_lines(&files, &mut |file, err| {
                 read_failures.push((file.to_string(), node_scan_error(file, err)));
             });
             for (file, message) in read_failures {
                 ctx.report_local_scan_failure(&file, &message);
             }
-            let mut imported_by_map: Vec<(String, Vec<String>)> = Vec::new();
-            for (importer, imports) in &graph {
-                for imported in imports {
-                    if let Some(slot) = imported_by_map.iter_mut().find(|(k, _)| k == imported) {
-                        if !slot.1.contains(importer) {
-                            slot.1.push(importer.clone());
-                        }
-                    } else {
-                        imported_by_map.push((imported.clone(), vec![importer.clone()]));
+            let mut imported_by_map: HashMap<String, Vec<String>> = HashMap::new();
+            let mut content_map: HashMap<String, String> = HashMap::new();
+            let mut edges_with_lines: Vec<(String, Vec<(String, usize)>)> = Vec::new();
+            let mut project_contents: Vec<(String, String)> = Vec::new();
+
+            for (importer, imports, content) in graph_with_contents {
+                for (imported, _) in &imports {
+                    let entry = imported_by_map.entry(imported.clone()).or_default();
+                    if !entry.contains(&importer) {
+                        entry.push(importer.clone());
                     }
                 }
+                content_map.insert(importer.clone(), content.clone());
+                project_contents.push((importer.clone(), content));
+                edges_with_lines.push((importer, imports));
             }
-            for file in &files {
-                if unreadable_files.contains(file) {
-                    continue;
-                }
+
+            for (file, content) in &project_contents {
                 let opts = ctx.scan_options_for(Some(file));
-                let mut file_findings = match ctx.scan_local_file(file, &opts) {
-                    Ok(f) => {
-                        ctx.note_scanned(&opts);
-                        ctx.files_scanned += 1;
-                        if is_ui_file(file) {
-                            ctx.ui_files_scanned += 1;
-                        }
-                        f
-                    }
-                    Err(e) => {
-                        let message = e.message.clone();
-                        ctx.report_local_scan_failure(file, &message);
-                        continue;
-                    }
-                };
-                if let Some((_, importers)) = imported_by_map.iter().find(|(k, _)| k == file) {
+                let mut file_findings = ctx.scan_content(file, content, &opts);
+                ctx.files_scanned += 1;
+                if is_backend_file(file) {
+                    ctx.backend_files_scanned += 1;
+                }
+                if let Some(importers) = imported_by_map.get(file) {
                     if !importers.is_empty() {
                         let names: Vec<Value> = importers
                             .iter()
@@ -961,6 +903,19 @@ fn scan_targets(
                 }
                 all.extend(file_findings);
             }
+
+            // Cross-file checks: `circular-module-import` & `missing-health-probe`
+            let mut cross_findings = check_circular_imports(&edges_with_lines);
+            cross_findings.extend(check_project_health_probe(&project_contents));
+            for f in cross_findings {
+                let kept = if ctx.base.inline_ignores {
+                    let src = content_map.get(&f.file).map(String::as_str);
+                    apply_inline_ignores(vec![f], src)
+                } else {
+                    vec![f]
+                };
+                all.extend(kept);
+            }
         } else if stat.is_file() {
             let cwd = ctx.cwd.clone();
             if should_ignore_detection_file(&resolved, &cwd, &ctx.config) {
@@ -968,10 +923,7 @@ fn scan_targets(
             }
             let opts = ctx.scan_options_for(Some(&resolved));
             match ctx.scan_local_file(&resolved, &opts) {
-                Ok(f) => {
-                    ctx.note_scanned(&opts);
-                    all.extend(f)
-                }
+                Ok(f) => all.extend(f),
                 Err(e) => {
                     let message = e.message.clone();
                     ctx.report_local_scan_failure(target, &message);
@@ -982,7 +934,6 @@ fn scan_targets(
     Ok(())
 }
 
-/// JS `confirm(question)`: readline on a TTY stdin, prompt to stderr.
 fn confirm(io: &mut Io, question: &str) -> bool {
     io.err(&format!("{question} [Y/n] "));
     let _ = io.stderr.flush();
@@ -1003,39 +954,5 @@ fn stderr_is_tty() -> bool {
     #[cfg(not(unix))]
     {
         std::io::IsTerminal::is_terminal(&std::io::stderr())
-    }
-}
-
-#[cfg(test)]
-mod design_note_tests {
-    use super::*;
-
-    fn run(dir: &std::path::Path, target: &str) -> (i32, String) {
-        let (mut io, captured) = Io::captured_reader(
-            Box::new(std::io::empty()),
-            dir.to_path_buf(),
-            std::collections::HashMap::new(),
-        );
-        let code = run_detect(&[target.to_string()], &mut io);
-        let err = String::from_utf8(captured.stderr.borrow().clone()).unwrap();
-        (code, err)
-    }
-
-    #[test]
-    fn the_purple_note_follows_only_a_scan_that_ran() {
-        let dir = std::env::temp_dir().join(format!("platypus-arch-note-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("DESIGN.md"), "---\ncolors:\n  primary: \"#5c2d91\"\n---\n# Design\n").unwrap();
-        std::fs::write(dir.join("page.css"), "body { color: #111; }\n").unwrap();
-        let page = dir.join("page.css").to_string_lossy().into_owned();
-
-        let (code, err) = run(&dir, "missing.css");
-        assert_eq!(code, 1, "{err}");
-        assert!(!err.contains("check is off"), "{err}");
-
-        let (_, err) = run(&dir, &page);
-        assert!(err.contains("purple/violet check is off"), "{err}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
