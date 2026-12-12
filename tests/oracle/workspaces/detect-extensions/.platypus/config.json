@@ -1,6 +1,5 @@
 {
   "detector": {
-    "extensions": [{ "ext": ".html.erb", "engine": "html" }],
-    "designSystem": { "enabled": false }
+    "extensions": [{ "ext": ".psql", "engine": "text" }]
   }
 }

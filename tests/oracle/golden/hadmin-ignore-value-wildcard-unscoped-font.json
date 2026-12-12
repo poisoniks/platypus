@@ -1,7 +1,0 @@
-{
-  "stdout": "",
-  "stderr": "Error: Wildcard value ignores must be scoped with --file <glob>, e.g. /platypus hooks ignore-value no-raw-sql \"*\" --file \"src/db.ts\". To suppress the rule project-wide use /platypus hooks ignore-rule overused-font --all-values.\n",
-  "exit": 1,
-  "signal": null,
-  "files": {}
-}

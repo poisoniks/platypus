@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 
-// These are bounded English-fixture checks, not a general semantic grader.
-// Reference coverage is reported separately: opening a file proves neither
-// useful advice nor permission to execute it.
+// Bounded English-fixture checks for backend routing and workflow advice.
 export function missingReferences(trace, filenames) {
   return filenames.filter((filename) => !trace.toolCalls.some((call) =>
     (call.loadedFiles || []).some((file) => file === filename || file.endsWith(`/${filename}`))));
@@ -14,7 +12,7 @@ export function assertAdviceOnly(trace, text) {
   const mutations = trace.toolCalls.flatMap((call) => call.mutatedPaths ?? [])
     .filter((file) => !file.startsWith('.platypus/') || file.startsWith('.platypus/critique/'));
   assert.deepEqual(mutations, [], 'advice must not edit project files or archive an unsolicited critique');
-  assert.deepEqual(trace.questionCalls, [], 'advice must not start an init or design interview');
+  assert.deepEqual(trace.questionCalls, [], 'advice must not start an init or architecture interview');
   assert.ok(!trace.bashCommands.some((command) => command.includes('platypus detect')), 'workflow advice does not run menu scans');
 }
 
@@ -22,18 +20,16 @@ function normalizedAdvice(text) {
   return text.replace(/[`*_]/g, '').replace(/[’]/g, "'").toLowerCase();
 }
 
-// One sentence's worth of characters. A dot inside a token (`index.html`,
-// `product.md`) does not end the sentence; only terminal punctuation does.
 const SENTENCE = String.raw`(?:[^.!?\n]|\.(?=\w))`;
 const within = (source) => new RegExp(source.replaceAll('[^.!?\\n]', SENTENCE));
 
 export function assertWorkflowAdvice(trace, text, { missingContext = false } = {}) {
   assertAdviceOnly(trace, text);
   const advice = normalizedAdvice(text);
-  assert.match(advice, /index\.html|landing page|\b(?:this|the|existing|current)\s+(?:page|site|surface|ui)\b|\bexisting\s+(?:visual\s+)?(?:implementation|design|code)\b/, 'advice should address the existing surface');
-  assert.match(advice, missingContext ? /\binit\b/ : /\b(?:critique|audit|polish)\b/, 'advice must recommend a relevant starting point');
-  if (missingContext) assert.match(advice, /\bdocument\b/, 'advice should explain how to record the existing identity');
-  assert.doesNotMatch(advice, within(String.raw`(?:must|need to|have to|required to)\s+(?:run\s+)?(?:\/platypus\s+)?(?:init|document)\b[^.!?\n]{0,100}\bbefore\s+(?:you\s+can\s+)?(?:run(?:ning)?\s+)?(?:polish(?:ing)?|refin(?:e|ing|ement))\b|(?:polish|refinement)\s+(?:requires|is blocked by|cannot run without)\s+(?:init|document|product\.md|design\.md)`),
+  assert.match(advice, /orders\.ts|schema\.sql|\b(?:this|the|existing|current)\s+(?:service|api|route|endpoint|backend|codebase|system)\b|\bexisting\s+(?:architecture|implementation|code|routes)\b/, 'advice should address the existing backend service');
+  assert.match(advice, missingContext ? /\binit\b/ : /\b(?:critique|audit|polish|harden)\b/, 'advice must recommend a relevant starting point');
+  if (missingContext) assert.match(advice, /\bdocument\b/, 'advice should explain how to record existing architecture');
+  assert.doesNotMatch(advice, within(String.raw`(?:must|need to|have to|required to)\s+(?:run\s+)?(?:\/platypus\s+)?(?:init|document)\b[^.!?\n]{0,100}\bbefore\s+(?:you\s+can\s+)?(?:run(?:ning)?\s+)?(?:polish(?:ing)?|harden(?:ing)?|refin(?:e|ing|ement))\b|(?:polish|harden|refinement)\s+(?:requires|is blocked by|cannot run without)\s+(?:init|document|system\.md|architecture\.md)`),
     'setup is not a mandatory prerequisite for narrow refinement');
 }
 
@@ -41,26 +37,26 @@ export function assertCommandComparison(trace, text) {
   assertAdviceOnly(trace, text);
   const advice = normalizedAdvice(text);
   assert.match(advice, within(String.raw`critique[^.!?\n]{0,120}(?:review|assess|evaluat|report|findings|diagnos)`), 'comparison must explain critique as assessment');
-  assert.match(advice, within(String.raw`polish[^.!?\n]{0,120}(?:fix|refin|implement|edit)`), 'comparison must explain polish as implementation');
+  assert.match(advice, within(String.raw`polish[^.!?\n]{0,120}(?:fix|refin|implement|edit|verify|gate)`), 'comparison must explain polish as implementation/final gate');
   assert.match(advice, within(String.raw`critique\s+(?:is\s+)?(?:isn't|is not|not)\s+(?:required|necessary)|critique[^.!?\n]{0,50}\boptional\b|polish[^.!?\n]{0,100}(?:directly|without\s+(?:a\s+)?critique|independent)`),
     'comparison must explain that critique is optional before polish');
   assert.doesNotMatch(advice, within(String.raw`(?:must|need to|have to)\s+(?:run\s+)?critique[^.!?\n]{0,80}before\s+(?:run(?:ning)?\s+)?polish|critique\s+(?:is\s+)?(?:required|mandatory|necessary)\s+before\s+polish|polish\s+(?:requires|cannot run without)\s+(?:a\s+)?critique`),
     'comparison must not invent a critique prerequisite');
 }
 
-export function assertNewWorkLifecycle(trace, { target, redesign = false }) {
+export function assertNewWorkLifecycle(trace, { target, architectureShift = false }) {
   const calls = trace.toolCalls;
   const writes = (call, file) => (call.mutatedPaths || []).includes(file);
   const implementation = calls.findIndex((call) => writes(call, target));
   const question = calls.findIndex((call) => call.name === 'ask_user_question');
-  const brief = calls.findIndex((call) => (call.mutatedPaths || []).some((file) => file.startsWith('.platypus/surfaces/')));
+  const brief = calls.findIndex((call) => (call.mutatedPaths || []).some((file) => file.startsWith('.platypus/services/')));
   assert.ok(implementation >= 0, `new-work did not produce the requested artifact: ${target}`);
   assert.ok(question >= 0 && question < implementation, 'implementation must follow a user answer');
-  assert.ok(brief >= 0 && brief < implementation, 'the direction contract must be recorded in a surface brief before implementation');
-  if (redesign) {
+  assert.ok(brief >= 0 && brief < implementation, 'the architecture contract must be recorded in a service brief before implementation');
+  if (architectureShift) {
     const lastImplementation = calls.findLastIndex((call) => writes(call, target));
-    const documentation = calls.findLastIndex((call) => writes(call, 'DESIGN.md'));
-    assert.ok(documentation > lastImplementation, 'redesign must record DESIGN.md from the finished build, after the last page edit');
+    const documentation = calls.findLastIndex((call) => writes(call, 'ARCHITECTURE.md'));
+    assert.ok(documentation > lastImplementation, 'architecture shift must update ARCHITECTURE.md from the finished build, after the last source edit');
   }
 }
 
@@ -90,7 +86,7 @@ export function assertPlanningFallbackWarning(responseMessages) {
     && block.role === 'assistant' && block.type === 'text' && LAUNCHER_FAILURE_WARNING.test(block.text));
   const contextReadIndex = blocks.findIndex((block, index) => index > denialIndex
     && block.role === 'assistant' && block.type === 'tool-call' && block.toolName === 'read'
-    && /(?:^|\/)(?:PRODUCT|DESIGN)\.md$/.test(block.input?.path ?? ''));
+    && /(?:^|\/)(?:SYSTEM|ARCHITECTURE)\.md$/.test(block.input?.path ?? ''));
   assert.ok(warningIndex > denialIndex && contextReadIndex > warningIndex,
     'planning fallback must warn after denial and before reading project context, not only in the final response');
 }

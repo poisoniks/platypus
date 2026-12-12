@@ -1,6 +1,6 @@
 {
   "stdout": "",
-  "stderr": "Error: --list-rules prints the rule catalog and takes no file, URL, or --cdp scan\n",
+  "stderr": "Error: --list-rules prints the rule catalog and takes no file or directory target\n",
   "exit": 1,
   "signal": null,
   "files": {}

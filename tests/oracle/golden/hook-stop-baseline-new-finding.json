@@ -1,19 +1,19 @@
 {
   "steps": [
     {
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/routes/new.ts (1 issue(s)):\\n- L4 [raw-sql-interpolation] Raw SQL string interpolation. SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/routes/new.ts (1 issue(s)):\\n- L2 [side-tab] Side-tab accent border. A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
+      "stdout": "",
       "stderr": "",
       "exit": 0,
       "signal": null
     }
   ],
   "files": {
-    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/new.ts\":{\"editCount\":1,\"findings\":[\"side-tab:border-left: 4px solid #6366f1#1\"],\"stopBaseline\":{\"version\":1,\"engine\":\"<ENGINE_VERSION>\",\"counts\":{}}}},\"footerShown\":true,\"reportedFindings\":[\"0b8823372fb774f052b13616290cd8dd4c4cbde19393ef4e14c381435d259bf5\"]}}}"
+    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/new.ts\":{\"editCount\":1,\"findings\":[\"raw-sql-interpolation:pool.query(`SELECT id FROM orders WHERE id = '${id}'`)#1\"],\"stopBaseline\":{\"version\":1,\"engine\":\"<ENGINE_VERSION>\",\"counts\":{}}}},\"footerShown\":true,\"reportedFindings\":[\"4d899e593b84c87c952bc9541939a6c028e74996c05f931029f22761b184688b\"]}}}"
   }
 }

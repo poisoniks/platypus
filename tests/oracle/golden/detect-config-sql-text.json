@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "\n<WS>/src/db/query.sql\n  line 1: [unbounded-select] SELECT id, email FROM users WHERE status = 'active'\n    → Non-aggregate `SELECT` or ORM `findMany`/`all` query has no `LIMIT`/`take` bound. Add an explicit upper bound or cursor pagination.\n\n1 anti-pattern found.\n",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

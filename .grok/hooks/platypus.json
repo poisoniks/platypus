@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \".grok/skills/platypus/scripts/platypus\" ] || \".grok/skills/platypus/scripts/platypus\" hook",
+            "timeout": 5,
+            "statusMessage": "Checking backend changes"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \".grok/skills/platypus/scripts/platypus\" ] || \".grok/skills/platypus/scripts/platypus\" hook",
+            "timeout": 30,
+            "statusMessage": "Architecture deep pass"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,10 +1,10 @@
 {
-  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/routes/orders.ts (2 issue(s)):\\n- L8 [side-tab] Side-tab accent border. A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\\n- L4 [gradient-text] Gradient text. Gradient text is decorative rather than meaningful — a common AI tell, especially on headings and metrics. Use solid colors for text.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
+  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/routes/orders.ts (1 issue(s)):\\n- L7 [raw-sql-interpolation] Raw SQL string interpolation. SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
   "stderr": "",
   "exit": 0,
   "signal": null,
   "files": {
     ".platypus/config.json": "{\n  \"hook\": {\n    \"perEditRules\": \"all\"\n  }\n}\n",
-    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/orders.ts\":{\"editCount\":1,\"findings\":[\"side-tab:border-left: 4px solid #6366f1#1\",\"gradient-text:background-clip: text + gradient#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"1a395ded83dca0b435eabc6fdc7522cf3d66badf0aaf4fe93eb27e64edcbf714\",\"2059bf3a6f0dfa882282a61f4cca645899a04b8b7f6d544745f13fc76c703a7d\"]}}}"
+    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/orders.ts\":{\"editCount\":1,\"findings\":[\"raw-sql-interpolation:pool.query(`SELECT id, total_cents FROM orders WHERE id = '${orderId}'`)#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"295ac4a94efa5fc16c125e28774362f9e0a901f544d4d664b2037cf70247c363\"]}}}"
   }
 }

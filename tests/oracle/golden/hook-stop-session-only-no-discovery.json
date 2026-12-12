@@ -7,13 +7,13 @@
       "signal": null
     },
     {
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/mine.ts (1 issue(s)):\\n- L4 [raw-sql-interpolation] Raw SQL string interpolation. SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/mine.ts (1 issue(s)):\\n- L2 [side-tab] Side-tab accent border. A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
+      "stdout": "",
       "stderr": "",
       "exit": 0,
       "signal": null
@@ -26,6 +26,6 @@
     }
   ],
   "files": {
-    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"<UUID>\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/mine.ts\":{\"editCount\":1,\"findings\":[\"side-tab:border-left: 4px solid #6366f1#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"8b1cff6c5da8de0004e8e02a2e4e9fc59fdb636872af4f04c9cb88adceea9525\"]}}}"
+    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"<UUID>\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/mine.ts\":{\"editCount\":1,\"findings\":[\"raw-sql-interpolation:pool.query(`SELECT id FROM orders WHERE id = '${id}'`)#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"397a845c540c3b3b9035c8690020a31237df0f93fc116575e7910376b57cb865\"]}}}"
   }
 }

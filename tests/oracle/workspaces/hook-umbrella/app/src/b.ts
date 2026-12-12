@@ -1,5 +1,8 @@
-const css = (s: TemplateStringsArray) => s;
+import { Pool } from 'pg';
 
-export const cardStyle = css`
-  .card { border-left: 4px solid #6366f1; border-radius: 8px; }
-`;
+const pool = new Pool();
+
+export async function getAppItem(id: string) {
+  console.log('app item', id);
+  return pool.query(`SELECT id FROM app_items WHERE id = '${id}'`);
+}

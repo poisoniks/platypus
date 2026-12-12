@@ -1,6 +1,6 @@
 {
   "stdout": "",
-  "stderr": "\n<WS>/a.css\n  line 1: [side-tab] border-left: 4px solid #ff0000\n    → A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\n\n1 anti-pattern found.\n",
+  "stderr": "\n<WS>/a.ts\n  line 3: [raw-sql-interpolation] pool.query(`SELECT id FROM orders WHERE id = '${id}'`)\n    → SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\n\n1 anti-pattern found.\n",
   "exit": 2,
   "signal": null,
   "files": {}

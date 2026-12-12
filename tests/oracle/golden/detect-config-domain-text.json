@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "\n<WS>/src/domain/order.ts\n  line 1: [layer-boundary-violation] import { formatResponse } from '../transport/http';\n    → Layer `domain` (index 0) imports `transport` (index 3) via `../transport/http`. Inner architectural layer imports from an outer layer in `ARCHITECTURE.md` `layers.order`. Keep dependencies pointing inward toward domain logic.\n\n1 anti-pattern found.\n",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

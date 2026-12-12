@@ -6,7 +6,7 @@
   "files": {
     ".platypus-live.json": "{\n  \"port\": 4310,\n  \"sessions\": []\n}\n",
     ".platypus/architecture.json": "{\n  \"schemaVersion\": 1,\n  \"topology\": \"monolith\"\n}\n",
-    ".platypus/config.json": "{\n  \"theme\": \"dark\",\n  \"detector\": {\n    \"designSystem\": {\n      \"enabled\": true\n    },\n    \"ignoreRules\": [\n      \"gradient-text\",\n      \"not-a-real-rule\"\n    ],\n    \"ignoreFiles\": [\n      \"src/vendor/missing.ts\"\n    ],\n    \"mode\": \"strict\"\n  }\n}\n",
+    ".platypus/config.json": "{\n  \"theme\": \"dark\",\n  \"detector\": {\n    \"designSystem\": {\n      \"enabled\": true\n    },\n    \"ignoreRules\": [\n      \"unstructured-console-log\",\n      \"not-a-real-rule\"\n    ],\n    \"ignoreFiles\": [\n      \"src/vendor/missing.ts\"\n    ],\n    \"mode\": \"strict\"\n  }\n}\n",
     ".platypus/services/src-old-ts.md": "---\nversion: 1\nslug: \"src-old-ts\"\nprimary_target: \"src/old.ts\"\nrelated_targets: []\n---\n\n# Service brief: Old Endpoint\n\nLegacy brief whose target no longer exists.\n",
     "ARCHITECTURE.md": "# Legacy Architecture\n\n## Layer Boundaries\n- `src/index.ts` handles everything.\n",
     "SYSTEM.md": "# Legacy System\n\n## Scale\nHandles 10k requests per minute.\n\n## Boundaries\nSingle deployment unit.\n"

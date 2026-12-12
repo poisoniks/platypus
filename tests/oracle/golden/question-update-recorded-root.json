@@ -4,6 +4,6 @@
   "exit": 0,
   "signal": null,
   "files": {
-    "proj/.platypus/questions/k1.next.json": "{\"title\":\"Pick\",\"options\":[{\"id\":\"a\",\"label\":\"A\",\"thesis\":\"One.\"},{\"id\":\"b\",\"label\":\"B\",\"thesis\":\"Two.\"}]}"
+    "proj/.platypus/questions/k1.next.json": "{\"title\":\"Choose pagination strategy\",\"options\":[{\"id\":\"cursor\",\"label\":\"Cursor\",\"thesis\":\"Stable under concurrent writes.\"},{\"id\":\"keyset\",\"label\":\"Keyset\",\"thesis\":\"Deterministic indexed seek.\"}]}"
   }
 }

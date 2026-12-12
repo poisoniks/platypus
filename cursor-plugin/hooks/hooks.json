@@ -3,7 +3,7 @@
   "hooks": {
     "postToolUse": [
       {
-        "command": "[ ! -f \"${CURSOR_PLUGIN_ROOT}/skills/impeccable/scripts/impeccable\" ] || \"${CURSOR_PLUGIN_ROOT}/skills/impeccable/scripts/impeccable\" hook",
+        "command": "[ ! -f \"${CURSOR_PLUGIN_ROOT}/skills/platypus/scripts/platypus\" ] || \"${CURSOR_PLUGIN_ROOT}/skills/platypus/scripts/platypus\" hook",
         "matcher": "^Write$",
         "timeout": 5
       }

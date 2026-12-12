@@ -1,0 +1,7 @@
+{
+  "stdout": "[\n  {\n    \"antipattern\": \"raw-sql-interpolation\",\n    \"name\": \"Raw SQL string interpolation\",\n    \"description\": \"SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\",\n    \"severity\": \"error\",\n    \"category\": \"security\",\n    \"file\": \"<WS>/src/routes/orders.ts\",\n    \"line\": 4,\n    \"snippet\": \"pool.query(`SELECT id FROM orders WHERE id = '${id}'`)\"\n  }\n]\n",
+  "stderr": "",
+  "exit": 2,
+  "signal": null,
+  "files": {}
+}

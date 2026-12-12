@@ -1,19 +1,19 @@
 {
   "steps": [
     {
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/a.ts (1 issue(s)):\\n- L7 [raw-sql-interpolation] Raw SQL string interpolation. SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review in src/b.ts (1 issue(s)):\\n- L7 [raw-sql-interpolation] Raw SQL string interpolation. SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.\\n\\nFix real issues, suppress false positives via `ignore-value`, or note why left.\"}}",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
       "stdout": "",
-      "stderr": "",
-      "exit": 0,
-      "signal": null
-    },
-    {
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"[platypus@1] Architecture hook findings requiring review across 2 files (2 issue(s)):\\napp/src/b.ts (1 issue(s)):\\n- L4 [side-tab] Side-tab accent border. A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.\\nsite/src/a.ts (1 issue(s)):\\n- L4 [side-tab] Side-tab accent border.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
       "stderr": "",
       "exit": 0,
       "signal": null
@@ -26,7 +26,7 @@
     }
   ],
   "files": {
-    "app/.platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"u1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/app/src/b.ts\":{\"editCount\":1,\"findings\":[\"side-tab:border-left: 4px solid #6366f1#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"7da922493556192d38101a1860978f9db85befcc634d952c93c5acffc472dac8\"]}}}",
-    "site/.platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"u1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/site/src/a.ts\":{\"editCount\":1,\"findings\":[\"side-tab:border-left: 4px solid #6366f1#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"9a82c733a9298e0b5dfc5c96ecea7fd1d13ee7f4dfd606b1042ffb5d7f0df360\"]}}}"
+    "app/.platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"u1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/app/src/b.ts\":{\"editCount\":1,\"findings\":[\"raw-sql-interpolation:pool.query(`SELECT id FROM app_items WHERE id = '${id}'`)#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"2693831e549ad62e158b430740a0ad6af9794161ccdae4ab161ee5870b85af4b\"]}}}",
+    "site/.platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"u1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/site/src/a.ts\":{\"editCount\":1,\"findings\":[\"raw-sql-interpolation:pool.query(`SELECT id FROM site_items WHERE id = '${id}'`)#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"3937862d7b0a364269ec56907902e22d23b0100d63cc2a4f9a33e7d0bd91e41c\"]}}}"
   }
 }

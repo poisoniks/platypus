@@ -1,0 +1,62 @@
+{
+  "init": {
+    "description": "Sets up a project for platypus. Interviews for missing system truth (topology, stack, invariants, SLOs, compliance) and writes SYSTEM.md. Use once per project.",
+    "argumentHint": ""
+  },
+  "document": {
+    "description": "Generate ARCHITECTURE.md and .platypus/architecture.json capturing C4 boundaries, contracts, data conventions, and ADRs from the codebase.",
+    "argumentHint": ""
+  },
+  "shape": {
+    "description": "Plan backend architecture, API contracts, schema deltas, and failure modes before writing code, returning a user-confirmed service brief.",
+    "argumentHint": "[service or feature to shape]"
+  },
+  "extract": {
+    "description": "Consolidate duplicated validation, authz guards, error mappers, repository patterns, or outbound client factories into clean shared modules.",
+    "argumentHint": "[target]"
+  },
+  "critique": {
+    "description": "Evaluate backend architecture and API/DX quality with a 40-point heuristic score, isolated static detector scan, and actionable feedback.",
+    "argumentHint": "[service or target]"
+  },
+  "audit": {
+    "description": "Run a scored P0-P3 backend technical and security audit covering OWASP API Top 10, data/migrations, resilience, contracts, and observability.",
+    "argumentHint": "[area]"
+  },
+  "contract": {
+    "description": "Design or refactor REST, GraphQL, gRPC, or Webhook contracts: schemas, pagination, versioning, idempotency, and RFC 9457 error envelopes.",
+    "argumentHint": "[endpoint or spec]"
+  },
+  "schema": {
+    "description": "Design or evolve relational and document schemas, indexes, constraints, partitioning, and zero-downtime expand/contract migrations.",
+    "argumentHint": "[table, schema, or migration]"
+  },
+  "orchestrate": {
+    "description": "Design async workflows, sagas, CQRS projections, transactional outbox, idempotent consumers, DLQs, or durable workflows.",
+    "argumentHint": "[workflow or consumer]"
+  },
+  "observe": {
+    "description": "Instrument structured JSON logging, OpenTelemetry trace propagation, RED/USE metrics, SLO burn alerts, and liveness/readiness probes.",
+    "argumentHint": "[service or target]"
+  },
+  "harden": {
+    "description": "Make backend services production-ready: outbound timeouts, jittered retries, circuit breakers, rate limits, concurrency locks, and graceful shutdown.",
+    "argumentHint": "[target]"
+  },
+  "optimize": {
+    "description": "Diagnose and fix backend bottlenecks: N+1 queries, EXPLAIN plans, indexes, connection pooling, caching, streaming, and hot paths.",
+    "argumentHint": "[target]"
+  },
+  "distill": {
+    "description": "Strip backend over-engineering: collapse pass-through layers, redundant DTO mappers, premature distribution, unused abstractions, and dead routes.",
+    "argumentHint": "[target]"
+  },
+  "clarify": {
+    "description": "Improve backend DX and operational clarity: actionable RFC 9457 error messages, API spec descriptions, ubiquitous naming, and incident runbooks.",
+    "argumentHint": "[target]"
+  },
+  "polish": {
+    "description": "Final pre-ship backend gate: spec-to-handler parity, HTTP status/header accuracy, transaction rollback coverage, edge tests, and clean detector scan.",
+    "argumentHint": "[target]"
+  }
+}

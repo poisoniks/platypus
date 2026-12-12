@@ -193,6 +193,9 @@ export function normalize(text, { ws, home = os.homedir() }) {
   out = out.replace(/"pid":(\s*)\d+/g, '"pid":$1<PID>');
   out = out.replace(/\(pid \d+\)/g, '(pid <PID>)');
   out = out.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<UUID>');
+  // On Windows, an absolute target_path in YAML frontmatter contains `:` (drive letter)
+  // so the serializer quotes it (`target_path: "<WS>/..."`); POSIX omits the quotes.
+  out = out.replace(/^(target_path:\s*)"(<WS>[^"\n]+)"$/gm, '$1$2');
   if (process.platform === 'win32') {
     const saved = [];
     const save = (m) => {
@@ -200,6 +203,7 @@ export function normalize(text, { ws, home = os.homedir() }) {
       return `<WIN_KEEP_${saved.length - 1}>`;
     };
     out = out.replace(/& '[^'\n]+\.cmd'/g, save);
+    out = out.replace(/"snippet":\s*"(?:[^"\\\n]|\\.)*"/g, save);
     out = out.replace(/(?<=<WS>|<REPO>|<HOME>|<UP_TO_ROOT>|[A-Za-z0-9_.\-\/])\\\\(?=[A-Za-z0-9_.<>\-])/g, '/');
     out = out.replace(/"(?:[^"\\\n]|\\.)*"/g, save);
     out = out.replace(/(?<=<WS>|<REPO>|<HOME>|<UP_TO_ROOT>|[A-Za-z0-9_.\-\/])\\(?=[A-Za-z0-9_.<>\-])/g, '/');

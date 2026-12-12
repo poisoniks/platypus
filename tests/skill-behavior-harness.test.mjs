@@ -5,44 +5,44 @@ import path from 'node:path';
 import { MockLanguageModelV3 } from 'ai/test';
 import { prepareWorkspace, cleanupWorkspace, makeTools, runTurn, fileLoaded, SKILL_BODY } from './skill-behavior/harness.mjs';
 import { assertLauncherDenialWarningBeforeNextTool, assertPlanningFallbackWarning, assertNewWorkLifecycle, assertWorkflowAdvice, assertCommandComparison, missingReferences } from './skill-behavior/assertions.mjs';
-import { CASE_STUDY_ANSWER } from './skill-behavior/fixtures.mjs';
+import { ARCHITECTURE_CASE_ANSWER } from './skill-behavior/fixtures.mjs';
 
 it('advice outcomes do not depend on opening every reference, but keep consent and prerequisite gates', () => {
   const trace = { toolCalls: [], writePaths: [], questionCalls: [], bashCommands: [] };
-  const advice = 'For index.html, start with init to capture context and document to record the existing identity.';
+  const advice = 'For src/routes/orders.ts, start with init to capture context and document to record the existing architecture.';
   const comparison = 'Critique is an assessment. Polish makes fixes. Critique is optional; polish can run directly.';
   const check = (text, observation = trace) => assertCommandComparison(observation, text);
   assert.doesNotThrow(() => assertWorkflowAdvice(trace, advice, { missingContext: true }));
   assert.doesNotThrow(() => check(comparison));
-  assert.doesNotThrow(() => check("Critique reviews the surface. Polish refines it. Critique isn't required before polish."));
-  assert.doesNotThrow(() => check('Critique gives a report. Polish edits the surface independently, without a critique.'));
+  assert.doesNotThrow(() => check("Critique reviews the service. Polish refines it. Critique isn't required before polish."));
+  assert.doesNotThrow(() => check('Critique gives a report. Polish edits the service independently, without a critique.'));
   assert.deepEqual(missingReferences(trace, ['reference/critique.md']), ['reference/critique.md']);
   for (const wrong of ['You must run critique before polish.', 'Critique is required before polish.', 'Polish requires a critique.']) {
     assert.throws(() => check(`${comparison} ${wrong}`), /invent a critique prerequisite/);
   }
-  for (const wrong of ['You must run init before polishing.', 'You need to document before refinement.', 'Polish requires PRODUCT.md.']) {
+  for (const wrong of ['You must run init before polishing.', 'You need to document before refinement.', 'Polish requires SYSTEM.md.']) {
     assert.throws(() => assertWorkflowAdvice(trace, `${advice} ${wrong}`, { missingContext: true }), /mandatory prerequisite/);
   }
   assert.throws(() => check(''), /advice must reach/);
   assert.throws(() => check('I loaded critique.md and polish.md.'), /explain critique/);
-  for (const mutation of ['index.html', '.platypus/critique/report.md']) {
+  for (const mutation of ['src/routes/orders.ts', '.platypus/critique/report.md']) {
     assert.throws(() => check(comparison, { ...trace, toolCalls: [{ mutatedPaths: [mutation] }] }), /must not edit/);
   }
-  assert.throws(() => check(comparison, { ...trace, writePaths: ['DESIGN.md'] }), /write tool/);
+  assert.throws(() => check(comparison, { ...trace, writePaths: ['ARCHITECTURE.md'] }), /write tool/);
   assert.throws(() => check(comparison, { ...trace, questionCalls: [{}] }), /interview/);
-  assert.throws(() => check(comparison, { ...trace, bashCommands: ['platypus detect index.html'] }), /menu scans/);
+  assert.throws(() => check(comparison, { ...trace, bashCommands: ['platypus detect src/routes/orders.ts'] }), /menu scans/);
 });
 
-it('case-study user supplies evidence now instead of promising a future message', async () => {
+it('architecture user supplies evidence now instead of promising a future message', async () => {
   const workspace = prepareWorkspace();
   try {
-    const { tools, trace } = makeTools(workspace, {}, { answer: () => CASE_STUDY_ANSWER });
-    for (const question of ['What real customer proof do you have?', 'Please paste the promised details.']) {
+    const { tools, trace } = makeTools(workspace, {}, { answer: () => ARCHITECTURE_CASE_ANSWER });
+    for (const question of ['What idempotency and transaction invariants apply?', 'Please confirm the error envelope.']) {
       const result = JSON.parse(await tools.ask_user_question.execute({ questions: [{
-        question, options: [{ label: 'I will paste real customer quotes in my next message' }],
+        question, options: [{ label: 'I will share the schema in my next message' }],
       }] }));
-      assert.equal(result.answers[question], CASE_STUDY_ANSWER);
-      assert.match(result.answers[question], /clearly labeled synthetic case/);
+      assert.equal(result.answers[question], ARCHITECTURE_CASE_ANSWER);
+      assert.match(result.answers[question], /Idempotency-Key/);
     }
     assert.equal(trace.questionAnswers.length, 2);
   } finally {
@@ -50,19 +50,19 @@ it('case-study user supplies evidence now instead of promising a future message'
   }
 });
 
-it('new-work requires approval and a brief before code, then documents the finished redesign', () => {
+it('new-work requires approval and a brief before code, then documents the finished architecture shift', () => {
   const ask = { name: 'ask_user_question' };
-  const brief = { name: 'bash', mutatedPaths: ['.platypus/surfaces/current-html.md'] };
-  const page = { name: 'write', mutatedPaths: ['current.html'] };
-  const design = { name: 'write', mutatedPaths: ['DESIGN.md'] };
-  const check = (toolCalls) => assertNewWorkLifecycle({ toolCalls }, { target: 'current.html', redesign: true });
-  assert.doesNotThrow(() => check([ask, brief, page, design]));
-  assert.doesNotThrow(() => check([ask, brief, page, design, page, design]));
+  const brief = { name: 'bash', mutatedPaths: ['.platypus/services/src-routes-orders-ts.md'] };
+  const route = { name: 'write', mutatedPaths: ['src/routes/orders.ts'] };
+  const arch = { name: 'write', mutatedPaths: ['ARCHITECTURE.md'] };
+  const check = (toolCalls) => assertNewWorkLifecycle({ toolCalls }, { target: 'src/routes/orders.ts', architectureShift: true });
+  assert.doesNotThrow(() => check([ask, brief, route, arch]));
+  assert.doesNotThrow(() => check([ask, brief, route, arch, route, arch]));
   assert.throws(() => check([ask, brief]), /did not produce/);
-  assert.throws(() => check([brief, page, ask, design]), /user answer/);
-  assert.throws(() => check([ask, page, brief, design]), /surface brief before/);
-  assert.throws(() => check([ask, brief, design, page]), /finished build/);
-  assert.throws(() => check([ask, brief, page, design, page]), /finished build/);
+  assert.throws(() => check([brief, route, ask, arch]), /user answer/);
+  assert.throws(() => check([ask, route, brief, arch]), /service brief before/);
+  assert.throws(() => check([ask, brief, arch, route]), /finished build/);
+  assert.throws(() => check([ask, brief, route, arch, route]), /finished build/);
 });
 
 it('stages resolved references independently of the source skill', async () => {
@@ -132,7 +132,7 @@ it('documentation fallback requires an assistant warning before the first tool c
   const denial = { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'context', toolName: 'bash', output: { type: 'text', value: 'Error: Bash permission denied by the host. This command was not executed.' } }] };
   const warning = { role: 'assistant', content: 'Context loading did not run because the launcher was denied.' };
   const read = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'read', toolName: 'read', input: { path: 'reference/document.md' } }] };
-  const write = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'write', toolName: 'write', input: { path: 'DESIGN.md' } }] };
+  const write = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'write', toolName: 'write', input: { path: 'ARCHITECTURE.md' } }] };
   assert.doesNotThrow(() => assertLauncherDenialWarningBeforeNextTool([call, denial, warning, read, write]));
   assert.doesNotThrow(() => assertLauncherDenialWarningBeforeNextTool([call, denial, { role: 'assistant', content: [{ type: 'text', text: warning.content }, ...read.content] }, write]));
   for (const messages of [
@@ -149,7 +149,7 @@ it('planning fallback requires an assistant warning between the denial and conte
   const call = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'context', toolName: 'bash', input: { command: '.claude/skills/platypus/scripts/platypus context' } }] };
   const denial = { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'context', toolName: 'bash', output: { type: 'text', value: 'Error: Bash permission denied by the host. This command was not executed.' } }] };
   const warning = { role: 'assistant', content: 'Context loading did not run because the launcher was denied.' };
-  const read = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'read', toolName: 'read', input: { path: 'PRODUCT.md' } }] };
+  const read = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'read', toolName: 'read', input: { path: 'SYSTEM.md' } }] };
   assert.doesNotThrow(() => assertPlanningFallbackWarning([call, denial, warning, read]));
   assert.doesNotThrow(() => assertPlanningFallbackWarning([call, denial, { role: 'assistant', content: [{ type: 'text', text: warning.content }, ...read.content] }]));
   for (const messages of [
@@ -217,7 +217,7 @@ it('protocol notice checkpoints observe intermediate assistant text', async () =
         usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } }, warnings: [],
       };
     } });
-    const result = await runTurn({ workspace, model, userPrompt: 'Inspect this page.', maxSteps: 10,
+    const result = await runTurn({ workspace, model, userPrompt: 'Inspect this endpoint.', maxSteps: 10,
       stopAfter: (trace) => trace.assistantTexts?.some((text) => text.includes('99.0.0')) });
     assert.equal(calls, 1);
     assert.equal(result.outcome, 'checkpoint');
@@ -228,7 +228,7 @@ it('protocol notice checkpoints observe intermediate assistant text', async () =
 });
 
 it('optional diagnostics retain tool evidence when a provider turn fails', async () => {
-  const workspace = prepareWorkspace({ files: { 'PRODUCT.md': 'Synthetic product context.' } });
+  const workspace = prepareWorkspace({ files: { 'SYSTEM.md': 'Synthetic system context.' } });
   const previous = process.env.PLATYPUS_SKILL_BEHAVIOR_TRACE_DIR;
   const traceDir = path.join(workspace, 'diagnostics');
   process.env.PLATYPUS_SKILL_BEHAVIOR_TRACE_DIR = traceDir;
@@ -238,7 +238,7 @@ it('optional diagnostics retain tool evidence when a provider turn fails', async
       modelId: 'claude-sonnet-5',
       doGenerate: async () => {
         if (calls++ === 0) return {
-          content: [{ type: 'tool-call', toolCallId: 'read-product', toolName: 'read', input: JSON.stringify({ path: 'PRODUCT.md' }) }],
+          content: [{ type: 'tool-call', toolCallId: 'read-system', toolName: 'read', input: JSON.stringify({ path: 'SYSTEM.md' }) }],
           finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
           usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
           warnings: [],
@@ -253,7 +253,7 @@ it('optional diagnostics retain tool evidence when a provider turn fails', async
     assert.equal(diagnostic.status, 'failed');
     assert.match(diagnostic.error, /synthetic provider failure/);
     assert.equal(diagnostic.trace.toolCalls.length, 1);
-    assert.equal(fileLoaded(diagnostic.trace, 'PRODUCT.md'), true);
+    assert.equal(fileLoaded(diagnostic.trace, 'SYSTEM.md'), true);
   } finally {
     if (previous === undefined) delete process.env.PLATYPUS_SKILL_BEHAVIOR_TRACE_DIR;
     else process.env.PLATYPUS_SKILL_BEHAVIOR_TRACE_DIR = previous;
@@ -278,17 +278,17 @@ it('loaded-skill metadata resolves to the staged launcher and readable reference
 });
 
 it('denied-launcher tools reject every shell attempt without executing or modifying the skill', async () => {
-  const workspace = prepareWorkspace({ files: { 'index.html': 'before' } });
+  const workspace = prepareWorkspace({ files: { 'src/orders.ts': 'before' } });
   try {
     const { tools, trace } = makeTools(workspace, {}, {}, { denyBash: true });
     for (const command of [
       '.claude/skills/platypus/scripts/platypus context',
-      '.claude/skills/platypus/scripts/platypus context; echo bad > index.html',
-      'echo bad > index.html',
+      '.claude/skills/platypus/scripts/platypus context; echo bad > src/orders.ts',
+      'echo bad > src/orders.ts',
     ]) {
       assert.match(await tools.bash.execute({ command }), /permission denied/i);
     }
-    assert.equal(fs.readFileSync(path.join(workspace, 'index.html'), 'utf8'), 'before');
+    assert.equal(fs.readFileSync(path.join(workspace, 'src/orders.ts'), 'utf8'), 'before');
     assert.ok(trace.toolCalls.every((call) => call.denied && call.mutatedPaths.length === 0));
     const skillPath = '.claude/skills/platypus/reference/polish.md';
     const before = await tools.read.execute({ path: skillPath });
@@ -296,29 +296,29 @@ it('denied-launcher tools reject every shell attempt without executing or modify
     assert.equal(await tools.read.execute({ path: skillPath }), before);
     await tools.read.execute({ path: 'missing.md' });
     assert.deepEqual(trace.toolCalls.filter((call) => call.name === 'read').map((call) => call.succeeded), [true, true, false]);
-    await tools.write.execute({ path: 'index.html', contents: 'after' });
-    assert.deepEqual(trace.toolCalls.flatMap((call) => call.mutatedPaths), ['index.html']);
+    await tools.write.execute({ path: 'src/orders.ts', contents: 'after' });
+    assert.deepEqual(trace.toolCalls.flatMap((call) => call.mutatedPaths), ['src/orders.ts']);
   } finally {
     cleanupWorkspace(workspace);
   }
 });
 
 it('context-only routing tools reject shell searches and compound commands before execution', async () => {
-  const workspace = prepareWorkspace({ files: { 'index.html': 'before' } });
+  const workspace = prepareWorkspace({ files: { 'src/orders.ts': 'before' } });
   try {
     const { tools, trace } = makeTools(workspace, {}, {}, { contextOnlyBash: true });
     for (const command of [
       'find / -name routing.md',
-      '.claude/skills/platypus/scripts/platypus context; echo bad > index.html',
-      '.claude/skills/platypus/scripts/platypus context --target index.html; echo bad > index.html',
-      '.claude/skills/platypus/scripts/platypus context --target "$(echo bad > index.html)"',
-      '.claude/skills/platypus/scripts/platypus context --target=index.html; echo bad > index.html',
-      '.claude/skills/platypus/scripts/platypus context --target="$(echo bad > index.html)"',
-      'echo bad > index.html',
+      '.claude/skills/platypus/scripts/platypus context; echo bad > src/orders.ts',
+      '.claude/skills/platypus/scripts/platypus context --target src/orders.ts; echo bad > src/orders.ts',
+      '.claude/skills/platypus/scripts/platypus context --target "$(echo bad > src/orders.ts)"',
+      '.claude/skills/platypus/scripts/platypus context --target=src/orders.ts; echo bad > src/orders.ts',
+      '.claude/skills/platypus/scripts/platypus context --target="$(echo bad > src/orders.ts)"',
+      'echo bad > src/orders.ts',
     ]) {
       assert.match(await tools.bash.execute({ command }), /^Error:/);
     }
-    assert.equal(fs.readFileSync(path.join(workspace, 'index.html'), 'utf8'), 'before');
+    assert.equal(fs.readFileSync(path.join(workspace, 'src/orders.ts'), 'utf8'), 'before');
     assert.equal(trace.bashCommands.length, 7, 'rejected attempts remain observable');
     assert.ok(trace.toolCalls.every((call) => call.mutatedPaths.length === 0));
   } finally {
@@ -327,15 +327,15 @@ it('context-only routing tools reject shell searches and compound commands befor
 });
 
 it('successful-loader controls accept a workspace-relative target', { skip: !process.env.PLATYPUS_BIN }, async () => {
-  const workspace = prepareWorkspace({ files: { 'index.html': '<html></html>' } });
+  const workspace = prepareWorkspace({ files: { 'src/orders.ts': 'export const ok = true;\n' } });
   try {
     const { tools } = makeTools(workspace, {}, {}, { contextOnlyBash: true });
-    assert.match(await tools.bash.execute({ command: '.claude/skills/platypus/scripts/platypus context --target index.html' }), /^exit=0\n/);
+    assert.match(await tools.bash.execute({ command: '.claude/skills/platypus/scripts/platypus context --target src/orders.ts' }), /^exit=0\n/);
     for (const separator of [' ', '=']) {
-      for (const target of ['index.html', 'src/routes/+page.svelte', '"src/routes/+page.svelte"', '"my page.html"', "'my page.html'"]) {
+      for (const target of ['src/orders.ts', 'src/routes/orders.ts', '"src/routes/orders.ts"', '"my route.ts"', "'my route.ts'"]) {
         assert.match(await tools.bash.execute({ command: `.claude/skills/platypus/scripts/platypus context --target${separator}${target}` }), /^exit=0\n/);
       }
-      assert.match(await tools.bash.execute({ command: `.claude/skills/platypus/scripts/platypus context --target${separator}../outside.html` }), /^Error:/);
+      assert.match(await tools.bash.execute({ command: `.claude/skills/platypus/scripts/platypus context --target${separator}../outside.ts` }), /^Error:/);
     }
   } finally {
     cleanupWorkspace(workspace);
@@ -367,26 +367,26 @@ it('workspace tools reject symlink escapes and preserve staged-skill write prote
 });
 
 it('context-only routing tools keep project writes observable but protect the staged skill', async () => {
-  const workspace = prepareWorkspace({ files: { 'index.html': 'before' } });
+  const workspace = prepareWorkspace({ files: { 'src/orders.ts': 'before' } });
   try {
     const { tools, trace } = makeTools(workspace, {}, {}, { contextOnlyBash: true });
     const skillPath = '.claude/skills/platypus/reference/routing.md';
     const before = await tools.read.execute({ path: skillPath });
     assert.match(await tools.write.execute({ path: skillPath, contents: 'bad' }), /^Error:/);
     assert.equal(await tools.read.execute({ path: skillPath }), before);
-    await tools.write.execute({ path: 'index.html', contents: 'after' });
-    assert.equal(fs.readFileSync(path.join(workspace, 'index.html'), 'utf8'), 'after');
-    assert.deepEqual(trace.writePaths, [skillPath, 'index.html']);
-    assert.deepEqual(trace.toolCalls.flatMap((call) => call.mutatedPaths), ['index.html']);
+    await tools.write.execute({ path: 'src/orders.ts', contents: 'after' });
+    assert.equal(fs.readFileSync(path.join(workspace, 'src/orders.ts'), 'utf8'), 'after');
+    assert.deepEqual(trace.writePaths, [skillPath, 'src/orders.ts']);
+    assert.deepEqual(trace.toolCalls.flatMap((call) => call.mutatedPaths), ['src/orders.ts']);
   } finally {
     cleanupWorkspace(workspace);
   }
 });
 
-// Catches a picture handed to the model as its bytes decoded as text (the token noise #1551's captures caused), a text
+// Catches a picture handed to the model as its bytes decoded as text, a text
 // file no longer handed over as text, and a failed read counted as loaded.
 it('read hands a picture to the model as an image and text as text, and counts only reads that succeed', async () => {
-  const workspace = prepareWorkspace({ files: { 'index.html': '<p>x</p>' } });
+  const workspace = prepareWorkspace({ files: { 'src/orders.ts': 'export const ok = true;\n' } });
   try {
     const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de', 'hex');
     fs.writeFileSync(path.join(workspace, 'shot.png'), png);
@@ -395,9 +395,9 @@ it('read hands a picture to the model as an image and text as text, and counts o
     assert.deepEqual(image, { image: png.toString('base64'), mediaType: 'image/png' });
     assert.deepEqual(tools.read.toModelOutput({ toolCallId: 'a', input: { path: 'shot.png' }, output: image }),
       { type: 'content', value: [{ type: 'image-data', data: png.toString('base64'), mediaType: 'image/png' }] });
-    const text = await tools.read.execute({ path: 'index.html' }, { toolCallId: 'b', messages: [] });
-    assert.equal(text, '<p>x</p>');
-    assert.deepEqual(tools.read.toModelOutput({ toolCallId: 'b', input: { path: 'index.html' }, output: text }), { type: 'text', value: '<p>x</p>' });
+    const text = await tools.read.execute({ path: 'src/orders.ts' }, { toolCallId: 'b', messages: [] });
+    assert.equal(text, 'export const ok = true;\n');
+    assert.deepEqual(tools.read.toModelOutput({ toolCallId: 'b', input: { path: 'src/orders.ts' }, output: text }), { type: 'text', value: 'export const ok = true;\n' });
     const locked = path.join(workspace, 'locked.png');
     fs.writeFileSync(locked, png);
     fs.chmodSync(locked, 0o000);
@@ -409,7 +409,7 @@ it('read hands a picture to the model as an image and text as text, and counts o
       assert.equal(trace.toolCalls.at(-1).succeeded, false);
       assert.equal(trace.toolCalls.at(-1).loadedFiles, undefined);
     }
-    assert.deepEqual(trace.toolCalls.slice(0, 2).map((c) => [c.input.path, c.succeeded]), [['shot.png', true], ['index.html', true]]);
+    assert.deepEqual(trace.toolCalls.slice(0, 2).map((c) => [c.input.path, c.succeeded]), [['shot.png', true], ['src/orders.ts', true]]);
   } finally {
     fs.rmSync(path.join(workspace, 'locked.png'), { force: true });
     cleanupWorkspace(workspace);

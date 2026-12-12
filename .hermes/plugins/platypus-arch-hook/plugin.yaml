@@ -1,0 +1,6 @@
+name: platypus-arch-hook
+version: "0.1.0"
+description: "Runs the Platypus detector on files the agent writes or patches and adds the findings to the tool result, so the model fixes defects on its next step. Before the turn ends, a deeper pass over every file touched in the session hands back whatever is left. It runs only where the platypus skill is installed (the project's .hermes/skills or the Hermes home); set hook.enabled to false in .platypus/config.json to turn it off for a project."
+provides_hooks:
+  - transform_tool_result
+  - pre_verify

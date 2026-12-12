@@ -1,7 +1,0 @@
-{
-  "stdout": "",
-  "stderr": "\n<WS>/src/page.html\n  line 3: [design-system-font] font-family: Verdana is not declared in DESIGN.md typography\n    → A font is used that is not declared in DESIGN.md typography. Use the documented type system or update DESIGN.md if this is an intentional brand addition.\n  line 4: [design-system-font] font-family: Inter is not declared in DESIGN.md typography\n    → A font is used that is not declared in DESIGN.md typography. Use the documented type system or update DESIGN.md if this is an intentional brand addition.\n\n2 anti-patterns found.\n\n── Advisory (not counted as failures) ──\n\n<WS>/src/page.html\n  line 6: [design-system-color] Undocumented color #ff00aa is outside DESIGN.md colors\n    → A literal color is outside the DESIGN.md palette and sidecar tonal ramps. This may be legitimate, but it should be an intentional design-system addition rather than drift.\n\n1 advisory note. Suppress with --no-advisory.\n",
-  "exit": 2,
-  "signal": null,
-  "files": {}
-}

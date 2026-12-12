@@ -4,7 +4,7 @@
   "exit": 0,
   "signal": null,
   "files": {
-    ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreRules\": [\n      \"gradient-text\"\n    ]\n  }\n}\n",
+    ".platypus/config.json": "{\n  \"detector\": {\n    \"ignoreRules\": [\n      \"raw-sql-interpolation\"\n    ]\n  }\n}\n",
     ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/routes/orders.ts\":{\"editCount\":1,\"findings\":[]}}}}}"
   }
 }

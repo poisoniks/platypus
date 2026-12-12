@@ -71,16 +71,11 @@ export function currentDescription() {
 
 export const VARIANTS = {
   current: currentDescription(),
-  // The 118-word description shipped through v4.5 (issue #375 baseline).
-  previous: 'Use when the user wants to design, redesign, shape, critique, audit, polish, clarify, distill, harden, optimize, adapt, animate, colorize, extract, or otherwise improve a frontend interface. Covers websites, landing pages, dashboards, product UI, app shells, components, forms, settings, onboarding, and empty states. Handles UX review, visual hierarchy, information architecture, cognitive load, accessibility, performance, responsive behavior, theming, anti-patterns, typography, fonts, spacing, layout, alignment, color, motion, micro-interactions, UX copy, error states, edge cases, i18n, and reusable design systems or tokens. Also use for bland designs that need to become bolder or more delightful, loud designs that should become quieter, live browser iteration on UI elements, or ambitious visual effects that should feel technically extraordinary. Not for backend-only or non-UI tasks.',
   // The Claude Code build's own description (SKILL.src.md `claude-code-description`), short
   // enough for Claude Code's skill-listing budget (README, "Claude Code's listing budget").
   'claude-code': claudeCodeDescription(),
   // What the model sees when Claude Code cuts the description for budget: the name alone.
   bare: '',
-  // The ~50-word rewrite measured for #375. Kept as the cautionary short form:
-  // it gained the document and native cases but lost core UI asks.
-  short: 'Design, redesign, critique, audit, or polish frontend UI: websites, landing pages, dashboards, app screens, components, and native iOS or Android views. Covers layout, typography, color, motion, UX copy, accessibility, responsive behavior, onboarding, empty states, and documenting design systems (DESIGN.md, tokens). Use when visual or UX quality matters. Not for backend or non-UI work.',
 };
 if (process.env.ACTIVATION_DESCRIPTION_FILE) {
   VARIANTS.file = fs.readFileSync(process.env.ACTIVATION_DESCRIPTION_FILE, 'utf8').trim();
@@ -104,7 +99,7 @@ export function systemPrompt(platypusDescription) {
   // An empty description renders as the bare name, as Claude Code lists a skill it cut for budget.
   const listing = skills.map(([n, d]) => (d ? `- ${n}: ${d}` : `- ${n}`)).join('\n');
   return [
-    'You are a coding agent working in the user\'s repository at /work (a React + Vite web app with src/, a package.json and an api/ folder, unless the request says otherwise).',
+    'You are a coding agent working in the user\'s repository at /work (a TypeScript + Fastify + PostgreSQL backend service with src/, db/, package.json, and openapi.yaml, unless the request says otherwise).',
     'Use the tools available to you to complete the user\'s request.',
     '',
     'Skills are packaged instructions for particular kinds of task. When a task matches one of the skills listed below, call the Skill tool to load it BEFORE doing anything else; its instructions replace your default approach. If no skill fits, just start the work with your other tools.',
@@ -116,8 +111,8 @@ export function systemPrompt(platypusDescription) {
 }
 
 const STUB = {
-  Read: ({ file_path }) => `// ${file_path}\nexport default function Page() {\n  return (<main className="page">\n    <h1>Title</h1>\n    <p>Body copy.</p>\n    <button className="btn">Continue</button>\n  </main>);\n}\n`,
-  Bash: () => 'README.md\napi/\npackage.json\nsrc/\n  components/\n  routes/\n  lib/\n  styles/\n  tokens.css\nvite.config.ts',
+  Read: ({ file_path }) => `// ${file_path}\nexport async function registerRoutes(app: any) {\n  app.get('/v1/orders', async () => []);\n}\n`,
+  Bash: () => 'README.md\ndb/\nopenapi.yaml\npackage.json\nsrc/\n  domain/\n  routes/\n  services/',
 };
 
 // No `execute` on any tool by default, so generateText stops after the first

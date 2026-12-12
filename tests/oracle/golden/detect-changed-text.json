@@ -1,6 +1,6 @@
 {
   "stdout": "",
-  "stderr": "\n<WS>/src/modified.css\n  line 1: [overused-font] font-family: Inter\n    → Inter, Roboto, Fraunces, Geist, Plus Jakarta Sans, and Space Grotesk are used on so many sites they no longer feel distinctive. Each new wave of AI-generated UIs converges on the same handful of faces. Choose a face that gives your interface personality.\n\n1 anti-pattern found.\n",
+  "stderr": "\n<WS>/src/client.py\n  line 4: [missing-outbound-timeout] requests.get(\"https://api.example.com/user\")\n    → HTTP/RPC request omits an explicit `timeout` or `AbortSignal`. Unbounded outbound calls can exhaust worker pools and connection limits.\n\n<WS>/src/modified.ts\n  line 4: [swallowed-error] catch {}\n    → Empty catch/except block or no-op `.catch(() => {})` silently discards failures. Log with context, wrap and rethrow, or explicitly handle the fallback.\n\n2 anti-patterns found.\n",
   "exit": 2,
   "signal": null,
   "files": {}
