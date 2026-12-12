@@ -5,6 +5,6 @@
   "signal": null,
   "files": {
     ".codex/skills/i-platypus/SKILL.md": "---\nname: i-platypus\n---\n",
-    ".codex/skills/shape/SKILL.md": "---\nname: shape\ndescription: \"Plan architecture and design before code. Runs a discovery interview and produces a user-confirmed brief for implementation.\"\nmetadata:\n  argument-hint: \"[feature to shape]\"\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `$platypus shape`.\n\nInvoke $platypus shape, passing along any arguments provided here, and follow its instructions.\n"
+    ".codex/skills/shape/SKILL.md": "---\nname: shape\ndescription: \"Plan backend architecture, API contracts, schema deltas, and failure modes before writing code, returning a user-confirmed service brief.\"\nmetadata:\n  argument-hint: \"[service or feature to shape]\"\n---\n\n<!-- platypus-pinned-skill -->\n\nThis is a pinned shortcut for `$platypus shape`.\n\nInvoke $platypus shape, passing along any arguments provided here, and follow its instructions.\n"
   }
 }

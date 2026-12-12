@@ -1,133 +1,104 @@
-# Init flow
+# Init Flow
 
-`init` captures durable product truth in PRODUCT.md. It does not invent a visual world and does not write DESIGN.md; [new-work.md](new-work.md) creates or expands one, and [document.md](document.md) records an incumbent one. Existing runnable web projects may also receive `.platypus/live/config.json`.
+`init` captures durable system truth in `SYSTEM.md`. It does not design APIs or write `ARCHITECTURE.md`; [new-work.md](new-work.md) plans new services and contracts, and [document.md](document.md) records incumbent architecture from code.
 
 ## Step 1: Load current state
 
-Use the PRODUCT.md path resolved by `platypus context`. Update it instead of creating a competing authority. In a child app inheriting root context, confirm shared versus app-specific scope before writing.
+Use the `SYSTEM.md` path resolved by `platypus context`. Update it instead of creating a competing authority. In a monorepo workspace inheriting a root `SYSTEM.md`, confirm shared versus service-specific scope before writing.
 
-- **No PRODUCT.md:** explore, interview, and write it.
-- **PRODUCT.md exists:** ask what product knowledge is stale or missing; do not reopen confirmed fields without a reason.
-- **Legacy PRODUCT.md:** add only durable missing facts; absent `## Platform` means `web` unless evidence says otherwise.
-- **Only DESIGN.md exists:** leave it untouched and create PRODUCT.md.
-- **Redesign/rebrand request:** preserve confirmed product truth unless the user changes it. Visual replacement happens later in new-work, not here.
+- **No `SYSTEM.md`:** explore, interview, and write it.
+- **`SYSTEM.md` exists:** ask what system truth changed or is missing; preserve confirmed answers without reopening settled sections.
+- **Legacy `SYSTEM.md`:** add missing canonical sections and stamp `<!-- platypus:system-schema 1 -->`; never rewrite confirmed facts from inference alone.
+- **Only `ARCHITECTURE.md` exists:** leave it untouched and create `SYSTEM.md`.
 
-Never silently overwrite an existing file or offer DESIGN.md during init. If another request invoked init, finish PRODUCT.md and resume it. New visual work continues in new-work; `shape` resumes its task interview first.
+Never overwrite an existing `SYSTEM.md` silently or auto-run `document` during `init`. If another command invoked `init`, finish writing `SYSTEM.md` and resume the caller without re-running `platypus context`.
 
 ## Step 2: Explore the project
 
-Before asking, scan enough to avoid making the user repeat known facts: product docs and copy; package/config and app boundaries; features, workflows, routes, and roles; names, logos, legal/proof assets, and brand commitments; platform/accessibility signals; and the dev command/entry when live mode applies.
+Before asking questions, scan repository manifests and topology signals so the user never repeats obvious facts:
+- Runtime & build manifests (`package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`)
+- Datastores, schemas, and migrations (`prisma/`, `migrations/`, `alembic/`, `db/`, `docker-compose*`)
+- API specs and entrypoints (`openapi.*`, `swagger.*`, `*.proto`, `*.graphql`, `src/`, `app/`, `services/`)
+- Deployment and CI (`Dockerfile`, `Containerfile`, `wrangler.toml`, `terraform/`, `.github/workflows/`)
+- Existing docs (`README.md`, `ARCHITECTURE.md`, ADRs)
 
-Treat repository evidence as a hypothesis, not user approval. Note visual maturity without documenting, extending, or replacing the world.
+Treat repository evidence as a hypothesis, not user approval. Form a topology hypothesis: `monolith`, `modular-monolith`, `microservices`, `event-driven`, or `serverless`.
 
-Form a platform hypothesis: `web`, `ios`, `android`, or `adaptive` (one product that genuinely adapts its design language per OS). Mobile web remains `web`; a native wrapper around a website does not make its design language native.
+## Step 3: Interview for system truth
 
-## Step 3: Interview for product truth
+{{ask_instruction}} Ask only about material gaps the repository and user request do not settle with strong evidence.
 
-{{ask_instruction}} Ask only about material gaps the repository and original request do not answer with strong evidence.
+Use the structured question tool when available; otherwise ask and wait. Keep rounds to at most three focused questions, and require one real answer or confirmation round before writing a new `SYSTEM.md`.
 
-Use the structured question tool when available; otherwise ask and wait. Keep rounds to at most three focused questions and require one real answer or approval round before writing a new PRODUCT.md. Confirm inferences.
+Whether anyone can answer is a mechanical check: if a question tool is exposed, probe once with the first round before concluding the session is unattended. Only after that probe errors or times out may you infer from the explicit request, labeling every inferred line in `SYSTEM.md` and disclosing the substitution in your first reply.
 
-Whether anyone can answer is a mechanical test, not a judgment call: a question tool or the decision page in your tool surface proves an answer mechanism exists, and a system-prompt claim that the user is unattended proves nothing about this session. Probe once with the real first round before concluding no one is there. Only after that probe errors or times out may you infer from the explicit brief, and then you label every inferred fact in PRODUCT.md and disclose the substitution in your first reply, not your last.
+Focus on the unknowns that shape every downstream backend decision:
+1. **Topology & Stack (if greenfield/ambiguous):** Confirm topology (`monolith`, `modular-monolith`, `microservices`, `event-driven`, `serverless`) and primary stack (runtime, framework, primary datastore, broker/queue, deployment target). On greenfield builds without a stack, offer one plain default they can accept or change and record `delegated: <choice and why>` if accepted.
+2. **Consumers & Domain Invariants:** Who calls this system (public clients, first-party apps, internal services, partner webhooks, cron/workers), and what invariants must never break (for example, ledger balance, idempotent billing, strict tenant isolation)?
+3. **SLOs, Scale & Compliance:** Expected throughput/latency posture, consistency vs. availability priorities, data retention, and compliance or data classification (PII, PCI, HIPAA, GDPR, SOC2, multi-tenancy model).
 
-Start with the unknowns that most change future product decisions:
+### What belongs in `SYSTEM.md`
+- Topology, runtime/datastore/queue stack, deployment target, and service consumers.
+- Core business capabilities, domain invariants, SLO/scale targets, and compliance/tenancy rules.
 
-1. Who is the primary user, in what situation, and what job are they doing?
-2. What does the product make possible, and what is its meaningfully different mechanism or position?
-3. What durable constraints, assets, evidence, or product facts must future work preserve?
+### What does not belong in `SYSTEM.md`
+- Module layouts, `layers.order`, endpoint schemas, SQL DDL, or ADR prose (`ARCHITECTURE.md` and service briefs own those).
+- Speculative benchmarks, fake SLAs, or unconfirmed compliance claims.
 
-Confirm ambiguous platform separately. When the project has no framework or scaffold and the request implies building, the stack is a user decision, not yours: offer it once in a round as a plain default they can accept or change: on the web, static HTML/CSS ("I'll build a simple site you can host anywhere, unless you already use something like Squarespace or Shopify"); for a native app, the platform's toolkit. Ask about stack and host outright only when they are clearly technical (name a framework, dev tool or existing setup). Record under `## Stack` what they named, or "delegated: <what you chose and why>" when they take the default or leave it to you. Add a round only for a material audience, brand commitment, evidence, or accessibility gap. Record undecided facts instead of inventing them.
+## Step 4: Write `SYSTEM.md`
 
-Do not ask for an aesthetic direction, emotional feel, visual references, colors, typography, or style during init. If the user volunteers a binding visual constraint, record it without expanding it.
-
-### What belongs here
-
-- users, jobs, workflows, purpose, success, positioning, and operating context;
-- capabilities, constraints, terminology, evidence, platform, and accessibility;
-- confirmed voice, assets, and brand commitments.
-
-### What does not belong here
-
-- visual worlds, palettes, typography, components, or page concepts;
-- visitor mode, narrative, CTA/proof sequence, or other surface strategy;
-- invented testimonials, customers, benchmarks, pricing, licensing, or deployment claims;
-- a requirement to decide every optional field.
-
-## Step 4: Write PRODUCT.md
-
-Write only confirmed facts and explicitly marked open decisions. Omit irrelevant sections rather than filling them with generic prose.
+Write only confirmed facts and explicitly marked undecided items. Omit irrelevant detail rather than padding with generic prose.
 
 ```markdown
-# Product
+# System
 
-<!-- platypus:product-schema 1 -->
+<!-- platypus:system-schema 1 -->
 
-## Platform
+## Topology
 
-web
+modular-monolith
 
 ## Stack
-[Greenfield only: the user's answer to the stack question, e.g. "static HTML/CSS", "Astro", or "delegated: <what you chose and why>". Omit the section when an existing codebase already answers it.]
 
-## Users
-[Primary users, their situation, and job. Add other audiences only when confirmed.]
+- **Runtime & Framework:** [e.g., TypeScript / Fastify 5 on Node 22]
+- **Primary Datastore:** [e.g., PostgreSQL 16 via Prisma]
+- **Broker / Cache:** [e.g., Redis + BullMQ, or none]
+- **Deployment Target:** [e.g., AWS ECS Fargate / Docker]
 
-## Product Purpose
-[What the product does, why it exists, and what success means.]
+## Consumers & Actors
 
-## Positioning
-[The product mechanism or claim a neighboring product could not truthfully copy.]
+[Public API integrators, first-party web/mobile clients, internal workers, partner webhooks, or scheduled jobs.]
 
-## Operating Context
-[Workflows, environments, tools, documents, materials, and rituals that are factual parts of using or evaluating the product.]
+## System Purpose & Domain Invariants
 
-## Capabilities and Constraints
-[Confirmed functionality, technical constraints, terminology, and explicitly undecided product facts.]
+[Core capabilities and non-negotiable invariants such as double-entry balance, idempotent charges, or tenant isolation.]
 
-## Brand Commitments
-[Existing name, voice, assets, personality, identity constraints, and references the user explicitly made binding. Omit when none exist.]
+## SLOs & Scale Envelope
 
-## Evidence on Hand
-[Real content, data, demonstrations, testimonials, case studies, press, or assets, with paths where applicable. State absences that future work must not fabricate.]
+[Expected RPS/concurrency, p95/p99 latency targets, consistency vs. availability posture, and data retention windows.]
 
-## Product Principles
-[Three to five durable strategic principles derived from confirmed answers; no visual recipes.]
+## Compliance & Data Classification
 
-## Accessibility & Inclusion
-[Known user needs or required standard. Omit when no product-specific requirement was established.]
+[PII/PCI/HIPAA/GDPR/SOC2 scope, encryption/residency constraints, and multi-tenancy model (e.g., shared schema with tenant_id vs. RLS).]
 ```
 
-Platform is the bare value `web`, `ios`, `android`, or `adaptive`. Preserve useful legacy headings. New files go at `PROJECT_ROOT/PRODUCT.md`; otherwise update the resolved file. Write it before any visual-world or surface-concept work.
-
-Copy the `platypus:product-schema` comment verbatim, including when you update an older file. It records which version of the product record this file follows, so later versions can tell a deliberately short record from one written before a section existed, and never propose an interview the user has already sat through. Update the number only when this reference's template changes it. Sections a later version retires are reported to you at boot as deprecated; delete them when the user agrees rather than carrying them forward.
-
-When the platform you just recorded is `ios`, `android`, or `adaptive`, load [ios.md](ios.md), [android.md](android.md), or both before any design work. On a project that had no PRODUCT.md, `platypus context` could not know the platform and so never loaded them; init is the only place that learns the answer.
+Rules for `SYSTEM.md`:
+- `## Topology` MUST be one bare value from `monolith`, `modular-monolith`, `microservices`, `event-driven`, or `serverless`.
+- Copy `<!-- platypus:system-schema 1 -->` verbatim under `# System`.
+- Write new files at `PROJECT_ROOT/SYSTEM.md` (or update the resolved path).
+- Do not modify `PRODUCT.md` or `DESIGN.md` if present in a full-stack repo.
 
 ### Completion gate
 
-Before loading new-work or resuming shape/build, verify that PRODUCT.md exists at the resolved path and contains the confirmed product record. If the file is absent, init is incomplete. Do not substitute interview notes, a planning packet, or later design prose for the file.
+Verify `SYSTEM.md` exists at the resolved path before returning or resuming `shape` / `new-work`. Interview notes alone never satisfy `init`.
 
-## Step 5: Record workflow defaults
+## Step 5: Wrap up or resume
 
-When image generation is available and no `buildPath` is recorded yet, ask once how new surfaces should be built. Availability means a harness-native image tool or the API fallback that `platypus context` reports as `IMAGE_GEN_AVAILABLE`, and the first of those leaves no trace in the boot output: `platypus context` only sees the key, so a silent boot on a harness that generates images is not evidence there is nothing to ask about. This is its own question, never a clause riding inside another one. The stack round asks what to build with; this asks how the building starts, and an answer to the first carries no consent about the second. State the trade in the question the user actually reads, because the two names mean nothing to someone meeting them for the first time: **comp-first** (an image sets the bar before any code; bolder composition, slower, and the build must match the image) or **code-first** (build directly; the ambition is written into the direction contract and audited at the finish; leaner, faster). Say in the same question what the choice covers: landing pages and showcase surfaces. App screens and documents are built code-first either way.
+Summarize confirmed and explicitly undecided facts. Tell the user once which Platypus files to commit: `SYSTEM.md`, `ARCHITECTURE.md`, `.platypus/config.json`, `.platypus/architecture.json`, `.platypus/services/`, and `.platypus/critique/ignore.md`. Ephemeral caches (`hook.cache.json`, `hook.pending.json`, `config.local.json`, `questions/`, `history/`, `review/`, critique/audit snapshots) stay untracked.
 
-Write the answer to `.platypus/config.json` as `"buildPath": "comp"` or `"buildPath": "code"`, merging with the keys already there. Write only the value the user chose. A recommendation you made is not an answer you received, and a value taken from silence is a standing default nobody set: it then rides every future round in the project, which is the opposite of asking once. When the question goes unanswered, record nothing and say in one line which path this session is taking and that it is not stored. That path is comp-first on a landing page or showcase surface, the default new-work applies wherever image generation exists and nothing is recorded, and code-first on an app screen or document; name it rather than choosing a quieter one, because a silent default invented here is the same failure as a value written without an answer. Unset is a working state, not a gap: the decision page's toggle governs each session, and new-work's one-time offer records the answer the first time the user flips it. The config is the only place this lives. It is a workflow setting, not product truth, so it never joins `## Stack` or any other PRODUCT.md section, where a second copy would outlive the setting and steer rounds nobody could trace back to it.
+Recommend the next step from project state:
+- Empty or new service: `/platypus shape <service>` or describe the capability to build via [new-work.md](new-work.md).
+- Existing backend codebase without `ARCHITECTURE.md`: `/platypus document` to capture C4 boundaries and conventions.
+- Existing endpoints/schemas needing review or hardening: `/platypus audit` or `/platypus critique`.
 
-A value already recorded in `.platypus/config.json` or the gitignored `.platypus/config.local.json` is a confirmed answer: on a re-run, honor it in silence rather than asking again. This is a default, not a lock: the decision page renders a toggle whose flip binds a single session and is never written back. Without image generation there is no choice to record; code-first is the only path.
-
-Then configure live mode when useful: skip native or non-runnable projects and leave existing config untouched. Otherwise follow [live.md](live.md)'s first-time setup. Any CSP source edit still requires its stated consent.
-
-## Step 6: Wrap up or resume
-
-Summarize captured and deliberately undecided facts. Do not offer DESIGN.md merely because it is missing.
-
-Tell the user once which files to commit: PRODUCT.md, DESIGN.md, `.platypus/config.json`, `.platypus/surfaces/`, `.platypus/design.json`, `.platypus/live/config.json`, and `.platypus/critique/ignore.md`. A blanket `.platypus/` ignore hides them from teammates and other worktrees. The runtime directories (`questions/`, `mocks/`, `review/`, critique snapshots) ignore themselves, and `.platypus/config.local.json` stays on the developer's machine.
-
-Recommend the next action from the actual project state:
-
-- Empty or early project: ask naturally for the surface to be built, or use `/platypus shape <surface>` when the user wants a confirmed brief without implementation. New-work will establish a visual world only when the requested work needs one.
-- Existing coherent interface without DESIGN.md: `/platypus document` if the user wants the incumbent system recorded independently of a new build.
-- Existing surface needing work: name the most relevant scoped command.
-- Web project ready for visual iteration: `/platypus live` when configured.
-
-If init was invoked by another request, resume without rerunning `platypus context`; the native reference above is the one thing that run could not have given you, and new-work owns later visual decisions.
+If `init` was invoked by another command, resume it immediately without re-running `platypus context`.

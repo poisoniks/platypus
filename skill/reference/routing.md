@@ -1,24 +1,33 @@
-# Command guidance
+# Command Guidance
 
-## Workflow questions
+## Workflow Questions
 
-Give advice without executing commands; the menu below is only for bare invocations. Consult relevant command references as needed for prerequisites and scope. If the user also requests execution, follow that request.
+Give clear read-only advice without executing commands or editing code. Consult the relevant command playbooks for prerequisites and scope. Only execute if the user explicitly asks you to run a workflow.
 
-## No-argument routing: the context-aware menu
+## No-Argument Routing: The Context-Aware Menu
 
-Read this when the user invokes `{{command_prefix}}platypus` with no argument. They are asking "what should I do?" Make the menu context-aware instead of static.
+Read this when the user invokes `{{command_prefix}}platypus` with no argument. Make the menu context-aware from real project signals rather than printing a static wall of text. **Never auto-run a command; wait for user confirmation.**
 
-Setup has already run `platypus context`. If that reported `NO_PRODUCT_MD`, lead the menu with `/platypus init` (one line on why) and show the rest below; never silently jump into init. Otherwise run `{{scripts_path}}/platypus signals` once, lead with the **2-3 highest-value next commands** (one-line reason each from signals), then show the full menu by category: Build (`shape`, `init`, `document`, `extract`; `craft` deprecated), Evaluate (`critique`, `audit`), Refine (`polish`, `bolder`, `quieter`, `distill`, `harden`, `onboard`), Enhance (`animate`, `colorize`, `typeset`, `layout`, `delight`, `overdrive`), Fix (`clarify`, `adapt`, `optimize`), Iterate (`live`, `generate`). **Never auto-run a command; wait for confirmation.**
+Setup has already run `platypus context`. If that reported `NO_SYSTEM_MD`, lead the menu with `/platypus init` (one line explaining why `SYSTEM.md` matters) and list the categories below without silently jumping into `init`.
 
-Reason over the signals; there is no score to obey:
+Otherwise run `{{scripts_path}}/platypus signals` once, lead with the **2–3 highest-value next commands** (one concrete reason each from signals), then show the full 15-command menu by category:
+- **Plan & Set Up:** `init`, `document`, `shape`, `extract`
+- **Evaluate:** `critique`, `audit`
+- **Build & Domain:** `contract`, `schema`, `orchestrate`, `observe`
+- **Refine & Ship:** `harden`, `optimize`, `distill`, `clarify`, `polish`
 
-- `setup.hasDesign` false while `setup.hasCode` true → `document` (capture the visual system).
-- `critique.latest` is `null` → the project has never been critiqued; for a set-up project with a real surface, offering `/platypus critique <surface>` is a strong default.
-- `critique.latest` with a low `score` or non-zero `p0` / `p1` → `polish` (it reads that snapshot as its backlog and closes it when stale or cleared).
-- `git.changedFiles` pointing at one surface → scope `audit` or `polish` to those files specifically, naming them.
-- `devServer.running` true → `live` is available for in-browser iteration, and `generate` for one-shot variant runs on a named element; if false, don't lead with either. **`live`, `generate`, and the bundled `platypus detect` are web-only.** If `setup.platform` is `ios`, `android`, or `adaptive`, don't lead with any of them; the browser overlay and the HTML rule engine don't apply to native app code.
-- Otherwise group by intent (build new / improve what's there / iterate visually), tailored to the current surface and `setup.platform`.
+Reason over `platypus signals` JSON:
+- `setup.hasArchitecture` false while `setup.hasCode` true -> `document` (capture C4 boundaries, API/data conventions, and `.platypus/architecture.json`).
+- `critique.latest` is `null` on an implemented service -> `critique <target>` (baseline architecture & DX score).
+- `critique.latest` has a low `score` or non-zero `p0` / `p1` -> `polish <target>` (clears the inherited critique backlog).
+- `git.changedFiles` points at specific services, routes, or migrations -> scope `audit`, `polish`, or `harden` directly to those paths.
 
-**If `scan.targets` is non-empty and `setup.platform` is not `ios`/`android`/`adaptive`, run `{{scripts_path}}/platypus detect --json <scan.targets joined by spaces>` once** (the bundled detector over local files: no network, no npx; it reads HTML/CSS, so skip it for native projects). `scan.via` tells you what they are: `git-changes` (the markup/style files in your dirty tree, the most relevant set), `source-dir` (e.g. `src`, `app`), `html`, or `root`. Fold the hits into your picks: many quality / contrast hits → `audit` or `polish`; a specific slop family → the matching command (gradient text or eyebrows → `quieter` / `typeset`, flat or gray palette → `colorize`, and so on). It's a real, current signal that beats guessing. If detect errors or the tree is large and slow, skip it and recommend the user run `audit` themselves; never block the suggestion on it.
+If `scan.targets` is non-empty, run `{{scripts_path}}/platypus detect --json <scan.targets joined by spaces>` once (`scan.via` shows `git-changes`, `source-dir`, or `root`). Fold findings into your 2–3 recommendations by scope:
+- `security` hits (`raw-sql-interpolation`, `hardcoded-secret`, `jwt-unverified-decode`, `permissive-cors-credentials`) -> `audit` or `harden`
+- `data` hits (`query-in-loop`, `unbounded-select`, `unsafe-destructive-migration`, `unindexed-foreign-key`, `float-monetary-column`) -> `schema` or `optimize`
+- `resilience` hits (`missing-outbound-timeout`, `unbounded-retry-loop`, `swallowed-error`, `non-idempotent-webhook-handler`) -> `harden` or `orchestrate`
+- `api` hits (`orm-entity-direct-return`, `inconsistent-error-envelope`, `unpaginated-collection-endpoint`, `exposed-stack-trace`) -> `contract` or `clarify`
+- `observability` hits (`unstructured-console-log`, `logged-sensitive-field`, `missing-health-probe`) -> `observe`
+- `architecture` hits (`layer-boundary-violation`, `god-service-file`, `circular-module-import`, `architecture-token-drift`) -> `critique`, `distill`, or `extract`
 
-Keep it to 2-3 pointed picks with the exact command to type. The menu stays the fallback; the recommendation is the lede.
+If `detect` fails or the tree is huge, skip it and recommend `audit` instead of blocking. Keep the lede to 2–3 pointed picks with exact commands to type.

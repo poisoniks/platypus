@@ -1,6 +1,6 @@
 {
   "stdout": "",
-  "stderr": "Unknown command: doctor\nAvailable commands: init, document, extract, shape, critique, audit, polish, distill, harden, clarify, optimize\n",
+  "stderr": "Unknown command: doctor\nAvailable commands: init, document, shape, extract, critique, audit, contract, schema, orchestrate, observe, harden, optimize, distill, clarify, polish\n",
   "exit": 1,
   "signal": null,
   "files": {}

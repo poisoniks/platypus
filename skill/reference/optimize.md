@@ -1,257 +1,45 @@
-Performance is a feature. Identify the actual bottleneck for THIS interface, fix it, then measure. Don't optimize what isn't slow.
+# Backend Performance & Cost Optimization
 
-## Assess Performance Issues
+Performance work starts with measurement. Profile or inspect `EXPLAIN` plans to find the real bottleneck for THIS service, fix the highest-impact cause, then measure again.
 
-Understand current performance and identify problems:
+## 1. Measure First
 
-1. **Measure current state**:
-   - **Core Web Vitals**: LCP, INP, CLS scores
-   - **Load time**: Time to interactive, first contentful paint
-   - **Bundle size**: JavaScript, CSS, image sizes
-   - **Runtime performance**: Frame rate, memory usage, CPU usage
-   - **Network**: Request count, payload sizes, waterfall
+Collect concrete evidence before touching code:
+- **Database:** Slow query logs, `pg_stat_statements`, and `EXPLAIN (ANALYZE, BUFFERS)` on slow endpoints (look for `Seq Scan`, high `shared read` blocks, nested-loop row explosions, or sort spills).
+- **Application / Runtime:** Endpoint p50/p95/p99 latency breakdown (DB vs. serialization vs. downstream HTTP), event-loop lag, CPU/memory flamegraphs, and GC pauses.
+- **Network & Payloads:** DB round-trips per request, cache hit rates, response payload byte sizes, and external fan-out concurrency.
 
-2. **Identify bottlenecks**:
-   - What's slow? (Initial load? Interactions? Animations?)
-   - What's causing it? (Large images? Expensive JavaScript? Layout thrashing?)
-   - How bad is it? (Perceivable? Annoying? Blocking?)
-   - Who's affected? (All users? Mobile only? Slow connections?)
+Never optimize without a baseline metric or query plan.
 
-Measure before and after. Optimizing without a measurement spends effort on things that do not matter.
+## 2. Database & Query Optimization
 
-## Optimization Strategy
+- **Eliminate N+1 Queries (`query-in-loop`):** Replace queries inside `for`/`map`/`await` loops with SQL `JOIN`s, `WHERE id = ANY($1)` / `IN (...)` batching, ORM eager loading, or request-scoped DataLoaders.
+- **Fix Missing & Misordered Indexes:** Add indexes on FKs (`unindexed-foreign-key`) and match composite index column order to equality predicates before range/sort columns. Use covering (`INCLUDE`) or partial indexes (`WHERE status = 'active'`) to turn table scans into index-only scans.
+- **Bound & Paginate (`unbounded-select`):** Replace `SELECT *` and deep `OFFSET` scans with explicit column projections and keyset/cursor pagination (`WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT $3`).
+- **Batch Writes & Pools:** Batch bulk inserts/upserts instead of single-row round trips; size connection pools appropriately (using PgBouncer/poolers for serverless/high-concurrency fleets) and set `statement_timeout`.
 
-Create systematic improvement plan:
+## 3. Caching & Stampede Prevention
 
-### Loading Performance
+- Add Redis or in-memory read-through caching only after query/index fixes, for genuinely hot, expensive, or read-heavy data.
+- Define an explicit **invalidation strategy** (event-driven invalidation or bounded TTL) and prevent **cache stampedes** with singleflight/request coalescing, jittered TTLs, or stale-while-revalidate.
+- Use HTTP caching headers (`ETag`, `Cache-Control`, `304 Not Modified`) on cacheable read endpoints where safe.
 
-**Optimize Images**:
-- Use modern formats (WebP, AVIF)
-- Proper sizing (don't load 3000px image for 300px display)
-- Lazy loading for below-fold images
-- Responsive images (`srcset`, `picture` element)
-- Compress images (80-85% quality is usually imperceptible)
-- Use CDN for faster delivery
+## 4. Runtime, Async & Serialization Hot Paths
 
-```html
-<img 
-  src="hero.webp"
-  srcset="hero-400.webp 400w, hero-800.webp 800w, hero-1200.webp 1200w"
-  sizes="(max-width: 400px) 400px, (max-width: 800px) 800px, 1200px"
-  alt="Hero image"
-/>
-```
+- **Unblock Async Event Loops (`blocking-io-in-async`):** Move synchronous file reads (`readFileSync`), heavy crypto/hashing, compression, or regex-heavy parsing off request loops into async APIs or worker threads/pools.
+- **Stream Large Payloads:** Stream CSV/NDJSON exports, file uploads, and large proxy responses rather than buffering hundreds of megabytes in heap.
+- **Concurrency & Compression:** Parallelize independent downstream calls with bounded concurrency (`Promise.all` with semaphore/concurrency cap, `asyncio.Semaphore`) and enable `gzip`/`brotli` compression on large JSON responses.
 
-**Reduce JavaScript Bundle**:
-- Code splitting (route-based, component-based)
-- Tree shaking (remove unused code)
-- Remove unused dependencies
-- Lazy load non-critical code
-- Use dynamic imports for large components
-
-```javascript
-// Lazy load heavy component
-const HeavyChart = lazy(() => import('./HeavyChart'));
-```
-
-**Optimize CSS**:
-- Remove unused CSS
-- Critical CSS inline, rest async
-- Minimize CSS files
-- Use CSS containment for independent regions
-
-**Optimize Fonts**:
-- Use `font-display: swap` or `optional`
-- Subset fonts (only characters you need)
-- Preload critical fonts
-- Use system fonts when appropriate
-- Limit font weights loaded
-
-```css
-@font-face {
-  font-family: 'CustomFont';
-  src: url('/fonts/custom.woff2') format('woff2');
-  font-display: swap; /* Show fallback immediately */
-  unicode-range: U+0020-007F; /* Basic Latin only */
-}
-```
-
-**Optimize Loading Strategy**:
-- Critical resources first (async/defer non-critical)
-- Preload critical assets
-- Prefetch likely next pages
-- Service worker for offline/caching
-- HTTP/2 or HTTP/3 for multiplexing
-
-### Rendering Performance
-
-**Avoid Layout Thrashing**:
-```javascript
-// ❌ Bad: Alternating reads and writes (causes reflows)
-elements.forEach(el => {
-  const height = el.offsetHeight; // Read (forces layout)
-  el.style.height = height * 2; // Write
-});
-
-// ✅ Good: Batch reads, then batch writes
-const heights = elements.map(el => el.offsetHeight); // All reads
-elements.forEach((el, i) => {
-  el.style.height = heights[i] * 2; // All writes
-});
-```
-
-**Optimize Rendering**:
-- Use CSS `contain` property for independent regions
-- Minimize DOM depth (flatter is faster)
-- Reduce DOM size (fewer elements)
-- Use `content-visibility: auto` for long lists
-- Virtual scrolling for very long lists (react-window, TanStack Virtual)
-
-**Reduce Paint & Composite**:
-- Use `transform` and `opacity` for reliable movement, but allow blur, filters, masks, clip paths, shadows, and color shifts when they create meaningful polish
-- Avoid casual animation of layout-driving properties (`width`, `height`, `top`, `left`, margins)
-- Use `will-change` sparingly for known expensive operations
-- Bound expensive paint areas for blur/filter/shadow effects (smaller and isolated is faster)
-
-### Animation Performance
-
-**GPU Acceleration**:
-```css
-/* ✅ GPU-accelerated (fast) */
-.animated {
-  transform: translateX(100px);
-  opacity: 0.5;
-}
-
-/* ❌ CPU-bound (slow) */
-.animated {
-  left: 100px;
-  width: 300px;
-}
-```
-
-**Smooth 60fps**:
-- Target 16ms per frame (60fps)
-- Use `requestAnimationFrame` for JS animations
-- Debounce/throttle scroll handlers
-- Use CSS animations when possible
-- Avoid long-running JavaScript during animations
-
-**Intersection Observer**:
-```javascript
-// Efficiently detect when elements enter viewport
-const observer = new IntersectionObserver((entries) => {
-  entries.forEach(entry => {
-    if (entry.isIntersecting) {
-      // Element is visible, lazy load or animate
-    }
-  });
-});
-```
-
-### React/Framework Optimization
-
-**React-specific**:
-- Use `memo()` for expensive components
-- `useMemo()` and `useCallback()` for expensive computations
-- Virtualize long lists
-- Code split routes
-- Avoid inline function creation in render
-- Use React DevTools Profiler
-
-**Framework-agnostic**:
-- Minimize re-renders
-- Debounce expensive operations
-- Memoize computed values
-- Lazy load routes and components
-
-### Network Optimization
-
-**Reduce Requests**:
-- Combine small files
-- Use SVG sprites for icons
-- Inline small critical assets
-- Remove unused third-party scripts
-
-**Optimize APIs**:
-- Use pagination (don't load everything)
-- GraphQL to request only needed fields
-- Response compression (gzip, brotli)
-- HTTP caching headers
-- CDN for static assets
-
-**Optimize for Slow Connections**:
-- Adaptive loading based on connection (navigator.connection)
-- Optimistic UI updates
-- Request prioritization
-- Progressive enhancement
-
-## Core Web Vitals Optimization
-
-### Largest Contentful Paint (LCP < 2.5s)
-- Optimize hero images
-- Inline critical CSS
-- Preload key resources
-- Use CDN
-- Server-side rendering
-
-### Interaction to Next Paint (INP < 200ms)
-- Break up long tasks
-- Defer non-critical JavaScript
-- Use web workers for heavy computation
-- Reduce JavaScript execution time
-
-### Cumulative Layout Shift (CLS < 0.1)
-- Set dimensions on images and videos
-- Don't inject content above existing content
-- Use `aspect-ratio` CSS property
-- Reserve space for ads/embeds
-- Avoid animations that cause layout shifts
-
-```css
-/* Reserve space for image */
-.image-container {
-  aspect-ratio: 16 / 9;
-}
-```
-
-## Performance Monitoring
-
-**Tools to use**:
-- Chrome DevTools (Lighthouse, Performance panel)
-- WebPageTest
-- Core Web Vitals (Chrome UX Report)
-- Bundle analyzers (webpack-bundle-analyzer)
-- Performance monitoring (Sentry, DataDog, New Relic)
-
-**Key metrics**:
-- LCP, INP, CLS (Core Web Vitals; INP replaced FID in March 2024)
-- Time to Interactive (TTI)
-- First Contentful Paint (FCP)
-- Total Blocking Time (TBT)
-- Bundle size
-- Request count
-
-Measure on real devices with real network conditions. Desktop Chrome on a fast connection isn't representative.
-
-**Avoid**:
-- Optimize without measuring (premature optimization)
-- Sacrifice accessibility for performance
-- Break functionality while optimizing
-- Use `will-change` everywhere (creates new layers, uses memory)
-- Lazy load above-fold content
-- Optimize micro-optimizations while ignoring major issues (optimize the biggest bottleneck first)
-- Forget about mobile performance (often slower devices, slower connections)
+**Avoid:**
+- Caching broken N+1 queries instead of fixing the query.
+- Adding speculative indexes on low-cardinality columns or write-heavy tables without checking write amplification.
+- Breaking consistency guarantees or tenant isolation for a micro-optimization.
 
 ## Verify Improvements
 
-Test that optimizations worked:
+Compare before/after numbers under realistic data volume:
+- Query count per request and `EXPLAIN (ANALYZE, BUFFERS)` execution time / buffer reads.
+- p95/p99 latency, memory footprint, and throughput under load.
+- Full test suite passing with zero regressions.
 
-- **Before/after metrics**: Compare Lighthouse scores
-- **Real user monitoring**: Track improvements for real users
-- **Different devices**: Test on low-end Android, not just flagship iPhone
-- **Slow connections**: Throttle to 3G, test experience
-- **No regressions**: Ensure functionality still works
-- **User perception**: Does it *feel* faster?
-
-When the user-facing numbers move, hand off to `{{command_prefix}}platypus polish` for the final pass.
+Hand off to `{{command_prefix}}platypus polish` for the final pre-ship pass when ready.

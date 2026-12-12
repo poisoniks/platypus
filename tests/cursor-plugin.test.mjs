@@ -103,8 +103,10 @@ describe('Cursor native plugin', () => {
     createTransformer(PROVIDERS.cursor)(skills, dist, { skillsVersion: version });
     const output = stageCursorPlugin(repository, dist);
     assert.deepEqual(fs.readdirSync(path.join(output, 'agents')).sort(), [
+      'platypus-data-reviewer.md',
       'platypus-documenter.md',
       'platypus-finish-reviewer.md',
+      'platypus-security-reviewer.md',
     ]);
     let links = 0;
     for (const rel of fs.readdirSync(output, { recursive: true }).filter(file => file.endsWith('.md'))) {

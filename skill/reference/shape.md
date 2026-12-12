@@ -1,59 +1,46 @@
 # Shape
 
-Discover what should be made and how it should work, then return a confirmed design brief without code.
+Discover requirements, boundaries, contracts, and failure modes for a backend service or feature, then return a user-confirmed **Service Brief** without writing implementation code.
 
-## Phase 1: Discovery interview
+## Phase 1: Discovery Interview
 
-Do not write code or choose visual direction yet. When the app cannot run, inspect committed visual-regression goldens or screenshot fixtures against current code/tokens before planning.
+Do not write source code, migrations, or final `ARCHITECTURE.md` edits yet. Inspect `SYSTEM.md`, `ARCHITECTURE.md` (or `{{scripts_path}}/platypus architecture-lookup <term>`), existing routes, schemas, and tests before asking anything.
 
 ### Cadence
 
-- Use the structured question tool when available; otherwise ask and stop.
-- Ask two or three related questions per round, then wait. One round is the default; add a second only when the answers expose a material gap.
-- Do not dump a questionnaire, repeat settled facts, or turn obvious facts into menus. Assert the likely reading and invite correction.
-- A sparse prompt requires at least one answer round. A precise prompt may need only a compact confirmation.
+- Use the structured question tool when available; otherwise ask and wait.
+- Keep rounds to 2–3 focused questions and wait. One round is the default; add a second only if answers expose an unresolved boundary or failure risk.
+- Assert obvious readings from the codebase and invite correction instead of asking a generic questionnaire.
+- A sparse prompt requires at least one answer round; a precise spec may need only a quick confirmation.
 
-### Round 1: purpose, people, and outcome
+### Round 1: Consumers, Mode & Domain Invariants
 
-Choose the two or three questions that most change the result:
+Choose the 2–3 questions that most alter the design:
+- **Caller & Trigger:** Who invokes this capability (external client, internal service, webhook sender, queue/cron), and what is the primary SLA or throughput expectation?
+- **Service Mode:** Is this primarily **`transact`** (ACID writes, idempotency, locking), **`query`** (scalable CQRS/indexed reads, pagination, caching), **`stream`** (async events, outbox, DLQs, replay), or **`contract`** (durable external/BFF API)?
+- **Invariants & Ownership:** Which aggregates or tables own the state, and what business invariant must never break under retries or concurrency?
 
-- What is this surface or feature for, and what problem must it solve?
-- Who specifically reaches it, in what situation and state of mind?
-- What is the primary thing they must understand or do? What would success look like?
-- What is uniquely true here that a neighboring product or generic template could not claim?
+### Round 2: Contract, Data & Failure Boundaries (only if unresolved)
 
-### Round 2: material, behavior, and boundaries
+- **API / Event Shape:** Sync protocol (REST/GraphQL/gRPC) or async topic, versioning, pagination, idempotency key strategy, and error cases.
+- **Schema & Rollout:** New tables/columns/indexes, zero-downtime expand/contract needs, and data retention or PII rules.
+- **Failure Modes & Non-Goals:** Downstream timeouts/circuit breakers, partial-failure compensation, tenant isolation checks, and what must remain untouched.
 
-Run only for material unresolved decisions:
+## Phase 2: Resolve Architectural Fit
 
-- What real content, evidence, data, and assets must the experience carry? What are realistic minimum, typical, and maximum ranges?
-- Which states and transitions matter: first-run, empty, loading, error, success, permissions, overflow, or expert use?
-- What is the intended fidelity, breadth, and interactivity: exploration, production-ready screen, full flow, or broader surface?
-- What must remain untouched? What would make the result feel wrong even if it looked polished?
-- Which platform, framework, performance, accessibility, localization, or delivery constraints are binding?
+Load [new-work.md](new-work.md) and walk **Sections 1–2** only (aligning with incumbent `ARCHITECTURE.md`, `layers.order`, and mode priorities) to confirm the boundary and contract options. Return here before persisting `.platypus/services/` or writing any code.
 
-Never ask for CSS values or canned aesthetic lanes. New-work owns visual-world and concept choices.
+## Phase 3: Write the Service Brief
 
-## Phase 2: Resolve the design direction
+Return the smallest brief that removes implementation ambiguity (5–7 tight sections for complex work; 3–5 bullets when settled):
 
-For new surfaces, brand expansion, or replacement, follow [new-work.md](new-work.md) through visual authority, any world workshop, and concept choice. Reuse discovery, then return before its contract, persistence, or implementation. Inside an established world, use its concept process only when composition or interaction remains materially open.
+1. **Mode & Boundary:** Selected Service Mode (`transact` | `query` | `stream` | `contract`), bounded context, allowed dependencies (`layers.order`), and callers.
+2. **API / Event Contract:** Endpoints/operations/events, validation rules, pagination/limits, idempotency key, and RFC 9457 / error codes.
+3. **Data & Migration Delta:** Tables/collections modified, indexes (including FKs), locking/concurrency strategy, and expand/contract rollout steps.
+4. **Authz & Tenant Isolation:** Required authn mechanism, role/scope checks, and exact tenant/owner enforcement point.
+5. **Resilience & Observability:** Outbound timeouts/retries/DLQs, transaction scope (no external I/O inside tx), structured log fields, and key metrics/alerts.
+6. **Verification & Anti-Goals:** Required unit/integration/rollback tests, what stays untouched, and open decisions the builder must not invent.
 
-## Phase 3: Write the brief
+## Confirm and Stop
 
-Write the smallest useful brief:
-
-1. **Job and audience:** who arrives, their context, need, and visitor mode.
-2. **Outcome and proof:** primary task/action, success, real evidence, and product-specific truth.
-3. **Selected direction:** visual authority, structural/interaction thesis, sequence, focal moment, and implementation consequence.
-4. **Scope and boundaries:** fidelity, breadth, interactivity, named target, what remains untouched, and explicit anti-goals.
-5. **States and ranges:** realistic content/data ranges and material states.
-6. **Interaction and layout:** hierarchy, topology, responsiveness, affordances, feedback, and transitions; intent, not CSS.
-7. **Constraints and open decisions:** platform, delivery, accessibility, localization, reusable components, and choices a builder must not invent.
-
-Use three to five bullets when the task is settled; use the full structure only for ambiguous, multi-screen, or standalone planning. Do not restate the conversation.
-
-## Confirm and stop
-
-Present the brief for explicit confirmation or one correction round, then stop: shape never writes code or a direction contract.
-
-When no human or structured answer mechanism exists, mark assumptions plainly, return the brief, and stop.
+Present the brief for explicit user confirmation or one correction round, then stop. `shape` never writes implementation code. If no human or structured answer mechanism exists, label assumptions plainly and stop.

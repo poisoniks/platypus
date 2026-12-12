@@ -13,8 +13,8 @@ const HARNESS_DIRS: [&str; 20] = [
     ".pi", ".omp", ".opencode", ".kiro", ".rovodev", ".vibe", ".qoder",
 ];
 const CODEX_HARNESSES: [&str; 2] = [".codex", ".agents"];
-pub const VALID_COMMANDS: [&str; 11] = [
-    "init", "document", "extract", "shape", "critique", "audit", "polish", "distill", "harden", "clarify", "optimize",
+pub const VALID_COMMANDS: [&str; 15] = [
+    "init", "document", "shape", "extract", "critique", "audit", "contract", "schema", "orchestrate", "observe", "harden", "optimize", "distill", "clarify", "polish",
 ];
 const PIN_MARKER: &str = "<!-- platypus-pinned-skill -->";
 const OPENCODE_PIN_MARKER: &str = "<!-- platypus-pinned-command -->";

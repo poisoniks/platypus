@@ -1,5 +1,5 @@
 {
-  "stdout": "Usage: platypus pin <pin|unpin> <command>\n\nAvailable commands: init, document, extract, shape, critique, audit, polish, distill, harden, clarify, optimize\n",
+  "stdout": "Usage: platypus pin <pin|unpin> <command>\n\nAvailable commands: init, document, shape, extract, critique, audit, contract, schema, orchestrate, observe, harden, optimize, distill, clarify, polish\n",
   "stderr": "",
   "exit": 1,
   "signal": null,
