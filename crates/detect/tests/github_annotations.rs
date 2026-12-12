@@ -22,8 +22,8 @@ impl RulePack for CannedPack {
     fn check_text(&self, content: &str, file_path: &str, _ext: &str) -> Vec<Finding> {
         let mut out = Vec::new();
         for tag in content.lines() {
-            if let Some(rest) = tag.strip_prefix("<!-- canned:") {
-                let spec = rest.strip_suffix(" -->").unwrap_or(rest).trim();
+            if let Some(rest) = tag.strip_prefix("// canned:") {
+                let spec = rest.trim();
                 let mut parts = spec.splitn(3, '|');
                 let id = parts.next().unwrap_or("");
                 let snip = parts.next().unwrap_or("");
@@ -49,36 +49,38 @@ fn run_with(
     (code, out, err)
 }
 
-fn stage_card_with(dir: &Path, tags: &[&str]) {
+fn stage_service_with(dir: &Path, tags: &[&str]) {
     std::fs::create_dir_all(dir).unwrap();
     let mut body = tags
         .iter()
-        .map(|t| format!("<!-- canned:{t} -->\n"))
+        .map(|t| format!("// canned:{t}\n"))
         .collect::<String>();
     if body.is_empty() {
-        body.push_str("<p>ok</p>\n");
+        body.push_str("export const ok = 1;\n");
     }
-    std::fs::write(dir.join("card.html"), body).unwrap();
+    std::fs::write(dir.join("orders.ts"), body).unwrap();
 }
 
-fn stage_card(dir: &Path) {
-    stage_card_with(dir, &[]);
+fn stage_service(dir: &Path) {
+    stage_service_with(dir, &[]);
 }
 
 #[test]
 fn github_writes_annotations_to_stdout() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-ann-{}", std::process::id()));
-    stage_card_with(&dir, &["side-tab|border-left: 4px|1"]);
+    stage_service_with(&dir, &["swallowed-error|catch (e) {}|1"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "card.html"],
+        &["--no-config", "--github", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
     assert!(err.is_empty(), "{err}");
-    assert!(out.starts_with("::warning file=card.html,line=1,title=Side-tab accent border::"));
-    assert!(out.contains("[side-tab] border-left: 4px%0A"));
+    assert!(out.starts_with(
+        "::warning file=orders.ts,line=1,title=Swallowed exception or rejected promise::"
+    ));
+    assert!(out.contains("[swallowed-error] catch (e) {}%0A"));
     assert!(out.ends_with('\n'));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -86,10 +88,10 @@ fn github_writes_annotations_to_stdout() {
 #[test]
 fn github_conflicts_with_json() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-json-{}", std::process::id()));
-    stage_card(&dir);
+    stage_service(&dir);
     let (code, out, err) = run_with(
         &dir,
-        &["--github", "--json", "card.html"],
+        &["--github", "--json", "orders.ts"],
         None,
         HashMap::new(),
     );
@@ -117,73 +119,83 @@ fn github_help_wins() {
 #[test]
 fn github_quiet_still_annotates() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-quiet-{}", std::process::id()));
-    stage_card_with(&dir, &["side-tab|snip|4"]);
+    stage_service_with(&dir, &["swallowed-error|snip|4"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "--quiet", "card.html"],
+        &["--no-config", "--github", "--quiet", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
     assert!(err.is_empty(), "{err}");
-    assert!(out.contains("::warning file=card.html,line=4,"));
+    assert!(out.contains("::warning file=orders.ts,line=4,"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn github_no_advisory_drops_notices() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-adv-{}", std::process::id()));
-    stage_card_with(&dir, &["side-tab|primary|1", "em-dash-overuse|—|2"]);
+    stage_service_with(
+        &dir,
+        &[
+            "swallowed-error|primary|1",
+            "unstructured-console-log|console.log|2",
+        ],
+    );
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "--no-advisory", "card.html"],
+        &["--no-config", "--github", "--no-advisory", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
     assert!(out.contains("::warning "));
     assert!(!out.contains("::notice "));
-    assert!(!out.contains("em-dash-overuse"));
+    assert!(!out.contains("unstructured-console-log"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn github_advisory_is_notice_and_does_not_fail() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-notice-{}", std::process::id()));
-    stage_card_with(&dir, &["em-dash-overuse|—|2"]);
+    stage_service_with(&dir, &["unstructured-console-log|console.log|2"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "card.html"],
+        &["--no-config", "--github", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 0, "{err}");
-    assert!(out.starts_with("::notice file=card.html,line=2,title=Em-dash overuse::"));
+    assert!(out.starts_with(
+        "::notice file=orders.ts,line=2,title=Unstructured console.log or print in backend code::"
+    ));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn github_error_severity_is_an_error_annotation() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-err-{}", std::process::id()));
-    stage_card_with(&dir, &["script-error|TypeError: x|9"]);
+    stage_service_with(&dir, &["raw-sql-interpolation|SELECT * FROM u|9"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "card.html"],
+        &["--no-config", "--github", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 2, "{err}");
-    assert!(out.starts_with("::error file=card.html,line=9,title=Uncaught script error on load::"));
+    assert!(out.starts_with(
+        "::error file=orders.ts,line=9,title=Raw SQL string interpolation::"
+    ));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn github_clean_scan_is_silent() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-clean-{}", std::process::id()));
-    stage_card(&dir);
+    stage_service(&dir);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--github", "card.html"],
+        &["--no-config", "--github", "orders.ts"],
         None,
         HashMap::new(),
     );
@@ -196,8 +208,8 @@ fn github_clean_scan_is_silent() {
 #[test]
 fn github_workspace_relativizes_nested_cwd() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-ws-{}", std::process::id()));
-    let nested = dir.join("packages").join("web");
-    stage_card_with(&nested, &["side-tab|snip|1"]);
+    let nested = dir.join("packages").join("api");
+    stage_service_with(&nested, &["swallowed-error|snip|1"]);
     let mut env = HashMap::new();
     env.insert(
         "GITHUB_WORKSPACE".into(),
@@ -205,15 +217,12 @@ fn github_workspace_relativizes_nested_cwd() {
     );
     let (code, out, err) = run_with(
         &nested,
-        &["--no-config", "--github", "card.html"],
+        &["--no-config", "--github", "orders.ts"],
         Some(&PACK),
         env,
     );
     assert_eq!(code, 2, "{err}");
-    assert!(
-        out.contains("file=packages/web/card.html"),
-        "{out}"
-    );
+    assert!(out.contains("file=packages/api/orders.ts"), "{out}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -221,7 +230,10 @@ fn github_workspace_relativizes_nested_cwd() {
 fn github_conflicts_with_list_rules() {
     let dir = std::env::temp_dir().join(format!("platypus-gh-list-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for args in [&["--list-rules", "--github"][..], &["--list-rules", "--github", "--json"][..]] {
+    for args in [
+        &["--list-rules", "--github"][..],
+        &["--list-rules", "--github", "--json"][..],
+    ] {
         let (code, out, err) = run_with(&dir, args, None, HashMap::new());
         assert_eq!(code, 1, "{args:?}");
         assert!(out.is_empty(), "{out}");
@@ -233,9 +245,6 @@ fn github_conflicts_with_list_rules() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-// The prompt reads the process's real stdin, so only the suppressed path is
-// driven here; a regression would read stdin (EOF under cargo test < /dev/null
-// or CI) and print the "Found 501 files" banner this test rejects.
 fn run_tty(dir: &Path, args: &[&str]) -> (i32, String, String) {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut io, cap) = Io::captured("", dir.to_path_buf(), HashMap::new());
@@ -250,7 +259,7 @@ fn stage_many(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("platypus-gh-many-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..501 {
-        std::fs::write(dir.join(format!("f{i}.css")), "body { margin: 0; }\n").unwrap();
+        std::fs::write(dir.join(format!("f{i}.ts")), "export const x = 1;\n").unwrap();
     }
     dir
 }

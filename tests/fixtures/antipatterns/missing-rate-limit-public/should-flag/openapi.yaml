@@ -1,0 +1,15 @@
+openapi: 3.1.0
+info:
+  title: Auth API
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      responses:
+        '200':
+          description: OK
+  /login: # expect: missing-rate-limit-public
+    post:
+      responses:
+        '200':
+          description: OK

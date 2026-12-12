@@ -1,74 +1,96 @@
-//! Directory walker and import graph for `platypus detect`.
+//! Directory walker, backend target filtering, and AST import graph for
+//! `platypus detect`.
 
 use once_cell::sync::Lazy;
+use platypus_core::ast::extract_imports;
+use platypus_core::lang::{basename_lower, classify_file, ext_lower, FileKind};
 use regex::Regex;
 
 use crate::config::{match_configured_extension, ExtensionEntry};
 use crate::jsp;
-use crate::util::{ANY, WS};
 
-/// JS `SKIP_DIRS`.
-pub const SKIP_DIRS: &[&str] = &["node_modules", "dist", "build", "__pycache__"];
-/// JS `HIDDEN_SOURCE_DIRS`.
-pub const HIDDEN_SOURCE_DIRS: &[&str] = &[".vitepress", ".vuepress", ".storybook"];
-/// JS `SCANNABLE_EXTENSIONS` (insertion order matters for `resolveImport`).
-pub const SCANNABLE_EXTENSIONS: &[&str] = &[
-    ".html",
-    ".htm",
-    ".css",
-    ".scss",
-    ".sass",
-    ".less",
-    ".jsx",
-    ".tsx",
-    ".js",
-    ".ts",
-    ".mjs",
-    ".cjs",
-    ".vue",
-    ".svelte",
-    ".astro",
-    ".blade.php",
+/// Directories skipped during recursive directory walks and `--changed` scans.
+pub const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "target",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    "coverage",
+    "__tests__",
 ];
 
-/// JS: file-system.mjs#hasScannableExtension
+/// Hidden source directories traversed during walks.
+pub const HIDDEN_SOURCE_DIRS: &[&str] = &[];
+
+/// Code/module extensions used when resolving relative imports.
+pub const RESOLVABLE_CODE_EXTS: &[&str] = &[
+    ".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".py",
+];
+
+/// `.env*` template filenames scanned during directory walks (live `.env` /
+/// `.env.local` are skipped on walks so real credentials are never echoed,
+/// while still scanned if passed explicitly as CLI file targets).
+pub fn is_env_template_basename(base_lower: &str) -> bool {
+    matches!(
+        base_lower,
+        ".env.example" | ".env.sample" | ".env.template" | ".env.defaults" | ".env.dist"
+    )
+}
+
+/// True when `filename` looks like a standard backend test file that should be
+/// skipped on directory walks (unless explicitly passed as a target).
+pub fn is_test_filename(filename: &str) -> bool {
+    let base = basename_lower(filename);
+    if base.contains(".test.") || base.contains(".spec.") {
+        return true;
+    }
+    if base.ends_with(".py") && (base.starts_with("test_") || base.ends_with("_test.py")) {
+        return true;
+    }
+    false
+}
+
+/// Built-in scannable backend files (used during directory walks and `--changed`).
 pub fn has_scannable_extension(filename: &str) -> bool {
     has_scannable_extension_with(filename, &[])
 }
 
-/// Built-in scannable extensions plus configured suffix matches (#822).
+/// Built-in backend target check plus configured `detector.extensions`.
+/// Skips test files and non-template `.env*` files during walks.
 pub fn has_scannable_extension_with(filename: &str, extra_exts: &[ExtensionEntry]) -> bool {
-    let lower = platypus_core::js::to_lower_case(filename);
-    if SCANNABLE_EXTENSIONS.contains(&jsp::extname(&lower).as_str()) {
-        return true;
+    if is_test_filename(filename) {
+        return false;
     }
-    for ext in SCANNABLE_EXTENSIONS {
-        if ext[1..].contains('.') && lower.ends_with(ext) {
-            return true;
-        }
+    let kind = classify_file(filename);
+    match kind {
+        FileKind::Unknown => match_configured_extension(filename, extra_exts).is_some(),
+        FileKind::EnvFile => is_env_template_basename(&basename_lower(filename)),
+        _ => true,
     }
-    match_configured_extension(filename, extra_exts).is_some()
 }
 
-// JS: GENERATED_PATH (case-insensitive). Build output, declaration files,
-// minified bundles, lockfiles and Platypus's own throwaway files under
-// .platypus/: the hook and `detect --changed` skip them.
+/// Generated output, type declarations, minified assets, lockfiles, and `.platypus/`.
 static GENERATED_PATH_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(?:\.generated\.[a-z]+$|\.d\.ts$|\.min\.[a-z]+$|[/\\]node_modules[/\\]|[/\\]generated[/\\]|[/\\](?:dist|build|out|\.next|\.cache|coverage|\.platypus)[/\\]|[/\\]?[^/\\]+\.lock(?:\.json)?$)").unwrap()
+    Regex::new(r"(?i)(?:\.generated\.[a-z]+$|\.d\.ts$|\.min\.[a-z]+$|[/\\]node_modules[/\\]|[/\\]generated[/\\]|[/\\](?:dist|build|out|\.next|\.cache|coverage|\.platypus|\.venv|venv|target)[/\\]|[/\\]?[^/\\]+\.lock(?:\.json)?$)").unwrap()
 });
 
 pub fn is_generated_path(p: &str) -> bool {
     GENERATED_PATH_RE.is_match(p)
 }
 
-/// JS: file-system.mjs#walkDir. Files in `readdirSync` order (the OS order,
-/// which Node does not sort either), recursive; an unreadable dir yields [].
+/// Directory walk collecting all scannable backend files under `dir`.
 pub fn walk_dir(dir: &str) -> Vec<String> {
     walk_dir_reporting(dir, &[], &mut |_, _| {})
 }
 
-/// JS: file-system.mjs#walkDir(dir, onReadError). An unreadable directory is
-/// reported and skipped rather than silently yielding nothing (#711).
+/// Directory walk reporting unreadable directories via `on_read_error`.
 pub fn walk_dir_reporting(
     dir: &str,
     extra_exts: &[ExtensionEntry],
@@ -108,37 +130,63 @@ pub fn walk_dir_reporting(
 
 // ─── Import graph ────────────────────────────────────────────────────────────
 
-static IMPORT_SPECIFIER_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
-    vec![
-        Regex::new(&format!(
-            r#"import{WS}+(?:{ANY}*?from{WS}+)?['"]([^'"]+)['"]"#
-        ))
-        .unwrap(),
-        Regex::new(&format!(
-            r#"@import{WS}+(?:url\({WS}*)?['"]?([^'");{WS_CHARS}]+)['"]?{WS}*\)?"#,
-            WS_CHARS = platypus_core::js::WS_CHARS
-        ))
-        .unwrap(),
-        Regex::new(&format!(r#"@(?:use|forward){WS}+['"]([^'"]+)['"]"#)).unwrap(),
-    ]
-});
+/// Resolve a relative JS/TS or Python import specifier against `file_set`.
+pub fn resolve_import(specifier: &str, from_file: &str, file_set: &[String]) -> Option<String> {
+    let from_dir = jsp::dirname(from_file);
+    let is_py = ext_lower(from_file) == ".py";
 
-/// JS: file-system.mjs#resolveImport
-pub fn resolve_import(specifier: &str, from_dir: &str, file_set: &[String]) -> Option<String> {
+    if is_py {
+        // Handle Python relative imports (`from .b import x`, `from ..pkg.c import y`)
+        let dots = specifier.bytes().take_while(|b| *b == b'.').count();
+        if dots > 0 {
+            let mut dir = from_dir.clone();
+            for _ in 1..dots {
+                dir = jsp::dirname(&dir);
+            }
+            let rest = &specifier[dots..];
+            let rel_path = rest.replace('.', "/");
+            let base = if rel_path.is_empty() {
+                dir
+            } else {
+                jsp::resolve(&dir, &[&rel_path])
+            };
+            let py_file = format!("{base}.py");
+            if let Some(found) = file_set.iter().find(|f| *f == &py_file) {
+                return Some(found.clone());
+            }
+            let init_file = jsp::join(&[&base, "__init__.py"]);
+            if let Some(found) = file_set.iter().find(|f| *f == &init_file) {
+                return Some(found.clone());
+            }
+            return None;
+        }
+        // Absolute package import within scanned tree (e.g. `app.repo`)
+        let rel_path = specifier.replace('.', "/");
+        for candidate in file_set {
+            let norm = jsp::to_posix(candidate);
+            if norm.ends_with(&format!("/{rel_path}.py"))
+                || norm.ends_with(&format!("/{rel_path}/__init__.py"))
+            {
+                return Some(candidate.clone());
+            }
+        }
+        return None;
+    }
+
     if !(specifier.starts_with('.') || specifier.starts_with('/')) {
         return None;
     }
-    let base = jsp::resolve(from_dir, &[specifier]);
+    let base = jsp::resolve(&from_dir, &[specifier]);
     if file_set.iter().any(|f| *f == base) {
         return Some(base);
     }
-    for ext in SCANNABLE_EXTENSIONS {
+    for ext in RESOLVABLE_CODE_EXTS {
         let with_ext = format!("{base}{ext}");
         if file_set.iter().any(|f| *f == with_ext) {
             return Some(with_ext);
         }
     }
-    for ext in SCANNABLE_EXTENSIONS {
+    for ext in RESOLVABLE_CODE_EXTS {
         let index_file = jsp::join(&[&base, &format!("index{ext}")]);
         if file_set.iter().any(|f| *f == index_file) {
             return Some(index_file);
@@ -147,19 +195,31 @@ pub fn resolve_import(specifier: &str, from_dir: &str, file_set: &[String]) -> O
     None
 }
 
-/// JS: file-system.mjs#buildImportGraph. `(file, imports)` pairs in file
-/// order; each import list is insertion-ordered and deduplicated (JS `Set`).
+/// Build `(file, imports)` pairs in file order, deduplicated.
 pub fn build_import_graph(files: &[String]) -> Vec<(String, Vec<String>)> {
     build_import_graph_reporting(files, &mut |_, _| {})
 }
 
-/// JS: file-system.mjs#buildImportGraph(files, onReadError). A file that
-/// cannot be read is reported and left out of the graph; the caller skips it
-/// for the scan too (#711).
+/// Build `(file, imports)` pairs, reporting unreadable files via `on_read_error`.
 pub fn build_import_graph_reporting(
     files: &[String],
     on_read_error: &mut dyn FnMut(&str, &std::io::Error),
 ) -> Vec<(String, Vec<String>)> {
+    build_import_graph_with_lines(files, on_read_error)
+        .into_iter()
+        .map(|(file, edges, _)| {
+            let deps = edges.into_iter().map(|(d, _)| d).collect();
+            (file, deps)
+        })
+        .collect()
+}
+
+/// Build `(file, Vec<(resolved_import, import_line)>, decoded_content)` for
+/// cross-file analysis (`circular-module-import`, `missing-health-probe`, `importedBy`).
+pub fn build_import_graph_with_lines(
+    files: &[String],
+    on_read_error: &mut dyn FnMut(&str, &std::io::Error),
+) -> Vec<(String, Vec<(String, usize)>, String)> {
     let mut graph = Vec::new();
     for file in files {
         let bytes = match std::fs::read(file) {
@@ -169,19 +229,16 @@ pub fn build_import_graph_reporting(
                 continue;
             }
         };
-        let content = String::from_utf8_lossy(&bytes);
-        let dir = jsp::dirname(file);
-        let mut imports: Vec<String> = Vec::new();
-        for pattern in IMPORT_SPECIFIER_PATTERNS.iter() {
-            for m in pattern.captures_iter(&content) {
-                if let Some(resolved) = resolve_import(&m[1], &dir, files) {
-                    if !imports.contains(&resolved) {
-                        imports.push(resolved);
-                    }
+        let content = crate::util::decode_utf8(&bytes);
+        let mut imports: Vec<(String, usize)> = Vec::new();
+        for imp in extract_imports(&content, file) {
+            if let Some(resolved) = resolve_import(&imp.specifier, file, files) {
+                if !imports.iter().any(|(r, _)| r == &resolved) {
+                    imports.push((resolved, imp.line));
                 }
             }
         }
-        graph.push((file.clone(), imports));
+        graph.push((file.clone(), imports, content));
     }
     graph
 }
@@ -191,29 +248,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extensions() {
-        assert!(has_scannable_extension("a.blade.php"));
-        assert!(has_scannable_extension("A.HTML"));
-        assert!(!has_scannable_extension("a.php"));
+    fn extensions_and_filters() {
+        assert!(has_scannable_extension("src/server.ts"));
+        assert!(has_scannable_extension("app/routes.py"));
+        assert!(has_scannable_extension("migrations/001.sql"));
+        assert!(has_scannable_extension("prisma/schema.prisma"));
+        assert!(has_scannable_extension("openapi.yaml"));
+        assert!(has_scannable_extension("Dockerfile"));
+        assert!(has_scannable_extension(".env.example"));
+        // Live .env and test files skipped on directory walk
+        assert!(!has_scannable_extension(".env"));
+        assert!(!has_scannable_extension(".env.local"));
+        assert!(!has_scannable_extension("src/orders.test.ts"));
+        assert!(!has_scannable_extension("tests/test_orders.py"));
+        assert!(!has_scannable_extension("src/Button.tsx"));
+
         let entry = |ext: &str, engine: &str| ExtensionEntry {
             ext: ext.to_string(),
             engine: engine.to_string(),
         };
-        let erb = vec![entry(".html.erb", "text")];
-        assert!(!has_scannable_extension("first.html.erb"));
-        assert!(has_scannable_extension_with("first.html.erb", &erb));
-        assert!(has_scannable_extension_with("A.HTML.ERB", &erb));
-        assert!(!has_scannable_extension_with("notes.txt", &erb));
+        let tsx = vec![entry(".tsx", "text")];
+        assert!(has_scannable_extension_with("src/route.tsx", &tsx));
     }
 
     #[test]
     fn imports() {
         let root = if cfg!(windows) { "C:\\p" } else { "/p" };
-        let a = jsp::join(&[root, "a.tsx"]);
-        let b_index = jsp::join(&[root, "b", "index.css"]);
-        let files = vec![a.clone(), b_index.clone()];
-        assert_eq!(resolve_import("./a", root, &files).as_deref(), Some(a.as_str()));
-        assert_eq!(resolve_import("./b", root, &files).as_deref(), Some(b_index.as_str()));
-        assert_eq!(resolve_import("react", root, &files), None);
+        let a = jsp::join(&[root, "a.ts"]);
+        let b_index = jsp::join(&[root, "b", "index.ts"]);
+        let py_a = jsp::join(&[root, "py_a.py"]);
+        let py_b = jsp::join(&[root, "py_b.py"]);
+        let files = vec![a.clone(), b_index.clone(), py_a.clone(), py_b.clone()];
+        assert_eq!(resolve_import("./a", &b_index, &files), None);
+        assert_eq!(
+            resolve_import("./b", &a, &files).as_deref(),
+            Some(b_index.as_str())
+        );
+        assert_eq!(
+            resolve_import(".py_b", &py_a, &files).as_deref(),
+            Some(py_b.as_str())
+        );
+        assert_eq!(resolve_import("express", &a, &files), None);
     }
 }

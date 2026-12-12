@@ -22,11 +22,11 @@ fn list_rules_prints_the_catalog_on_stdout() {
     let (code, out, err) = run(&["--list-rules"]);
     assert_eq!(code, 0, "{err}");
     assert!(err.is_empty(), "{err}");
-    assert!(out.starts_with("slop\n"));
-    assert!(out.contains("  side-tab\n"));
-    assert!(out.contains("  bounce-easing  (advisory)\n"));
-    assert!(out.contains("\nquality\n"));
-    assert!(out.contains("  low-contrast\n"));
+    assert!(out.starts_with("security\n"));
+    assert!(out.contains("  raw-sql-interpolation\n"));
+    assert!(out.contains("  unstructured-console-log  (advisory)\n"));
+    assert!(out.contains("\nresilience\n"));
+    assert!(out.contains("  swallowed-error\n"));
     assert!(out.ends_with(&format!("\n{n} rules.\n")));
 }
 
@@ -39,7 +39,7 @@ fn list_rules_json_is_an_array() {
     let parsed: Value = serde_json::from_str(out.trim_end()).unwrap();
     let arr = parsed.as_array().expect("array");
     assert_eq!(arr.len(), n);
-    assert_eq!(arr[0]["id"], "side-tab");
+    assert_eq!(arr[0]["id"], "raw-sql-interpolation");
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn list_rules_quiet_prints_ids() {
     assert!(err.is_empty(), "{err}");
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), n);
-    assert_eq!(lines[0], "side-tab");
+    assert_eq!(lines[0], "raw-sql-interpolation");
     assert_eq!(
         *lines.last().unwrap(),
         all_antipatterns().last().unwrap().id
@@ -64,7 +64,7 @@ fn list_rules_help_wins() {
     assert!(err.is_empty(), "{err}");
     assert!(out.starts_with("Usage: platypus detect"));
     assert!(out.contains("--list-rules"));
-    assert!(!out.contains("  side-tab\n"));
+    assert!(!out.contains("  raw-sql-interpolation\n"));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn list_rules_rejects_a_file_target() {
     assert!(out.is_empty(), "{out}");
     assert_eq!(
         err,
-        "Error: --list-rules prints the rule catalog and takes no file, URL, or --cdp scan\n"
+        "Error: --list-rules prints the rule catalog and takes no file or directory target\n"
     );
 }
 
@@ -86,13 +86,13 @@ fn list_rules_rejects_changed() {
 }
 
 #[test]
-fn list_rules_scope_type_drops_unscoped_rules() {
-    let (code, out, err) = run(&["--list-rules", "--quiet", "--scope", "type"]);
+fn list_rules_scope_security_drops_other_scopes() {
+    let (code, out, err) = run(&["--list-rules", "--quiet", "--scope", "security"]);
     assert_eq!(code, 0, "{err}");
     let ids: Vec<&str> = out.lines().collect();
-    assert!(ids.contains(&"overused-font"));
-    assert!(!ids.contains(&"side-tab"));
-    assert!(!ids.contains(&"nested-cards"));
+    assert!(ids.contains(&"raw-sql-interpolation"));
+    assert!(!ids.contains(&"swallowed-error"));
+    assert!(!ids.contains(&"query-in-loop"));
 }
 
 #[test]
@@ -100,7 +100,8 @@ fn list_rules_no_advisory_hides_advisory_ids() {
     let (code, out, err) = run(&["--list-rules", "--quiet", "--no-advisory"]);
     assert_eq!(code, 0, "{err}");
     let ids: Vec<&str> = out.lines().collect();
-    assert!(ids.contains(&"side-tab"));
-    assert!(!ids.contains(&"bounce-easing"));
-    assert!(!ids.contains(&"em-dash-overuse"));
+    assert!(ids.contains(&"raw-sql-interpolation"));
+    assert!(!ids.contains(&"unstructured-console-log"));
+    assert!(!ids.contains(&"god-service-file"));
+    assert!(!ids.contains(&"missing-health-probe"));
 }

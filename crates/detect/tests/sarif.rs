@@ -23,8 +23,8 @@ impl RulePack for CannedPack {
     fn check_text(&self, content: &str, file_path: &str, _ext: &str) -> Vec<Finding> {
         let mut out = Vec::new();
         for tag in content.lines() {
-            if let Some(rest) = tag.strip_prefix("<!-- canned:") {
-                let spec = rest.strip_suffix(" -->").unwrap_or(rest).trim();
+            if let Some(rest) = tag.strip_prefix("// canned:") {
+                let spec = rest.trim();
                 let mut parts = spec.splitn(3, '|');
                 let id = parts.next().unwrap_or("");
                 let snip = parts.next().unwrap_or("");
@@ -50,20 +50,20 @@ fn run_with(
     (code, out, err)
 }
 
-fn stage_card_with(dir: &Path, tags: &[&str]) {
+fn stage_service_with(dir: &Path, tags: &[&str]) {
     std::fs::create_dir_all(dir).unwrap();
     let mut body = tags
         .iter()
-        .map(|t| format!("<!-- canned:{t} -->\n"))
+        .map(|t| format!("// canned:{t}\n"))
         .collect::<String>();
     if body.is_empty() {
-        body.push_str("<p>ok</p>\n");
+        body.push_str("export const ok = 1;\n");
     }
-    std::fs::write(dir.join("card.html"), body).unwrap();
+    std::fs::write(dir.join("orders.ts"), body).unwrap();
 }
 
-fn stage_card(dir: &Path) {
-    stage_card_with(dir, &[]);
+fn stage_service(dir: &Path) {
+    stage_service_with(dir, &[]);
 }
 
 fn sarif(out: &str) -> Value {
@@ -78,10 +78,10 @@ fn temp(tag: &str) -> std::path::PathBuf {
 #[test]
 fn sarif_writes_a_log_to_stdout() {
     let dir = temp("ann");
-    stage_card_with(&dir, &["side-tab|border-left: 4px|1"]);
+    stage_service_with(&dir, &["swallowed-error|catch (e) {}|1"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -102,26 +102,26 @@ fn sarif_writes_a_log_to_stdout() {
         .as_array()
         .unwrap();
     assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0]["id"], "side-tab");
-    assert_eq!(rules[0]["name"], "Side-tab accent border");
+    assert_eq!(rules[0]["id"], "swallowed-error");
+    assert_eq!(rules[0]["name"], "Swallowed exception or rejected promise");
     assert_eq!(
         rules[0]["shortDescription"]["text"],
-        "Side-tab accent border"
+        "Swallowed exception or rejected promise"
     );
     assert!(rules[0]["help"]["text"]
         .as_str()
         .unwrap()
-        .contains("A bar down one side of a rounded box"));
-    assert_eq!(rules[0]["properties"]["category"], "slop");
+        .contains("Empty catch/except block"));
+    assert_eq!(rules[0]["properties"]["category"], "resilience");
     let result = &log["runs"][0]["results"][0];
-    assert_eq!(result["ruleId"], "side-tab");
+    assert_eq!(result["ruleId"], "swallowed-error");
     assert_eq!(result["ruleIndex"], 0);
     assert_eq!(result["level"], "warning");
     let message = result["message"]["text"].as_str().unwrap();
-    assert!(message.starts_with("border-left: 4px\n"), "{message}");
-    assert!(message.contains("A bar down one side of a rounded box"), "{message}");
+    assert!(message.starts_with("catch (e) {}\n"), "{message}");
+    assert!(message.contains("Empty catch/except block"), "{message}");
     let loc = &result["locations"][0]["physicalLocation"];
-    assert_eq!(loc["artifactLocation"]["uri"], "card.html");
+    assert_eq!(loc["artifactLocation"]["uri"], "orders.ts");
     assert_eq!(loc["artifactLocation"]["uriBaseId"], "%SRCROOT%");
     assert_eq!(loc["region"]["startLine"], 1);
     assert!(!out.contains("partialFingerprints"), "{out}");
@@ -131,27 +131,27 @@ fn sarif_writes_a_log_to_stdout() {
 #[test]
 fn sarif_advisory_is_note_and_does_not_fail() {
     let dir = temp("notice");
-    stage_card_with(&dir, &["em-dash-overuse|—|2"]);
+    stage_service_with(&dir, &["unstructured-console-log|console.log|2"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
     assert_eq!(code, 0, "{err}");
     let log = sarif(&out);
     assert_eq!(log["runs"][0]["results"][0]["level"], "note");
-    assert_eq!(log["runs"][0]["results"][0]["ruleId"], "em-dash-overuse");
+    assert_eq!(log["runs"][0]["results"][0]["ruleId"], "unstructured-console-log");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn sarif_error_severity_is_error() {
     let dir = temp("err");
-    stage_card_with(&dir, &["script-error|TypeError: x|9"]);
+    stage_service_with(&dir, &["raw-sql-interpolation|SELECT * FROM u|9"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -168,10 +168,10 @@ fn sarif_error_severity_is_error() {
 #[test]
 fn sarif_omits_start_line_when_the_finding_has_none() {
     let dir = temp("line0");
-    stage_card_with(&dir, &["side-tab|snip|0"]);
+    stage_service_with(&dir, &["swallowed-error|snip|0"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -179,15 +179,15 @@ fn sarif_omits_start_line_when_the_finding_has_none() {
     let log = sarif(&out);
     let phys = &log["runs"][0]["results"][0]["locations"][0]["physicalLocation"];
     assert!(phys.get("region").is_none(), "{phys}");
-    assert_eq!(phys["artifactLocation"]["uri"], "card.html");
+    assert_eq!(phys["artifactLocation"]["uri"], "orders.ts");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn sarif_workspace_relativizes_nested_cwd() {
     let dir = temp("ws");
-    let nested = dir.join("packages").join("web");
-    stage_card_with(&nested, &["side-tab|snip|1"]);
+    let nested = dir.join("packages").join("api");
+    stage_service_with(&nested, &["swallowed-error|snip|1"]);
     let mut env = HashMap::new();
     env.insert(
         "GITHUB_WORKSPACE".into(),
@@ -195,7 +195,7 @@ fn sarif_workspace_relativizes_nested_cwd() {
     );
     let (code, out, err) = run_with(
         &nested,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         Some(&PACK),
         env,
     );
@@ -203,7 +203,7 @@ fn sarif_workspace_relativizes_nested_cwd() {
     let log = sarif(&out);
     assert_eq!(
         log["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
-        "packages/web/card.html"
+        "packages/api/orders.ts"
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -211,10 +211,10 @@ fn sarif_workspace_relativizes_nested_cwd() {
 #[test]
 fn sarif_clean_scan_writes_empty_results() {
     let dir = temp("clean");
-    stage_card(&dir);
+    stage_service(&dir);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html"],
+        &["--no-config", "--sarif", "orders.ts"],
         None,
         HashMap::new(),
     );
@@ -236,7 +236,7 @@ fn sarif_missing_file_exits_1_with_a_log_marked_unsuccessful() {
     std::fs::create_dir_all(&dir).unwrap();
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "missing.html"],
+        &["--no-config", "--sarif", "missing.ts"],
         None,
         HashMap::new(),
     );
@@ -244,7 +244,6 @@ fn sarif_missing_file_exits_1_with_a_log_marked_unsuccessful() {
     assert!(err.contains("cannot access"), "{err}");
     let log = sarif(&out);
     assert!(log["runs"][0]["results"].as_array().unwrap().is_empty());
-    // An empty log from a failed scan is not a clean scan: it says so.
     let inv = &log["runs"][0]["invocations"][0];
     assert_eq!(inv["executionSuccessful"], false, "{inv}");
     assert_eq!(inv["toolExecutionNotifications"][0]["level"], "error");
@@ -254,10 +253,10 @@ fn sarif_missing_file_exits_1_with_a_log_marked_unsuccessful() {
 #[test]
 fn sarif_partial_scan_keeps_exit_1_and_the_finding() {
     let dir = temp("partial");
-    stage_card_with(&dir, &["side-tab|snip|1"]);
+    stage_service_with(&dir, &["swallowed-error|snip|1"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "card.html", "missing.html"],
+        &["--no-config", "--sarif", "orders.ts", "missing.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -275,10 +274,10 @@ fn sarif_partial_scan_keeps_exit_1_and_the_finding() {
 #[test]
 fn sarif_conflicts_with_json() {
     let dir = temp("json");
-    stage_card(&dir);
+    stage_service(&dir);
     let (code, out, err) = run_with(
         &dir,
-        &["--sarif", "--json", "card.html"],
+        &["--sarif", "--json", "orders.ts"],
         None,
         HashMap::new(),
     );
@@ -294,7 +293,7 @@ fn sarif_conflicts_with_github() {
     std::fs::create_dir_all(&dir).unwrap();
     let (code, out, err) = run_with(
         &dir,
-        &["--sarif", "--github", "card.html"],
+        &["--sarif", "--github", "orders.ts"],
         None,
         HashMap::new(),
     );
@@ -343,10 +342,10 @@ fn sarif_help_wins() {
 #[test]
 fn sarif_quiet_still_writes_the_log() {
     let dir = temp("quiet");
-    stage_card_with(&dir, &["side-tab|snip|4"]);
+    stage_service_with(&dir, &["swallowed-error|snip|4"]);
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "--quiet", "card.html"],
+        &["--no-config", "--sarif", "--quiet", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -363,10 +362,16 @@ fn sarif_quiet_still_writes_the_log() {
 #[test]
 fn sarif_no_advisory_drops_notes() {
     let dir = temp("adv");
-    stage_card_with(&dir, &["side-tab|primary|1", "em-dash-overuse|—|2"]);
+    stage_service_with(
+        &dir,
+        &[
+            "swallowed-error|primary|1",
+            "unstructured-console-log|console.log|2",
+        ],
+    );
     let (code, out, err) = run_with(
         &dir,
-        &["--no-config", "--sarif", "--no-advisory", "card.html"],
+        &["--no-config", "--sarif", "--no-advisory", "orders.ts"],
         Some(&PACK),
         HashMap::new(),
     );
@@ -374,13 +379,13 @@ fn sarif_no_advisory_drops_notes() {
     let log = sarif(&out);
     let results = log["runs"][0]["results"].as_array().unwrap();
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0]["ruleId"], "side-tab");
+    assert_eq!(results[0]["ruleId"], "swallowed-error");
     assert_eq!(results[0]["level"], "warning");
     let rules = log["runs"][0]["tool"]["driver"]["rules"]
         .as_array()
         .unwrap();
     assert_eq!(rules.len(), 1);
-    assert!(!out.contains("em-dash-overuse"));
+    assert!(!out.contains("unstructured-console-log"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -399,7 +404,7 @@ fn sarif_skips_the_large_scan_prompt() {
     let dir = temp("many");
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..501 {
-        std::fs::write(dir.join(format!("f{i}.css")), "body { margin: 0; }\n").unwrap();
+        std::fs::write(dir.join(format!("f{i}.ts")), "export const x = 1;\n").unwrap();
     }
     let (code, _out, err) = run_tty(&dir, &["--no-config", "--sarif", "."]);
     assert_eq!(code, 0, "{err}");

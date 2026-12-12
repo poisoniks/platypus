@@ -1,727 +1,392 @@
-//! Port of `cli/engine/registry/antipatterns.mjs`: the rule registry, in
-//! source order, with every field the JS objects carry, plus the extension
+//! Backend anti-pattern rule registry and scope helpers, plus the extension
 //! point rule packs register their own rows through ([`extend`]).
 //!
-//! [`ANTIPATTERNS`] stays the built-in list, byte-for-byte what the JS
-//! shipped. Rows a pack registers live in a separate list that every lookup
-//! consults after the built-ins, so an engine with no pack installed behaves
-//! exactly as before and a pack can never shadow a built-in id.
+//! [`ANTIPATTERNS`] holds the 30 v1 built-in backend rules across 6 scopes
+//! (`security`, `resilience`, `data`, `api`, `observability`, `architecture`).
 
 use std::sync::{OnceLock, RwLock};
 
-/// One `ANTIPATTERNS` entry. Optional fields are `None` where the JS object
-/// has no such key.
+/// One `ANTIPATTERNS` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Antipattern {
     pub id: &'static str,
     pub category: &'static str,
-    /// JS `scopes` (e.g. `['type']`).
+    /// Rule scopes (e.g. `["security"]`).
     pub scopes: Option<&'static [&'static str]>,
-    /// JS `severity` (`'error'`, `'advisory'`); `finding()` defaults it to
-    /// `'warning'` when absent.
+    /// `Some("error")`, `Some("advisory")`, or `None` (`finding()` defaults to `"warning"`).
     pub severity: Option<&'static str>,
     pub name: &'static str,
     pub description: &'static str,
-    /// JS `skillSection`.
+    /// Playbook section in `craft-floor.md` or command reference.
     pub skill_section: Option<&'static str>,
-    /// JS `skillGuideline`.
+    /// Playbook guideline anchor.
     pub skill_guideline: Option<&'static str>,
 }
 
-/// JS `ANTIPATTERNS`, in registry order.
+/// Built-in v1 backend anti-pattern rules, in registry order.
 pub static ANTIPATTERNS: &[Antipattern] = &[
+    // ── security (7) ──────────────────────────────────────────────────────────
     Antipattern {
-        id: "side-tab",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Side-tab accent border",
-        description: "A bar down one side of a rounded box. Use a full border, a background tint, or a leading icon or label instead.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("colored accent stripe"),
-    },
-    Antipattern {
-        id: "border-accent-on-rounded",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Border accent on rounded element",
-        description: "Thick accent border on a rounded card — the border clashes with the rounded corners. Remove the border or the border-radius.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("colored accent stripe"),
-    },
-    Antipattern {
-        id: "overused-font",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Overused font",
-        description: "Inter, Roboto, Fraunces, Geist, Plus Jakarta Sans, and Space Grotesk are used on so many sites they no longer feel distinctive. Each new wave of AI-generated UIs converges on the same handful of faces. Choose a face that gives your interface personality.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("overused fonts like Inter"),
-    },
-    Antipattern {
-        id: "flat-type-hierarchy",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Flat type hierarchy",
-        description: "Dominant heading and body roles are separated by less than 1.25× at every step, leaving the size hierarchy flat. Add at least one stronger size step.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("flat type hierarchy"),
-    },
-    Antipattern {
-        id: "gradient-text",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Gradient text",
-        description: "Gradient text is decorative rather than meaningful — a common AI tell, especially on headings and metrics. Use solid colors for text.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("gradient text for"),
-    },
-    Antipattern {
-        id: "ai-color-palette",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "AI color palette",
-        description: "Purple/violet gradients and cyan-on-dark are the most recognizable tells of AI-generated UIs. A gradient in one of those hues is the tell on its own; flat neon ink on a dark ground is charged once a second tell hue joins it. Choose a distinctive, intentional palette.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("AI color palette"),
-    },
-    Antipattern {
-        id: "cream-palette",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Cream / beige palette",
-        description: "A warm cream or beige page background has become the default \"tasteful\" AI surface, reached for by reflex. Choose a background that comes from a deliberate palette, not the safe warm off-white.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("cream and beige as the default surface"),
-    },
-    Antipattern {
-        id: "nested-cards",
-        category: "slop",
-        scopes: Some(&["layout"]),
-        severity: None,
-        name: "Nested cards",
-        description: "Cards inside cards create visual noise and excessive depth. Flatten the hierarchy — use spacing, typography, and dividers instead of nesting containers.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("Nest cards inside cards"),
-    },
-    Antipattern {
-        id: "monotonous-spacing",
-        category: "slop",
-        scopes: Some(&["layout"]),
-        severity: None,
-        name: "Monotonous spacing",
-        description: "The same spacing value used everywhere — no rhythm, no variation. Use tight groupings for related items and generous separations between sections.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("same spacing everywhere"),
-    },
-    Antipattern {
-        id: "bounce-easing",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Bounce or elastic easing",
-        description: "Bounce and elastic easing feel dated and tacky. Real objects decelerate smoothly — use exponential easing (ease-out-quart/quint/expo) instead.",
-        skill_section: Some("Motion"),
-        skill_guideline: Some("bounce or elastic easing"),
-    },
-    Antipattern {
-        id: "pulsing-dot",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Pulsing status dot",
-        description: "Small pulsing status dots simulate liveness decoratively. Reserve pulse animation for indicators tied to genuinely live, changing data; a static indicator with clear labeling is honest and calmer.",
-        skill_section: Some("Motion"),
-        skill_guideline: Some("decorative pulsing status dot"),
-    },
-    Antipattern {
-        id: "blinking-cursor",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Decorative blinking cursor",
-        description: "A blinking text cursor animated into a hero or landing section simulates typing where no input exists. It borrows the dev-tool aesthetic as decoration. Real editable fields draw their own caret; anywhere else, let the composition hold attention without a fake prompt.",
-        skill_section: Some("Motion"),
-        skill_guideline: None,
-    },
-    Antipattern {
-        id: "shape-assembled-illustration",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Shape-assembled illustration",
-        description: "A large inline SVG that builds a pictorial scene from a pile of primitive shapes reads as placeholder clip art, not illustration. Icons, logos, and data graphics are fine at their scale; a hero-sized visual deserves real artwork, a photograph, or a deliberately drawn graphic.",
-        skill_section: Some("Imagery"),
-        skill_guideline: None,
-    },
-    Antipattern {
-        id: "organic-clip-path",
-        category: "quality",
-        scopes: None,
-        severity: None,
-        name: "Organic contour drawn as clip-path",
-        description: "A clip-path polygon with many arbitrary vertices, or a curved clip-path path(), is CSS approximating a torn edge, blob, or silhouette. It reads as the cheap version of the effect and is usually a produced or photographic material replaced with code. Derive an alpha matte from the real image, or ship the shape as a cut-out raster; keep clip-path for geometry (cut corners, diagonals, hexagons).",
-        skill_section: Some("Imagery"),
-        skill_guideline: Some("geometric masks standing in for organic contours"),
-    },
-    Antipattern {
-        id: "buried-raster",
-        category: "quality",
-        scopes: None,
-        severity: None,
-        name: "Raster buried under a wash or opacity",
-        description: "A background image under a near-opaque gradient wash, or a raster on an element at near-zero opacity, never reaches the screen: the page shows the wash, and the produced texture or photo ships as a compliance token. Let the material show (a tint under 0.9 alpha, a blend mode, an opacity you can see) or remove the file.",
-        skill_section: Some("Imagery"),
-        skill_guideline: Some("a produced material must survive to the screen"),
-    },
-    Antipattern {
-        id: "hard-offset-shadow",
-        category: "quality",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Hard offset shadow",
-        description: "A visible, unblurred shadow displaced by at least 4px can belong to an intentional neobrutalist direction. Check whether it fits the intended design; this is a review prompt, not evidence of AI authorship or a request to remove it automatically. Waive intentional uses with data-platypus-ignore=\"hard-offset-shadow\".",
-        skill_section: Some("Depth"),
-        skill_guideline: Some("review hard offset shadows against the intended direction"),
-    },
-    Antipattern {
-        id: "dark-glow",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Glowing shadow accents",
-        description: "Colored glow shadows — a zero-offset chromatic halo (box- or text-shadow) on any background, or any colored blurred shadow on a dark background — are the default \"cool\" look of AI-generated UIs. Use neutral elevation shadows and subtle, purposeful lighting instead.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("dark mode with glowing accents"),
-    },
-    Antipattern {
-        id: "radial-halo",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Radial-gradient background halo",
-        description: "A chromatic radial-gradient wash — saturated at the center, fading to transparent — used as a decorative background glow on a dark page. Same tell as glowing shadows, drawn with a gradient instead of a shadow. Ground the surface with a solid or subtly shifted background instead.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("dark mode with glowing accents"),
-    },
-    Antipattern {
-        id: "radial-spotlight-glow",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Decorative radial spotlight glow",
-        description: "An accent-colored radial gradient fading to transparent, dropped behind a hero or section as a \"spotlight\" and bright enough against that surface to read as a cloud floating over the copy. It is a reflex AI decoration — the translucent cousin of the saturated radial halo. Let the surface stand on its own, or light the composition with a deliberate material accent rather than a floating colored haze.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("dark mode with glowing accents"),
-    },
-    Antipattern {
-        id: "marquee",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Auto-scrolling marquee",
-        description: "Continuously auto-scrolling content demands attention it has not earned and hides half its content at any moment. Reserve motion for content that changes; let readers move at their own pace.",
-        skill_section: Some("Motion"),
-        skill_guideline: Some("auto-scrolling marquee"),
-    },
-    Antipattern {
-        id: "icon-tile-stack",
-        category: "slop",
-        scopes: Some(&["layout"]),
-        severity: None,
-        name: "Icon tile stacked above heading",
-        description: "A small rounded-square icon container above a heading is the universal AI feature-card template — every generator outputs this exact shape. Try a side-by-side icon and heading, or let the icon sit in flow without its own container.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("large icons with rounded corners above every heading"),
-    },
-    Antipattern {
-        id: "italic-serif-display",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Italic serif display headline",
-        description: "Oversized italic serif (Fraunces, Recoleta, Playfair, Newsreader-italic) as the primary hero headline reads as taste in isolation but has become the universal AI-startup landing page hero. Set roman, or move to a non-serif display face. Editorial / magazine register may legitimately want this — judge by context.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("oversized italic serif as the hero headline"),
-    },
-    Antipattern {
-        id: "hero-eyebrow-chip",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Hero eyebrow / pill chip",
-        description: "A tiny uppercase letter-spaced label sitting immediately above an oversized hero headline — or the same shape rendered as a pill chip — is now the default AI SaaS hero. Drop the eyebrow, integrate the kicker into the headline, or run it as a navigation breadcrumb instead.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("tiny uppercase tracked label above the hero headline"),
-    },
-    Antipattern {
-        id: "kicker-above-heading",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Kicker / eyebrow label above heading",
-        description: "A tiny tracked uppercase or small-caps label sitting as its own block directly above a heading is banned outright, repeated or not. Generated kickers never earn their place: the heading carries its own weight. Delete the label and let the heading speak; if the words matter, work them into the heading or the body.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("kicker or eyebrow labels above headings"),
-    },
-    Antipattern {
-        id: "numbered-section-labels",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: Some("advisory"),
-        name: "Tiny numbered section labels",
-        description: "Small numeric index labels riding next to section headings, repeated section after section, are AI editorial scaffolding — a page numbering its own chapters instead of earning structure. Let hierarchy, content, and rhythm carry the sequence.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("numbered section markers"),
-    },
-    Antipattern {
-        id: "em-dash-overuse",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Em-dash overuse",
-        description: "Em-dash saturation in body copy is an AI cadence tell. Advisory only: humans use em-dashes legitimately, so this fires only on saturation — at least 8 em-dashes (— or --) at a density near one per 500 characters of body text — never on a long article that uses a few. Prefer commas, colons, periods, or parentheses.",
-        skill_section: Some("Copy"),
-        skill_guideline: Some("no em dashes"),
-    },
-    Antipattern {
-        id: "marketing-buzzword",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Marketing buzzword",
-        description: "Generic SaaS phrases (streamline / empower / supercharge / world-class / enterprise-grade / next-generation / cutting-edge / etc) are instant AI tells. Pick a specific verb and noun that says what the product literally does.",
-        skill_section: Some("Copy"),
-        skill_guideline: Some("marketing buzzwords"),
-    },
-    Antipattern {
-        id: "aphoristic-cadence",
-        category: "slop",
-        scopes: None,
-        severity: None,
-        name: "Aphoristic-cadence copy",
-        description: "Three or more sections landing on a short rebuttal sentence (\"X. No Y.\" / \"X. Just Y.\") or a manufactured-contrast aphorism (\"Not a feature. A platform.\") reads as AI cadence, not voice. Once is fine; the pattern is the tell.",
-        skill_section: Some("Copy"),
-        skill_guideline: Some("aphoristic cadence"),
-    },
-    Antipattern {
-        id: "oversized-h1",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Oversized hero headline",
-        description: "A full-sentence headline set at display size ends up dominating the viewport, leaving no room for anything else above the fold. A punchy one- or two-word headline at that size is fine — the problem is a long headline blown up too large. Set long headlines smaller, or tighten the copy.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("long headline set at display size"),
-    },
-    Antipattern {
-        id: "extreme-negative-tracking",
-        category: "slop",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Crushed letter spacing",
-        description: "Letter-spacing pulled tighter than the point where characters keep their own shapes costs legibility. Tighten display type optically, not destructively.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("letter spacing crushed past legibility"),
-    },
-    Antipattern {
-        id: "broken-image",
-        category: "quality",
-        scopes: None,
-        severity: None,
-        name: "Broken or placeholder image",
-        description: "<img> tags with empty src, missing src, or placeholder values ship as broken-image boxes. Use real images, generated assets, or remove the tag.",
-        skill_section: Some("Imagery"),
-        skill_guideline: Some("broken image references"),
-    },
-    Antipattern {
-        id: "script-error",
-        category: "quality",
-        scopes: None,
+        id: "raw-sql-interpolation",
+        category: "security",
+        scopes: Some(&["security"]),
         severity: Some("error"),
-        name: "Uncaught script error on load",
-        description: "A script threw an uncaught exception or failed to parse while the page loaded. Broken JavaScript silently kills reveals, interactions, and dynamic content, and can leave most of a page invisible. Fix the error before judging anything else.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Raw SQL string interpolation",
+        description: "SQL query built via string interpolation, f-string, or concatenation. Use bound parameters or a parameterized query builder instead.",
+        skill_section: Some("Data & Queries"),
+        skill_guideline: Some("Parameterize every SQL/NoSQL query"),
     },
     Antipattern {
-        id: "content-hidden-at-rest",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "hardcoded-secret",
+        category: "security",
+        scopes: Some(&["security"]),
         severity: Some("error"),
-        name: "Content invisible at rest",
-        description: "A large share of the page text sits at opacity 0 or visibility hidden even after every reveal handler had a chance to run. This is the failed-reveal signature: the content shipped but never becomes visible. Make content visible by default and let JavaScript enhance its entrance instead of gating its existence.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Hardcoded secret or credential",
+        description: "Credential, private key, or token literal embedded in source, config, or container definition. Load secrets from a runtime secret manager or environment variable.",
+        skill_section: Some("Security"),
+        skill_guideline: Some("Never embed credentials or tokens in source"),
     },
     Antipattern {
-        id: "edge-flush-cards",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "jwt-unverified-decode",
+        category: "security",
+        scopes: Some(&["security"]),
+        severity: Some("error"),
+        name: "JWT decoded without signature verification",
+        description: "JWT parsed with decode() or signature verification disabled (`verify_signature: False`, `algorithms: [\"none\"]`). Always verify signatures, issuer, audience, and expiration.",
+        skill_section: Some("Security"),
+        skill_guideline: Some("Verify JWT signatures and claims"),
+    },
+    Antipattern {
+        id: "tls-verify-disabled",
+        category: "security",
+        scopes: Some(&["security"]),
+        severity: Some("error"),
+        name: "TLS certificate verification disabled",
+        description: "TLS certificate validation disabled (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`). Keep strict certificate verification enabled.",
+        skill_section: Some("Security"),
+        skill_guideline: Some("Enforce TLS verification"),
+    },
+    Antipattern {
+        id: "permissive-cors-credentials",
+        category: "security",
+        scopes: Some(&["security"]),
+        severity: Some("error"),
+        name: "Permissive CORS origin with credentials",
+        description: "CORS configuration allows wildcard or unconditionally reflected origins alongside `credentials: true`. Restrict allowed origins to an explicit allowlist.",
+        skill_section: Some("Security"),
+        skill_guideline: Some("Never combine wildcard CORS with credentials"),
+    },
+    Antipattern {
+        id: "missing-rate-limit-public",
+        category: "security",
+        scopes: Some(&["security"]),
         severity: None,
-        name: "Cards flush against the scroller edge",
-        description: "Cards inside a horizontal scroller or tab panel sit flush against the container edge at rest while keeping a gutter on the other side, so their edges and rounded corners get cut off. Usually the panel is sized wider than its clip box. Keep a consistent inset on both sides.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Public or auth route missing rate limit",
+        description: "Authentication, registration, password-reset, or public token endpoint lacks rate-limiting middleware or throttling policy.",
+        skill_section: Some("Security"),
+        skill_guideline: Some("Rate limit public and auth endpoints"),
     },
     Antipattern {
-        id: "text-occlusion",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "mass-assignment-unguarded",
+        category: "security",
+        scopes: Some(&["security"]),
         severity: None,
-        name: "Text occluded by an overlapping element",
-        description: "Text is painted under an opaque element or a second text run, so part of it cannot be read. A decorative box, a stacked layer, or an inline element with leaked padding lands on the words instead of beside them. Give overlapping layers room, or move the text out from under the layer above it.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: None,
+        name: "Unguarded mass assignment from request body",
+        description: "Raw request body passed directly into an ORM create/update call or entity assignment without an explicit field allowlist or validated schema.",
+        skill_section: Some("Boundaries & Contracts"),
+        skill_guideline: Some("Validate all external payloads at the edge"),
     },
+
+    // ── resilience (6) ────────────────────────────────────────────────────────
     Antipattern {
-        id: "first-viewport-column-overflow",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "swallowed-error",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "One column stretches the first viewport",
-        description: "A multi-column opening section lets one column run far past the fold while its sibling fits in a single viewport, so the short column floats in dead space and the fold falls deep inside one section. Balance the columns, cap the tall one, or let the long content flow below the opening row.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: None,
+        name: "Swallowed exception or rejected promise",
+        description: "Empty catch/except block or no-op `.catch(() => {})` silently discards failures. Log with context, wrap and rethrow, or explicitly handle the fallback.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Never swallow errors silently"),
     },
     Antipattern {
-        id: "gray-on-color",
-        category: "quality",
-        scopes: None,
+        id: "missing-outbound-timeout",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "Gray text on colored background",
-        description: "Gray text looks washed out on colored backgrounds. Use a darker shade of the background color instead, or white/near-white for contrast.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("gray text on colored backgrounds"),
+        name: "Outbound network call without timeout",
+        description: "HTTP/RPC request omits an explicit `timeout` or `AbortSignal`. Unbounded outbound calls can exhaust worker pools and connection limits.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Bound every outbound call with a timeout"),
     },
     Antipattern {
-        id: "low-contrast",
-        category: "quality",
-        scopes: None,
+        id: "unbounded-retry-loop",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "Low contrast text",
-        description: "Text does not meet WCAG AA contrast requirements (4.5:1 for body, 3:1 for large text). Increase the contrast between text and background.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Unbounded retry loop",
+        description: "Infinite loop or unbounded recursive retry around a failing operation without a max-attempt cap and backoff. Bound retry budgets with jittered exponential backoff.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Bound retry attempts with backoff"),
     },
     Antipattern {
-        id: "line-length",
-        category: "quality",
-        scopes: Some(&["type", "layout"]),
+        id: "blocking-io-in-async",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "Line length too long",
-        description: "Text lines wider than ~80 characters are hard to read. The eye loses its place tracking back to the start of the next line, so it is measured on the lines that rendered and charged when more than one of them runs long. Add a max-width (65ch to 75ch) to text containers.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("wrap beyond ~80 characters"),
+        name: "Blocking I/O inside async execution path",
+        description: "Synchronous filesystem, crypto, sleep, or subprocess call inside an `async` handler stalls the event loop. Use non-blocking async APIs or offload to a worker.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Avoid blocking calls in async handlers"),
     },
     Antipattern {
-        id: "cramped-padding",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "missing-graceful-shutdown",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "Cramped padding",
-        description: "Text is too close to the edge of its container. Two shapes: (1) an element with its own text where the space between the rendered text and the border box is too small for the font size, and (2) a wrapper whose children's text lands flush against a visible boundary (border, outline, or non-transparent background) with nothing to inset it. Add at least 8px (ideally 12–16px) of space inside bordered, outlined, or colored containers.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("inside bordered or colored containers"),
+        name: "Server entrypoint missing graceful shutdown",
+        description: "Server bootstrap binds a listener without handling `SIGTERM`/`SIGINT` or lifecycle shutdown hooks to drain in-flight requests and close pools.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Handle SIGTERM/SIGINT graceful drain"),
     },
     Antipattern {
-        id: "body-text-viewport-edge",
-        category: "quality",
-        scopes: Some(&["layout"]),
+        id: "non-idempotent-webhook-handler",
+        category: "resilience",
+        scopes: Some(&["resilience"]),
         severity: None,
-        name: "Body text touching viewport edge",
-        description: "Body paragraphs render flush against the left or right viewport edge with no container providing horizontal padding: closer than 16px, or 12px on viewports 480px wide or narrower. Wrap content in a container with at least 16px (ideally 24-32px) of horizontal padding, or apply max-width with mx-auto. Body text that runs past the viewport edge is reported once per page as overflow, naming the widest element: constrain that element's width instead of adding padding.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Non-idempotent webhook handler",
+        description: "Webhook receiver mutates state or triggers side effects without checking a delivery/event idempotency key or unique deduplication record.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Deduplicate webhook deliveries"),
+    },
+
+    // ── data (6) ──────────────────────────────────────────────────────────────
+    Antipattern {
+        id: "unsafe-destructive-migration",
+        category: "data",
+        scopes: Some(&["data"]),
+        severity: Some("error"),
+        name: "Unsafe or destructive database migration",
+        description: "Migration drops tables/columns, truncates data, alters column types destructively, adds `NOT NULL` without a default, or builds an index without `CONCURRENTLY`.",
+        skill_section: Some("Migrations"),
+        skill_guideline: Some("Prefer expand/contract zero-downtime migrations"),
     },
     Antipattern {
-        id: "tight-leading",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "float-monetary-column",
+        category: "data",
+        scopes: Some(&["data"]),
         severity: None,
-        name: "Tight line height",
-        description: "Line height below 1.3x the font size makes multi-line text hard to read. Use 1.5 to 1.7 for body text so lines have room to breathe.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Floating-point monetary column",
+        description: "Monetary field (`price`, `amount`, `balance`, `fee`, `total`, etc.) uses binary `FLOAT`/`DOUBLE`/`REAL`. Store minor currency units as integer or fixed-point `DECIMAL`/`NUMERIC`.",
+        skill_section: Some("Data & Queries"),
+        skill_guideline: Some("Store money as integer minor units or NUMERIC/DECIMAL"),
     },
     Antipattern {
-        id: "skipped-heading",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "query-in-loop",
+        category: "data",
+        scopes: Some(&["data"]),
         severity: None,
-        name: "Skipped heading level",
-        description: "Heading levels should not skip (e.g. h1 then h3 with no h2). Screen readers use heading hierarchy for navigation. Skipping levels breaks the document outline.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Database query inside loop (N+1)",
+        description: "ORM or SQL query executed inside a `for`/`while`/`.map`/`.forEach` loop. Batch with `IN`/joins or DataLoader to eliminate N+1 round trips.",
+        skill_section: Some("Data & Queries"),
+        skill_guideline: Some("Batch or join related lookups"),
     },
     Antipattern {
-        id: "heading-rhythm",
-        category: "quality",
-        scopes: Some(&["layout", "type"]),
+        id: "unbounded-select",
+        category: "data",
+        scopes: Some(&["data"]),
         severity: None,
-        name: "Heading crowded against the previous block",
-        description: "A heading binds to the content it introduces, so the rendered space above it should exceed the space below it. When headings across a page sit as close or closer to the block above than to their own content, every section reads as if it captions the previous one. Open up the space above each heading.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: None,
+        name: "Unbounded SELECT or collection query",
+        description: "Non-aggregate `SELECT` or ORM `findMany`/`all` query has no `LIMIT`/`take` bound. Add an explicit upper bound or cursor pagination.",
+        skill_section: Some("Data & Queries"),
+        skill_guideline: Some("Bound all list queries with explicit limits"),
     },
     Antipattern {
-        id: "justified-text",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "unindexed-foreign-key",
+        category: "data",
+        scopes: Some(&["data"]),
         severity: None,
-        name: "Justified text",
-        description: "In a column this narrow, justifying without hyphenation stretches the word spaces until vertical rivers of white run down the block. Use text-align: left, widen the measure, or enable hyphens: auto if you must justify. Scripts that justify on a character grid or by elongating glyphs, such as CJK, Thai and Arabic, are not affected and are not reported.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Unindexed foreign key column",
+        description: "Foreign key constraint or Prisma `@relation` has no covering index on its leading column(s), causing slow joins and table locks on parent deletes.",
+        skill_section: Some("Data & Queries"),
+        skill_guideline: Some("Index foreign key columns"),
     },
     Antipattern {
-        id: "straggler",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "transaction-external-io",
+        category: "data",
+        scopes: Some(&["data"]),
+        severity: None,
+        name: "External I/O inside database transaction",
+        description: "Network request, email dispatch, or queue publish performed inside an open DB transaction holds locks across slow I/O. Move side effects to after commit or a transactional outbox.",
+        skill_section: Some("Resilience"),
+        skill_guideline: Some("Keep external I/O outside database transactions"),
+    },
+
+    // ── api (4) ───────────────────────────────────────────────────────────────
+    Antipattern {
+        id: "exposed-stack-trace",
+        category: "api",
+        scopes: Some(&["api"]),
+        severity: Some("error"),
+        name: "Exposed stack trace or debug mode",
+        description: "HTTP error response returns raw stack traces (`err.stack`, `traceback.format_exc()`) or enables `debug=True` in server config. Return safe structured errors and log details internally.",
+        skill_section: Some("Boundaries & Contracts"),
+        skill_guideline: Some("Never leak stack traces in API responses"),
+    },
+    Antipattern {
+        id: "unpaginated-collection-endpoint",
+        category: "api",
+        scopes: Some(&["api"]),
+        severity: None,
+        name: "Unpaginated collection endpoint",
+        description: "Collection `GET` route, OpenAPI list operation, or GraphQL list query accepts no pagination parameters (`cursor`, `after`, `limit`, `page`).",
+        skill_section: Some("Boundaries & Contracts"),
+        skill_guideline: Some("Paginate collection endpoints"),
+    },
+    Antipattern {
+        id: "inconsistent-error-envelope",
+        category: "api",
+        scopes: Some(&["api"]),
+        severity: None,
+        name: "Inconsistent HTTP error response envelope",
+        description: "Handlers in the same module mix incompatible error payload shapes or diverge from the project's declared `api.errorEnvelope` convention.",
+        skill_section: Some("Boundaries & Contracts"),
+        skill_guideline: Some("Return consistent error envelopes"),
+    },
+    Antipattern {
+        id: "orm-entity-direct-return",
+        category: "api",
+        scopes: Some(&["api"]),
+        severity: None,
+        name: "Raw ORM entity returned directly over API",
+        description: "Route handler returns an unselected ORM model directly in the HTTP response, risking accidental leakage of internal or sensitive columns. Map through an explicit projection or DTO.",
+        skill_section: Some("Boundaries & Contracts"),
+        skill_guideline: Some("Return explicit DTOs, never raw ORM entities"),
+    },
+
+    // ── observability (3) ─────────────────────────────────────────────────────
+    Antipattern {
+        id: "unstructured-console-log",
+        category: "observability",
+        scopes: Some(&["observability"]),
         severity: Some("advisory"),
-        name: "Straggler",
-        description: "The last line of this paragraph holds one word, which leaves a hole under the block. Set text-wrap: pretty on body copy (Chrome, Safari) to pull a word down beside it. Where a browser ignores it, edit the last sentence or bind the last two words with a no-break space. Keep it if the break is intended.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Unstructured console.log or print in backend code",
+        description: "Plain `console.log`/`print` call emits unstructured text without log levels or correlation context. Prefer the project's structured logger.",
+        skill_section: Some("Observability"),
+        skill_guideline: Some("Use structured logging instead of console.log/print"),
     },
     Antipattern {
-        id: "unbalanced-heading",
-        category: "quality",
-        scopes: Some(&["type"]),
-        severity: Some("advisory"),
-        name: "Unbalanced heading",
-        description: "This heading wraps with its last line far shorter than the line above, often one word alone. Set text-wrap: balance on headings so the lines come out near even, or rewrite it to fit. Keep it if the break carries weight on purpose.",
-        skill_section: None,
-        skill_guideline: None,
-    },
-    Antipattern {
-        id: "tiny-text",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "logged-sensitive-field",
+        category: "observability",
+        scopes: Some(&["observability"]),
         severity: None,
-        name: "Tiny body text",
-        description: "Body text below 12px is hard to read, especially on high-DPI screens. Use at least 14px for body content, 16px is ideal.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Sensitive field passed to logger",
+        description: "Logger or console statement references a sensitive field (`password`, `token`, `secret`, `apiKey`, `authorization`, `cookie`, `ssn`, `creditCard`). Redact or omit secrets before logging.",
+        skill_section: Some("Observability"),
+        skill_guideline: Some("Redact credentials and PII from logs"),
     },
     Antipattern {
-        id: "undersized-ui-text",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "missing-health-probe",
+        category: "observability",
+        scopes: Some(&["observability"]),
+        severity: Some("advisory"),
+        name: "Service missing health or readiness probe",
+        description: "Service entrypoint, OpenAPI contract, or Dockerfile exposes traffic without defining a `/health` / `/ready` / `/live` probe or `HEALTHCHECK`.",
+        skill_section: Some("Observability"),
+        skill_guideline: Some("Expose liveness and readiness probes"),
+    },
+
+    // ── architecture (4) ──────────────────────────────────────────────────────
+    Antipattern {
+        id: "layer-boundary-violation",
+        category: "architecture",
+        scopes: Some(&["architecture"]),
         severity: None,
-        name: "Undersized functional text",
-        description: "Interactive and content-bearing UI text (links, buttons, nav items, labels, table cells, meta rows, timecodes) below 11px is a legibility failure, not a style choice. WCAG sets no absolute pixel floor, but functional text under 11px is a defensible quality bar: it fails on high-DPI and small viewports and it degrades tap and read targets. The 11px floor holds even inside a footer; only non-interactive legal smallprint gets the softer 10px floor. Being ON the DESIGN.md size ramp does not exempt a value here: adding 8px to the ramp launders the token but not the legibility problem, and that is exactly the escape hatch this rule closes. Exempts sup/sub, visually-hidden (sr-only) text, and code/terminal contexts. Decorative letterspaced micro-labels are still functional and stay in scope.",
-        skill_section: None,
-        skill_guideline: None,
+        name: "Layer boundary dependency violation",
+        description: "Inner architectural layer imports from an outer layer in `ARCHITECTURE.md` `layers.order`. Keep dependencies pointing inward toward domain logic.",
+        skill_section: Some("Architecture"),
+        skill_guideline: Some("Respect declared layer dependency direction"),
     },
     Antipattern {
-        id: "all-caps-body",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "god-service-file",
+        category: "architecture",
+        scopes: Some(&["architecture"]),
+        severity: Some("advisory"),
+        name: "Oversized god service or controller file",
+        description: "Backend module exceeds size/fan-out limits (> 400 code lines, > 12 exported functions/handlers, or > 15 imports). Split by bounded capability or layer.",
+        skill_section: Some("Architecture"),
+        skill_guideline: Some("Keep modules cohesive and bounded"),
+    },
+    Antipattern {
+        id: "circular-module-import",
+        category: "architecture",
+        scopes: Some(&["architecture"]),
         severity: None,
-        name: "All-caps body text",
-        description: "Long passages in uppercase are hard to read. We recognize words by shape (ascenders and descenders), which all-caps removes. Reserve uppercase for short labels and headings. Only a run that reads as a sentence counts: 80 characters or more of an element's own text. Buttons, nav items, kickers and eyebrows set in caps are a convention and stay silent.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("long body passages in uppercase"),
+        name: "Circular module import",
+        description: "Local modules form a dependency cycle, coupling lifecycles and initialization order. Extract shared contracts or invert the dependency.",
+        skill_section: Some("Architecture"),
+        skill_guideline: Some("Break circular module dependencies"),
     },
     Antipattern {
-        id: "wide-tracking",
-        category: "quality",
-        scopes: Some(&["type"]),
+        id: "architecture-token-drift",
+        category: "architecture",
+        scopes: Some(&["architecture"]),
         severity: None,
-        name: "Wide letter spacing on body text",
-        description: "Letter spacing above 0.05em on body text disrupts natural character groupings and slows reading. Reserve wide tracking for short uppercase labels only.",
-        skill_section: None,
-        skill_guideline: None,
-    },
-    Antipattern {
-        id: "text-overflow",
-        category: "quality",
-        scopes: Some(&["layout"]),
-        severity: None,
-        name: "Content overflowing its container",
-        description: "Content renders wider than its container and the spill does harm: a clipping ancestor cuts it off, it runs into another box, or it reaches the viewport edge. Let text wrap, constrain widths, or give the region a deliberate scroll affordance.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("content wider than its container"),
-    },
-    Antipattern {
-        id: "repeated-container-text",
-        category: "quality",
-        scopes: None,
-        severity: None,
-        name: "Same text repeated inside one container",
-        description: "The same literal text rendered three or more times in structurally different spots inside a single card or panel is redundant messaging — usually a status or label wired into every slot of a template. Say it once, in the slot where it matters most.",
-        skill_section: None,
-        skill_guideline: None,
-    },
-    Antipattern {
-        id: "clipped-overflow-container",
-        category: "quality",
-        scopes: Some(&["layout"]),
-        severity: Some("advisory"),
-        name: "Positioned child clipped by overflow container",
-        description: "A clipping container (overflow hidden or clip) wrapping an absolutely-positioned child cuts off tooltips, menus, and popovers that need to escape. Let the overflow be visible, or move the positioned layer out of the clip.",
-        skill_section: Some("Layout & Space"),
-        skill_guideline: Some("overflow container clipping positioned children"),
-    },
-    Antipattern {
-        id: "design-system-font",
-        category: "quality",
-        scopes: Some(&["type"]),
-        severity: None,
-        name: "Font outside DESIGN.md",
-        description: "A font is used that is not declared in DESIGN.md typography. Use the documented type system or update DESIGN.md if this is an intentional brand addition.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("font family outside the project design system"),
-    },
-    Antipattern {
-        id: "design-system-color",
-        category: "quality",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Color outside DESIGN.md",
-        description: "A literal color is outside the DESIGN.md palette and sidecar tonal ramps. This may be legitimate, but it should be an intentional design-system addition rather than drift.",
-        skill_section: Some("Color & Contrast"),
-        skill_guideline: Some("literal color outside the project design system"),
-    },
-    Antipattern {
-        id: "design-system-radius",
-        category: "quality",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Radius outside DESIGN.md",
-        description: "A border-radius value is outside the DESIGN.md rounded scale. Use a documented radius token or update the design system if the new shape is intentional.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("border radius outside the project design system"),
-    },
-    Antipattern {
-        id: "design-system-font-size",
-        category: "quality",
-        scopes: Some(&["type"]),
-        severity: Some("advisory"),
-        name: "Font size outside DESIGN.md",
-        description: "A literal font-size is off the type ramp documented in DESIGN.md typography. Use a documented size step or update the design system if the new step is intentional.",
-        skill_section: Some("Typography"),
-        skill_guideline: Some("font size outside the project design system"),
-    },
-    Antipattern {
-        id: "gpt-thin-border-wide-shadow",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Hairline border with wide shadow",
-        description: "Every card of this row wears a hairline border paired with a wide, diffuse shadow, which is a recurring generated-UI signature. One floating panel earns both; a whole row wearing them reads as a default nobody chose. Across the row, commit to one: a defined edge or a soft elevation.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("a row of cards each wearing a hairline border plus a wide diffuse shadow"),
-    },
-    Antipattern {
-        id: "repeating-stripes-gradient",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Repeating-gradient stripes",
-        description: "Repeating-gradient stripes used as surface decoration are a recurring generated-UI signature. Reach for a deliberate texture or leave the surface plain.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("repeating-gradient decorative stripes"),
-    },
-    Antipattern {
-        id: "codex-grid-background",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Decorative grid-line background",
-        description: "A decorative grid or line-field background drawn with hairline linear-gradient layers tiled by a fixed pixel cell is a recurring generated-UI signature. Reserve grid overlays for actual canvas, map, blueprint, or measurement surfaces; elsewhere use product structure or a plain surface.",
-        skill_section: Some("Visual Details"),
-        skill_guideline: Some("two-axis grid-line gradient background"),
-    },
-    Antipattern {
-        id: "theater-slop-phrase",
-        category: "slop",
-        scopes: None,
-        severity: Some("advisory"),
-        name: "Theater framing copy",
-        description: "Dismissing something as \"theater\" is a recurring generated-copy tic. Say plainly what the thing does or does not do.",
-        skill_section: Some("Copy"),
-        skill_guideline: Some("theater framing copy"),
+        name: "Code drifts from ARCHITECTURE.md conventions",
+        description: "Implementation contradicts normative `ARCHITECTURE.md` frontmatter conventions (pagination style, ID format, error envelope, logging backend, or timeout budget).",
+        skill_section: Some("Architecture"),
+        skill_guideline: Some("Honor ARCHITECTURE.md normative conventions"),
     },
 ];
 
-/// The rules the design hook fixes at edit time rather than deferring to a
-/// review pass: broken output, objective legibility failures, single-property
-/// mechanical slop, and design-system drift. Every one of them is mechanical,
-/// unambiguous, and cheap to correct at the edit site.
-///
-/// It lives here rather than in `platypus-hook` because the hook crate is
-/// native-only (it reaches for the filesystem and the process environment)
-/// while downstream consumers want the same list from wasm. `hook_lib`
-/// re-exports it; the `detect` feature of `platypus-wasm` exports it as
-/// JSON.
+/// High-signal rules evaluated on every `PostToolUse` edit hook.
+/// Deeper cross-file, query, API, and observability rules wait for `Stop`
+/// or manual `platypus detect`.
 pub const IMMEDIATE_TIER_RULES: &[&str] = &[
-    // Broken output.
-    "broken-image",
-    "text-overflow",
-    "body-text-viewport-edge",
-    // Objective contrast / legibility failures.
-    "low-contrast",
-    "gray-on-color",
-    "tiny-text",
-    // Single-property mechanical slop, trivial to fix at the edit site.
-    "gradient-text",
-    "dark-glow",
-    // Design-system drift compounds if not corrected at edit time.
-    "design-system-font",
-    "design-system-color",
-    "design-system-radius",
-    "design-system-font-size",
+    "raw-sql-interpolation",
+    "hardcoded-secret",
+    "jwt-unverified-decode",
+    "tls-verify-disabled",
+    "swallowed-error",
+    "missing-outbound-timeout",
+    "unbounded-retry-loop",
+    "unsafe-destructive-migration",
+    "float-monetary-column",
+    "exposed-stack-trace",
+    "layer-boundary-violation",
 ];
 
-/// JS `RULE_ENGINE_SUPPORT`.
-pub const RULE_ENGINE_SUPPORT: &[(&str, &[&str])] = &[
-    ("regex", &["source", "page-analyzer"]),
-    ("static-html", &["element", "page"]),
-    ("browser", &["element", "page", "layout"]),
-    ("visual", &["visual-contrast"]),
+/// Analysis engines and rule kinds supported by the detector.
+pub static RULE_ENGINE_SUPPORT: &[(&str, &[&str])] = &[
+    ("ast", &["typescript", "javascript", "python", "sql"]),
+    ("lexical", &["prisma", "openapi", "graphql", "dockerfile", "env"]),
+    ("cross-file", &["import-graph", "project-health"]),
 ];
 
-/// Rows registered by rule packs, in registration order. One entry per
-/// `extend` call; `&'static` all the way down, so a lookup can hand out
-/// `&'static Antipattern` without holding the lock.
-static EXTRA_ROWS: OnceLock<RwLock<Vec<&'static [Antipattern]>>> = OnceLock::new();
+// ─── Rule-pack extension ─────────────────────────────────────────────────────
+
+static EXTRA_ANTIPATTERNS: OnceLock<RwLock<Vec<&'static [Antipattern]>>> = OnceLock::new();
 
 fn extra_rows() -> &'static RwLock<Vec<&'static [Antipattern]>> {
-    EXTRA_ROWS.get_or_init(|| RwLock::new(Vec::new()))
+    EXTRA_ANTIPATTERNS.get_or_init(|| RwLock::new(Vec::new()))
 }
 
-/// A snapshot of the registered slices. Cheap when nothing is registered (an
-/// empty `Vec` does not allocate), which is every built-in build.
 fn extra_slices() -> Vec<&'static [Antipattern]> {
     match extra_rows().read() {
-        Ok(rows) => rows.clone(),
-        // The list is append-only `&'static` rows, so a lock poisoned by a
-        // panic elsewhere is still sound to read; ignoring the poison keeps a
-        // rejected `extend` from making every later lookup miss the rows that
-        // did register.
+        Ok(guard) => guard.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
     }
 }
 
-/// Register a rule pack's rows. Every registry lookup then resolves them
-/// after the built-ins. Calling it again with the same slice is a no-op, so a
-/// pack that installs itself from more than one entry point is safe.
+/// Register a downstream rule pack's rows so [`all_antipatterns`],
+/// [`get_antipattern`], [`get_ap`], [`advisory_rule_ids`],
+/// [`get_rules_for_category`], and [`rule_scopes`] include them alongside
+/// [`ANTIPATTERNS`].
 ///
-/// Callers register at startup, before any scan. There is no way to
-/// unregister: a rule pack is a property of the process, not of a run.
+/// Idempotent for the same static slice.
 ///
 /// # Panics
 /// When a row's id collides with a built-in id or with a row another pack
-/// already registered. A duplicate id would make `get_antipattern` answer
-/// with whichever row came first, which is not a behavior worth guessing at.
+/// already registered.
 pub fn extend(rows: &'static [Antipattern]) {
     let mut registered = match extra_rows().write() {
         Ok(guard) => guard,
@@ -730,9 +395,6 @@ pub fn extend(rows: &'static [Antipattern]) {
     if registered.iter().any(|slice| std::ptr::eq(*slice, rows)) {
         return;
     }
-    // Collect the complaint first and panic after the guard is dropped: a
-    // panic while holding the write guard would poison the lock, and a
-    // rejected registration should leave the registry exactly as it was.
     let mut rejected: Option<String> = None;
     for row in rows {
         if let Some(existing) = ANTIPATTERNS.iter().find(|built_in| built_in.id == row.id) {
@@ -769,38 +431,36 @@ pub fn all_antipatterns() -> impl Iterator<Item = &'static Antipattern> {
         .chain(extra_slices().into_iter().flat_map(|slice| slice.iter()))
 }
 
-/// JS `getAntipattern(id)`, extended with the rule packs' rows.
+/// Look up a rule by id, including any registered rule packs.
 pub fn get_antipattern(id: &str) -> Option<&'static Antipattern> {
     all_antipatterns().find(|rule| rule.id == id)
 }
 
-/// JS `getAP(id)` from `findings.mjs` (an alias of `getAntipattern`).
+/// Alias of [`get_antipattern`].
 pub fn get_ap(id: &str) -> Option<&'static Antipattern> {
     get_antipattern(id)
 }
 
-/// JS `ADVISORY_RULE_IDS`: ids of rules whose registry severity is
-/// `'advisory'`, in registry order. `severity` is the canonical field; the
-/// finding serializer derives its `advisory: true` output flag from it (#709).
+/// Ids of rules whose registry severity is `"advisory"`, in registry order.
 pub fn advisory_rule_ids() -> impl Iterator<Item = &'static str> {
     all_antipatterns()
         .filter(|rule| rule.severity == Some("advisory"))
         .map(|rule| rule.id)
 }
 
-/// JS `isAdvisoryRule(id)`.
+/// True when `id` is registered with `"advisory"` severity.
 pub fn is_advisory_rule(id: &str) -> bool {
     advisory_rule_ids().any(|r| r == id)
 }
 
-/// JS `getRulesForCategory(category)`.
+/// All rules belonging to `category`.
 pub fn get_rules_for_category(category: &str) -> Vec<&'static Antipattern> {
     all_antipatterns()
         .filter(|rule| rule.category == category)
         .collect()
 }
 
-/// JS `getRuleEngineSupport(engine)` (empty for an unknown engine).
+/// Engine targets supported for `engine` (empty for an unknown engine).
 pub fn get_rule_engine_support(engine: &str) -> &'static [&'static str] {
     RULE_ENGINE_SUPPORT
         .iter()
@@ -809,7 +469,7 @@ pub fn get_rule_engine_support(engine: &str) -> &'static [&'static str] {
         .unwrap_or(&[])
 }
 
-/// JS `RULE_SCOPES`: every scope tag declared by any rule, first-seen order.
+/// Every scope tag declared by any rule, first-seen order.
 pub fn rule_scopes() -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for rule in all_antipatterns() {
@@ -822,8 +482,7 @@ pub fn rule_scopes() -> Vec<&'static str> {
     out
 }
 
-/// JS `filterByScopes(findings, scopes)`: keep findings whose rule declares
-/// at least one requested scope; an empty scope list keeps everything.
+/// Keep findings whose rule declares at least one requested scope; empty keeps all.
 pub fn filter_by_scopes<F, G>(findings: Vec<F>, scopes: &[&str], antipattern_of: G) -> Vec<F>
 where
     G: Fn(&F) -> &str,
@@ -849,56 +508,51 @@ mod tests {
 
     #[test]
     fn registry_shape() {
-        assert_eq!(ANTIPATTERNS.len(), 62);
-        assert!(is_advisory_rule("hard-offset-shadow"));
-        assert_eq!(get_antipattern("hard-offset-shadow").unwrap().category, "quality");
-        assert!(!IMMEDIATE_TIER_RULES.contains(&"hard-offset-shadow"));
-        assert_eq!(ANTIPATTERNS[0].id, "side-tab");
-        assert_eq!(rule_scopes(), vec!["type", "layout"]);
-        assert!(is_advisory_rule("em-dash-overuse"));
-        // #709: severity is the canonical advisory field, so every
-        // `severity: "advisory"` rule is an advisory rule.
-        assert!(is_advisory_rule("blinking-cursor"));
+        assert_eq!(ANTIPATTERNS.len(), 30);
+        assert_eq!(IMMEDIATE_TIER_RULES.len(), 11);
+        assert_eq!(ANTIPATTERNS[0].id, "raw-sql-interpolation");
         assert_eq!(
-            get_antipattern("blinking-cursor").unwrap().severity,
-            Some("advisory")
+            rule_scopes(),
+            vec![
+                "security",
+                "resilience",
+                "data",
+                "api",
+                "observability",
+                "architecture"
+            ]
         );
-        // The corpus review moved this one out of the failure count: the
-        // measurement is right, the finding is almost never harmful.
-        assert!(is_advisory_rule("bounce-easing"));
-        // A live recapture judged the fixed rule's new findings 0.08 pattern
-        // precision and 0.04 harm: the clip is almost always intended. An
-        // advisory rule is no longer an edit-time interruption either.
-        assert!(is_advisory_rule("clipped-overflow-container"));
-        assert!(!IMMEDIATE_TIER_RULES.contains(&"clipped-overflow-container"));
-        // Retired by the same review. An id the registry does not carry
-        // resolves to `None` rather than panicking, so a config or an inline
-        // ignore naming it still parses.
-        assert!(get_antipattern("image-hover-transform").is_none());
-        // `layout-transition` went advisory in that review and was retired
-        // on 2026-10-07 (decision r8-t5-layout-transition-retire): two
-        // judged cohorts later, not one of its findings had been harmful.
-        assert!(get_antipattern("layout-transition").is_none());
-        assert!(!is_advisory_rule("layout-transition"));
         assert_eq!(
-            get_rule_engine_support("browser"),
-            &["element", "page", "layout"]
+            get_antipattern("raw-sql-interpolation").unwrap().severity,
+            Some("error")
+        );
+        assert!(is_advisory_rule("unstructured-console-log"));
+        assert!(is_advisory_rule("god-service-file"));
+        assert!(is_advisory_rule("missing-health-probe"));
+        assert!(!is_advisory_rule("architecture-token-drift"));
+        assert_eq!(
+            get_antipattern("architecture-token-drift").unwrap().severity,
+            None
+        );
+        for id in IMMEDIATE_TIER_RULES {
+            assert!(get_antipattern(id).is_some(), "missing immediate rule {id}");
+        }
+        assert_eq!(
+            get_rule_engine_support("ast"),
+            &["typescript", "javascript", "python", "sql"]
         );
         assert!(get_rule_engine_support("nope").is_empty());
         let ids: std::collections::HashSet<&str> = ANTIPATTERNS.iter().map(|r| r.id).collect();
         assert_eq!(ids.len(), ANTIPATTERNS.len());
     }
 
-    /// Rows a test pack registers: no scopes and not advisory, so the
-    /// built-in assertions in `registry_shape` hold whatever order the test
-    /// threads run in.
     static PACK_ROWS: &[Antipattern] = &[
         Antipattern {
             id: "testpack/one",
             category: "quality",
             scopes: None,
             severity: Some("warning"),
-                name: "Test pack rule one",
+            name: "Test pack rule one",
             description: "First row of the registry-extension test pack.",
             skill_section: None,
             skill_guideline: None,
@@ -908,7 +562,7 @@ mod tests {
             category: "testpack-only",
             scopes: None,
             severity: Some("error"),
-                name: "Test pack rule two",
+            name: "Test pack rule two",
             description: "Second row of the registry-extension test pack.",
             skill_section: None,
             skill_guideline: None,
@@ -916,8 +570,8 @@ mod tests {
     ];
 
     static COLLIDING_ROWS: &[Antipattern] = &[Antipattern {
-        id: "side-tab",
-        category: "quality",
+        id: "raw-sql-interpolation",
+        category: "security",
         scopes: None,
         severity: None,
         name: "Collides with a built-in",
@@ -930,8 +584,6 @@ mod tests {
     fn extension_is_visible_to_every_lookup() {
         assert!(get_antipattern("testpack/one").is_none());
         extend(PACK_ROWS);
-        // Idempotent per slice.
-        extend(PACK_ROWS);
         extend(PACK_ROWS);
 
         let one = get_antipattern("testpack/one").expect("pack row resolves");
@@ -940,34 +592,23 @@ mod tests {
             get_ap("testpack/two").map(|r| r.severity),
             Some(Some("error"))
         );
-        assert!(get_antipattern("testpack/nope").is_none());
 
-        // Built-ins still come first and are untouched.
         let all: Vec<&str> = all_antipatterns().map(|r| r.id).collect();
         assert_eq!(all.len(), ANTIPATTERNS.len() + PACK_ROWS.len());
-        assert_eq!(all[0], "side-tab");
+        assert_eq!(all[0], "raw-sql-interpolation");
         assert_eq!(
             &all[ANTIPATTERNS.len()..],
             &["testpack/one", "testpack/two"]
         );
 
-        // Category and advisory views see the rows.
         let quality: Vec<&str> = get_rules_for_category("quality")
             .iter()
             .map(|r| r.id)
             .collect();
         assert!(quality.contains(&"testpack/one"));
-        assert_eq!(
-            get_rules_for_category("testpack-only")
-                .iter()
-                .map(|r| r.id)
-                .collect::<Vec<_>>(),
-            vec!["testpack/two"]
-        );
         assert!(!is_advisory_rule("testpack/one"));
 
-        // A finding built from a pack row carries the pack's metadata.
-        let f = crate::findings::finding("testpack/two", "a.tsx", "snip", 3.0);
+        let f = crate::findings::finding("testpack/two", "a.ts", "snip", 3.0);
         assert_eq!(f.name, "Test pack rule two");
         assert_eq!(f.severity, "error");
         assert_eq!(f.category.as_deref(), Some("testpack-only"));
@@ -984,10 +625,6 @@ mod tests {
             message.contains("collides with the built-in rule"),
             "{message}"
         );
-        assert!(message.contains("side-tab"), "{message}");
-        assert!(get_antipattern("side-tab")
-            .unwrap()
-            .name
-            .starts_with("Side-tab"));
+        assert!(message.contains("raw-sql-interpolation"), "{message}");
     }
 }

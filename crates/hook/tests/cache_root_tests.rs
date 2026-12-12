@@ -90,7 +90,7 @@ fn edit_event(cwd: &str, file: &str, session: &str) -> String {
     .to_string()
 }
 
-const GRADIENT_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst title = css`.title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }`;\n";
+const IMMEDIATE_TS: &str = "export async function getUser(pool: any, email: string) {\n  return pool.query(`SELECT id, email FROM users WHERE email = '${email}'`);\n}\n";
 const CLEAN_SQL: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n";
 
 #[test]
@@ -199,10 +199,10 @@ fn run_hook_persists_and_dedupes_through_the_redirect() {
     let cwd = project.path();
     let r = rt(&cwd);
     project.write("SYSTEM.md", "# S\n\ntopology: monolith\n");
-    let ts = project.write("src/a.ts", GRADIENT_TS);
+    let ts = project.write("src/a.ts", IMMEDIATE_TS);
 
     let one = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
-    assert!(one.stdout.contains("gradient-text"), "{}", one.stdout);
+    assert!(one.stdout.contains("raw-sql-interpolation"), "{}", one.stdout);
     // State lands under the redirect root; the project stays footprint-free.
     assert!(std::path::Path::new(&get_cache_path(&cwd)).exists());
     assert!(!project.0.join(".platypus").exists());

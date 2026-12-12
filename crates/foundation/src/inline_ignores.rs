@@ -394,29 +394,29 @@ mod tests {
 
     #[test]
     fn one_parse_keeps_what_apply_keeps_and_reports_what_unused_reports() {
-        let src = "a /* platypus-disable-line overused-font, bounce-easing */\n// platypus-disable-next-line side-tab\nb\n";
+        let src = "a // platypus-disable-line raw-sql-interpolation, swallowed-error\n// platypus-disable-next-line hardcoded-secret\nb\n";
         let raw = vec![
-            crate::findings::finding("overused-font", "a.css", "Inter", 1.0),
-            crate::findings::finding("gradient-text", "a.css", "x", 3.0),
+            crate::findings::finding("raw-sql-interpolation", "a.ts", "SELECT", 1.0),
+            crate::findings::finding("unbounded-select", "a.ts", "x", 3.0),
         ];
         let (kept, unused) = apply_inline_ignores_reporting_unused(raw.clone(), Some(src));
         assert_eq!(kept, apply_inline_ignores(raw.clone(), Some(src)));
         assert_eq!(unused, unused_directives(&raw, Some(src)));
         let rules: Vec<&str> = unused.iter().map(|u| u.rule.as_str()).collect();
-        assert_eq!(rules, vec!["bounce-easing", "side-tab"]);
+        assert_eq!(rules, vec!["swallowed-error", "hardcoded-secret"]);
         let (kept, unused) = apply_inline_ignores_reporting_unused(raw.clone(), Some("no waivers"));
         assert_eq!(kept, raw);
         assert!(unused.is_empty());
     }
 
     #[test]
-    fn parses_directives() {
-        let src = "<!-- platypus-disable low-contrast -- exported -->\nx /* platypus-disable-line design-system-font */\n// platypus-disable-next-line bounce-easing: reason\nfoo\n";
+    fn parses_directives_across_comment_styles() {
+        let src = "-- platypus-disable unsafe-destructive-migration -- legacy\nx # platypus-disable-line hardcoded-secret\n// platypus-disable-next-line swallowed-error: reason\nfoo\n";
         let d = parse_inline_ignores(Some(src));
-        assert_eq!(d.file, vec!["low-contrast"]);
-        assert_eq!(d.line, vec![(2, vec!["design-system-font".to_string()])]);
-        assert_eq!(d.next_line, vec![(4, vec!["bounce-easing".to_string()])]);
-        let bare = parse_inline_ignores(Some("<!-- platypus-disable -->"));
+        assert_eq!(d.file, vec!["unsafe-destructive-migration"]);
+        assert_eq!(d.line, vec![(2, vec!["hardcoded-secret".to_string()])]);
+        assert_eq!(d.next_line, vec![(4, vec!["swallowed-error".to_string()])]);
+        let bare = parse_inline_ignores(Some("# platypus-disable"));
         assert_eq!(bare.file, vec!["*"]);
     }
 
@@ -652,10 +652,10 @@ mod tests {
 
     #[test]
     fn impeccable_disable_comments_do_not_waive_platypus_findings() {
-        let src = "/* impeccable-disable */\n// impeccable-disable-line overused-font\n/* impeccable-disable-next-line bounce-easing */\nbody { font-family: Inter; }\n";
+        let src = "/* impeccable-disable */\n// impeccable-disable-line raw-sql-interpolation\n/* impeccable-disable-next-line swallowed-error */\ncatch (e) {}\n";
         let raw = vec![
-            crate::findings::finding("overused-font", "a.css", "Inter", 2.0),
-            crate::findings::finding("bounce-easing", "a.css", "bounce", 4.0),
+            crate::findings::finding("raw-sql-interpolation", "a.ts", "SELECT", 2.0),
+            crate::findings::finding("swallowed-error", "a.ts", "catch", 4.0),
         ];
         let (kept, unused) = apply_inline_ignores_reporting_unused(raw.clone(), Some(src));
         assert_eq!(kept, raw);

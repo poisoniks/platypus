@@ -2,23 +2,21 @@
 
 use std::rc::Rc;
 
+use platypus_core::architecture::ArchitecturePolicy;
 use platypus_core::rule_pack::RulePack;
 
-use crate::design_system::DesignSystem;
 use crate::profiler::DetectorProfile;
 
-/// The per-target scan options `detectCli` builds.
+/// The per-target scan options `detect_cli` builds.
 #[derive(Clone, Default)]
 pub struct ScanOptions {
-    /// JS `options.inlineIgnores` (false under `--no-config` / `--no-inline-ignores`).
+    /// False under `--no-config` / `--no-inline-ignores`.
     pub inline_ignores: bool,
-    /// JS `options.designSystem` (only when a DESIGN.md governs the target).
-    pub design_system: Option<Rc<DesignSystem>>,
-    /// JS `options.profile` (library callers only; no CLI flag).
+    /// Loaded `ARCHITECTURE.md` policy when enabled and present.
+    pub architecture: Option<Rc<ArchitecturePolicy>>,
+    /// Optional profiling collector (library callers only; no CLI flag).
     pub profile: Option<Rc<DetectorProfile>>,
-    /// The installed rule pack (`platypus_core::rule_pack`), passed through
-    /// to the text engine. `None` in the `platypus` binary, which ships the
-    /// built-in rules only.
+    /// Installed rule pack (`platypus_core::rule_pack`), passed through to `detect_text`.
     pub rule_pack: Option<&'static dyn RulePack>,
 }
 

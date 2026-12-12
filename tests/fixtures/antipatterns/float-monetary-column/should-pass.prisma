@@ -1,0 +1,6 @@
+model Order {
+  id              String  @id
+  totalPriceCents Int
+  shippingFee     Decimal @db.Decimal(10, 2)
+  weightKg        Float
+}

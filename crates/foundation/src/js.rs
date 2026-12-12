@@ -630,17 +630,6 @@ pub fn math_hypot(values: &[f64]) -> f64 {
     sum.sqrt() * max
 }
 
-/// JS `Math.sin` as V8 computes it in Node: fdlibm `sin` (Node builds V8
-/// without `V8_USE_LIBM_TRIG_FUNCTIONS`, so `base::ieee754::sin` is fdlibm).
-pub fn math_sin(x: f64) -> f64 {
-    crate::fdlibm_trig::fdlibm_sin(x)
-}
-
-/// JS `Math.cos` as V8 computes it in Node (see [`math_sin`]).
-pub fn math_cos(x: f64) -> f64 {
-    crate::fdlibm_trig::fdlibm_cos(x)
-}
-
 /// JS `Math.pow` / `**` as V8 computes it (`v8::internal::math::pow` with
 /// `--use-std-math-pow`, the default): the ECMAScript special cases, then
 /// `std::pow` from the platform libm, which is what `f64::powf` calls.
@@ -810,12 +799,6 @@ mod tests {
         assert_eq!(math_pow(-0.0, 0.5), 0.0);
         assert!(math_pow(-0.0, 0.5).is_sign_positive());
         assert!((math_pow(0.5, 2.4) - 0.18946457081379978).abs() < 1e-15);
-        assert_eq!(math_sin(0.0), 0.0);
-        assert_eq!(math_cos(0.0), 1.0);
-        assert!((math_sin(std::f64::consts::FRAC_PI_2) - 1.0).abs() < 1e-15);
-        assert!((math_cos(std::f64::consts::PI) + 1.0).abs() < 1e-15);
-        assert!((math_sin(1e10) - (1e10f64).sin()).abs() < 1e-9);
-        assert!((math_cos(1e22) - (1e22f64).cos()).abs() < 1e-9);
         assert_eq!(math_hypot(&[3.0, 4.0]), 5.0);
         assert!(math_pow(-8.0, 1.0 / 3.0).is_nan());
         assert_eq!(math_pow(-2.0, 3.0), -8.0);

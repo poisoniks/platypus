@@ -161,26 +161,28 @@ mod tests {
 
     #[test]
     fn warning_omits_line_zero_and_relativizes_to_cwd() {
-        let f = finding("side-tab", "/repo/src/card.html", "border-left: 4px", 0.0);
+        let f = finding("swallowed-error", "/repo/src/orders.ts", "catch (e) {}", 0.0);
         let line = format_annotation(&f, "/repo", None);
-        assert!(line.starts_with("::warning file=src/card.html,title=Side-tab accent border::"));
+        assert!(line.starts_with(
+            "::warning file=src/orders.ts,title=Swallowed exception or rejected promise::"
+        ));
         assert!(!line.contains("line="));
-        assert!(line.contains("[side-tab] border-left: 4px%0A"));
-        assert!(line.contains("A bar down one side of a rounded box"));
+        assert!(line.contains("[swallowed-error] catch (e) {}%0A"));
+        assert!(line.contains("Empty catch/except block"));
     }
 
     #[test]
     fn warning_includes_a_real_line() {
-        let f = finding("side-tab", "card.html", "snip", 12.0);
+        let f = finding("swallowed-error", "orders.ts", "snip", 12.0);
         let line = format_annotation(&f, "/repo", None);
-        assert!(line.contains("file=card.html"));
+        assert!(line.contains("file=orders.ts"));
         assert!(line.contains("line=12"));
         assert!(line.starts_with("::warning "));
     }
 
     #[test]
     fn nan_and_infinite_lines_are_omitted() {
-        let mut f = finding("side-tab", "a.html", "s", 1.0);
+        let mut f = finding("swallowed-error", "a.ts", "s", 1.0);
         f.line = f64::NAN;
         assert!(!format_annotation(&f, "/x", None).contains("line="));
         f.line = f64::INFINITY;
@@ -189,50 +191,49 @@ mod tests {
 
     #[test]
     fn advisory_is_a_notice_and_error_is_an_error() {
-        let adv = finding("em-dash-overuse", "copy.html", "—", 3.0);
+        let adv = finding("unstructured-console-log", "log.ts", "console.log", 3.0);
         assert!(format_annotation(&adv, "/x", None).starts_with("::notice "));
-        let err = finding("script-error", "app.js", "TypeError: x", 8.0);
+        let err = finding("raw-sql-interpolation", "db.ts", "SELECT", 8.0);
         assert!(format_annotation(&err, "/x", None).starts_with("::error "));
     }
 
     #[test]
     fn github_workspace_wins_over_cwd() {
-        let f = finding("side-tab", "/ws/packages/web/src/card.html", "snip", 2.0);
-        let line = format_annotation(&f, "/ws/packages/web", Some("/ws"));
-        assert!(line.contains("file=packages/web/src/card.html"));
+        let f = finding("swallowed-error", "/ws/packages/api/src/orders.ts", "snip", 2.0);
+        let line = format_annotation(&f, "/ws/packages/api", Some("/ws"));
+        assert!(line.contains("file=packages/api/src/orders.ts"));
         assert!(!line.contains("file=/ws/"));
     }
 
     #[test]
     fn relative_file_joins_cwd_before_stripping_workspace() {
-        let f = finding("side-tab", "src/card.html", "snip", 1.0);
-        let line = format_annotation(&f, "/ws/packages/web", Some("/ws"));
-        assert!(line.contains("file=packages/web/src/card.html"));
+        let f = finding("swallowed-error", "src/orders.ts", "snip", 1.0);
+        let line = format_annotation(&f, "/ws/packages/api", Some("/ws"));
+        assert!(line.contains("file=packages/api/src/orders.ts"));
     }
 
     #[test]
     fn urls_are_not_rewritten() {
-        let f = finding("side-tab", "https://example.com/x", "snip", 1.0);
+        let f = finding("swallowed-error", "https://example.com/x", "snip", 1.0);
         let line = format_annotation(&f, "/repo", Some("/repo"));
         assert!(line.contains("file=https%3A//example.com/x"));
     }
 
     #[test]
     fn title_and_file_escape_colon_and_comma() {
-        let mut f = finding("side-tab", "src/a,b.html", "k:v,w", 1.0);
+        let mut f = finding("swallowed-error", "src/a,b.ts", "k:v,w", 1.0);
         f.name = "A, B: C".into();
         let line = format_annotation(&f, "/repo", None);
-        assert!(line.contains("file=src/a%2Cb.html"));
+        assert!(line.contains("file=src/a%2Cb.ts"));
         assert!(line.contains("title=A%2C B%3A C"));
-        // The message keeps colon and comma; only percent-encodes newlines.
-        assert!(line.contains("[side-tab] k:v,w%0A"));
+        assert!(line.contains("[swallowed-error] k:v,w%0A"));
     }
 
     #[test]
     fn catalog_is_one_line_per_finding_in_order() {
         let findings = vec![
-            finding("side-tab", "a.html", "one", 1.0),
-            finding("em-dash-overuse", "a.html", "two", 2.0),
+            finding("swallowed-error", "a.ts", "one", 1.0),
+            finding("unstructured-console-log", "a.ts", "two", 2.0),
         ];
         let text = format_github_annotations(&findings, "/x", None);
         let lines: Vec<&str> = text.lines().collect();

@@ -1,0 +1,13 @@
+type Order {
+  id: ID!
+}
+
+type OrderConnection {
+  items: [Order!]!
+  nextCursor: String
+}
+
+type Query {
+  orders(first: Int = 20, after: String): OrderConnection!
+  order(id: ID!): Order
+}

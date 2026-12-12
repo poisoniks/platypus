@@ -1,0 +1,15 @@
+openapi: 3.1.0
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      responses:
+        '200':
+          description: Healthy
+  /orders:
+    get:
+      responses:
+        '200':
+          description: OK

@@ -1,10 +1,10 @@
-//! platypus-detect: `platypus detect` orchestration and the text/pattern
-//! engine, plus ignore management and skill-installer CLI dispatch.
+//! platypus-detect: `platypus detect` orchestration, AST/lexical backend
+//! engine driver, ignore management, and skill-installer CLI dispatch.
 
+pub mod architecture;
 pub mod changed;
 pub mod cli;
 pub mod config;
-pub mod design_system;
 pub mod detect_text;
 pub mod engines;
 pub mod file_system;
@@ -13,8 +13,6 @@ pub mod ignores;
 pub mod jsp;
 pub mod list_rules;
 pub mod profiler;
-pub mod project_tokens;
-pub mod regex_matchers;
 pub mod sarif;
 pub mod skills;
 pub mod unused_ignores;
@@ -24,7 +22,7 @@ use platypus_common::Io;
 
 pub use engines::ScanOptions;
 
-/// `platypus detect [args]` (`detectCli`). Returns the exit code.
+/// `platypus detect [args]`. Returns the exit code.
 pub fn run_detect(args: &[String], io: &mut Io) -> i32 {
     cli::run_detect(args, io)
 }
@@ -39,7 +37,7 @@ pub fn run_skills(args: &[String], io: &mut Io) -> i32 {
     skills::run(args, io)
 }
 
-/// JS: cli.js#looksLikeDetectTarget
+/// Target argument heuristic for `platypus <target>` shorthand.
 pub fn looks_like_detect_target(arg: &str, cwd: &str) -> bool {
     let is_flag = arg.starts_with('-');
     let is_path_shaped = arg.contains('/') || arg.contains('\\') || arg.contains('.');
@@ -47,13 +45,13 @@ pub fn looks_like_detect_target(arg: &str, cwd: &str) -> bool {
     is_flag || is_path_shaped || is_existing
 }
 
-/// The root `platypus --help` text (`cli.js`).
-pub const ROOT_USAGE: &str = "Platypus: the bar for what you ship when you build with AI agents.
+/// The root `platypus --help` text.
+pub const ROOT_USAGE: &str = "Platypus: backend engineering fluency for AI agents.
 
 Usage: platypus <command> [options]
 
 Commands:
-  detect [file-or-dir...]          Scan files for anti-patterns and quality issues
+  detect [file-or-dir...]          Scan backend files for anti-patterns and quality issues
   ignores                          Manage detector ignore rules, files, and values
   help                             List all available skills and commands
   install                          Install platypus skills into your project or global harness
@@ -61,7 +59,7 @@ Commands:
   update                           Update skills to the latest version
   check                            Check if skill updates are available
   context                          Read project context
-  foundations [path]               Check which product foundations this project has in place
+  foundations [path]               Check which backend production foundations this project has in place
 
 Options:
   --help       Show this help message
@@ -71,5 +69,5 @@ Compatibility:
   platypus skills <command>       Legacy namespace; still supported.
 ";
 
-/// The `platypus init` mistake message (`cli.js`).
+/// The `platypus init` mistake message.
 pub const INIT_MESSAGE: &str = "\"init\" is not a CLI command. Type /platypus init in your AI coding agent's chat (Claude Code, Cursor, Codex, ...), not in this terminal.\n";

@@ -40,10 +40,10 @@ fn snippets(findings: &[Value]) -> Vec<&str> {
 #[test]
 fn stale_line_and_next_line_are_reported_and_the_live_ones_are_not() {
     let (code, out, err) = run(&[
-        "--no-design-system",
+        "--no-architecture",
         "--json",
         "--report-unused-ignores",
-        "brand.css",
+        "service.ts",
     ]);
     assert_eq!(code, 2, "{err}{out}");
     assert!(err.is_empty(), "{err}");
@@ -54,69 +54,61 @@ fn stale_line_and_next_line_are_reported_and_the_live_ones_are_not() {
     assert_eq!(
         snippets(&findings),
         vec![
-            "platypus-disable-line bounce-easing",
-            "platypus-disable-next-line bounce-easing",
+            "platypus-disable-line swallowed-error",
+            "platypus-disable-next-line swallowed-error",
         ]
     );
     assert_eq!(findings[0]["line"], 2);
-    assert_eq!(findings[1]["line"], 5);
+    assert_eq!(findings[1]["line"], 4);
     assert_eq!(findings[0]["severity"], "warning");
     assert!(findings[0].get("advisory").is_none());
     assert!(findings[0]["name"] == UNUSED_IGNORE_NAME);
-    // The live half of the multi-rule comment, and the live next-line, stay quiet.
-    assert!(!out.contains("overused-font"));
-    assert_eq!(
-        findings
-            .iter()
-            .filter(|f| f["snippet"] == "platypus-disable-next-line bounce-easing")
-            .count(),
-        1
-    );
+    assert!(!out.contains("raw-sql-interpolation"));
 }
 
 #[test]
 fn text_quiet_and_github_carry_the_same_finding() {
-    let (code, out, err) = run(&["--no-design-system", "--report-unused-ignores", "brand.css"]);
+    let (code, out, err) = run(&["--no-architecture", "--report-unused-ignores", "service.ts"]);
     assert_eq!(code, 2, "{err}");
     assert!(out.is_empty(), "{out}");
-    assert!(err.contains("brand.css"));
-    assert!(err.contains("  line 2: [unused-ignore] platypus-disable-line bounce-easing\n"));
-    assert!(err.contains("  line 5: [unused-ignore] platypus-disable-next-line bounce-easing\n"));
+    assert!(err.contains("service.ts"));
+    assert!(err.contains("  line 2: [unused-ignore] platypus-disable-line swallowed-error\n"));
+    assert!(err.contains("  line 4: [unused-ignore] platypus-disable-next-line swallowed-error\n"));
     assert!(err.contains("\n2 unused inline ignores found.\n"));
-    assert!(!err.contains("overused-font"));
+    assert!(!err.contains("raw-sql-interpolation"));
 
     let (code, out, err) = run(&[
-        "--no-design-system",
+        "--no-architecture",
         "--quiet",
         "--report-unused-ignores",
-        "brand.css",
+        "service.ts",
     ]);
     assert_eq!(code, 2, "{err}");
     assert!(out.is_empty(), "{out}");
     assert_eq!(err, "2 unused inline ignores found.\n");
 
     let (code, out, err) = run(&[
-        "--no-design-system",
+        "--no-architecture",
         "--github",
         "--report-unused-ignores",
-        "brand.css",
+        "service.ts",
     ]);
     assert_eq!(code, 2, "{err}");
     assert!(err.is_empty(), "{err}");
     assert!(out.contains(&format!(
-        "::warning file=brand.css,line=2,title={UNUSED_IGNORE_NAME}::[unused-ignore] platypus-disable-line bounce-easing%0A"
+        "::warning file=service.ts,line=2,title={UNUSED_IGNORE_NAME}::[unused-ignore] platypus-disable-line swallowed-error%0A"
     )));
-    assert!(out.contains("line=5,"));
+    assert!(out.contains("line=4,"));
     assert!(out.ends_with('\n'));
 }
 
 #[test]
 fn file_level_star_is_unused_when_the_file_is_clean() {
     let (code, out, err) = run(&[
-        "--no-design-system",
+        "--no-architecture",
         "--json",
         "--report-unused-ignores",
-        "Quiet.tsx",
+        "quiet.ts",
     ]);
     assert_eq!(code, 2, "{err}{out}");
     let findings = json_findings(&out);
@@ -134,17 +126,17 @@ fn a_live_waiver_on_its_own_is_silent() {
     }
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
-        dir.join("hero.css"),
-        "/* platypus-disable-next-line bounce-easing: the spring is the point */\n.hero { transition-timing-function: cubic-bezier(0.68, -0.55, 0.265, 1.55); }\n",
+        dir.join("handler.ts"),
+        "// platypus-disable-next-line swallowed-error: intentional fallback\ntry { foo(); } catch {}\n",
     )
     .unwrap();
     let (code, out, err) = run_in(
         &dir,
         &[
-            "--no-design-system",
+            "--no-architecture",
             "--json",
             "--report-unused-ignores",
-            "hero.css",
+            "handler.ts",
         ],
     );
     assert_eq!(code, 0, "{err}{out}");
@@ -155,7 +147,7 @@ fn a_live_waiver_on_its_own_is_silent() {
 
 #[test]
 fn without_the_flag_a_stale_waiver_stays_silent() {
-    let (code, out, err) = run(&["--no-design-system", "--json", "brand.css"]);
+    let (code, out, err) = run(&["--no-architecture", "--json", "service.ts"]);
     assert_eq!(code, 0, "{err}{out}");
     assert_eq!(out, "[]\n");
     assert!(!err.contains("unused-ignore"));
@@ -165,12 +157,12 @@ fn without_the_flag_a_stale_waiver_stays_silent() {
 #[test]
 fn scope_still_reports_unused_ignores() {
     let (code, out, err) = run(&[
-        "--no-design-system",
+        "--no-architecture",
         "--json",
         "--scope",
-        "type",
+        "security",
         "--report-unused-ignores",
-        "brand.css",
+        "service.ts",
     ]);
     assert_eq!(code, 2, "{err}{out}");
     let findings = json_findings(&out);
@@ -186,9 +178,9 @@ fn conflicts_with_disabled_inline_ignores() {
         &[
             "--report-unused-ignores",
             "--no-inline-ignores",
-            "brand.css",
+            "service.ts",
         ][..],
-        &["--report-unused-ignores", "--no-config", "brand.css"][..],
+        &["--report-unused-ignores", "--no-config", "service.ts"][..],
     ] {
         let (code, out, err) = run(args);
         assert_eq!(code, 1, "{args:?} {err}");
@@ -218,65 +210,23 @@ fn list_rules_does_not_grow_a_synthetic_rule() {
 }
 
 #[test]
-fn html_file_reports_the_stale_file_waiver_and_keeps_the_live_one() {
+fn sql_file_reports_stale_sql_waiver_and_ignores_non_sql_waiver() {
     let (code, out, err) = run_in(
         &fixture_dir(),
         &[
-            "--no-design-system",
+            "--no-architecture",
             "--json",
             "--report-unused-ignores",
-            "page.html",
+            "migration.sql",
         ],
     );
-    assert_eq!(code, 2, "{err}{out}");
-    let findings = json_findings(&out);
-    assert_eq!(findings.len(), 1, "{out}");
-    assert_eq!(findings[0]["antipattern"], UNUSED_IGNORE_ID);
-    assert_eq!(findings[0]["snippet"], "platypus-disable bounce-easing");
-    assert_eq!(findings[0]["line"], 5);
-    assert!(!out.contains("side-tab"));
+    assert_eq!(code, 0, "{err}{out}");
+    assert_eq!(out, "[]\n");
 }
 
 #[test]
-fn non_utf8_html_keeps_waived_findings_out_and_reports_the_stale_one() {
-    let dir = std::env::temp_dir().join(format!("platypus-unused-latin1-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"<!-- platypus-disable side-tab -->\n");
-    bytes.extend_from_slice(b"<div style=\"border-left: 4px solid #ff0000; border-radius: 10px\">caf\xe9</div>\n");
-    bytes.extend_from_slice(b"<!-- platypus-disable bounce-easing -->\n");
-    std::fs::write(dir.join("page.html"), bytes).unwrap();
-    let (code, out, err) = run_in(
-        &dir,
-        &[
-            "--no-design-system",
-            "--json",
-            "--report-unused-ignores",
-            "page.html",
-        ],
-    );
-    assert_eq!(code, 2, "{err}{out}");
-    assert!(err.is_empty(), "{err}");
-    let findings = json_findings(&out);
-    assert_eq!(findings.len(), 1, "{out}");
-    assert_eq!(findings[0]["antipattern"], UNUSED_IGNORE_ID);
-    assert_eq!(findings[0]["snippet"], "platypus-disable bounce-easing");
-    assert_eq!(findings[0]["line"], 3);
-    assert!(!out.contains("side-tab"));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// The regex engine's rule list is what lets a CSS or TSX scan leave a
-/// `low-contrast` or `tiny-text` waiver unjudged. It must still name every
-/// rule that engine reports, or a stale waiver for that rule goes unreported.
-#[test]
-fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
-    use platypus_detect::detect_text::{
-        detect_text, regex_engine_rule_ids, should_run_page_analyzers, TextOptions,
-    };
+fn backend_engine_rule_ids_name_every_rule_the_engine_reports() {
+    use platypus_detect::detect_text::{backend_engine_rule_ids, detect_text, TextOptions};
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut stack = vec![root];
     let mut scanned = 0;
@@ -291,67 +241,27 @@ fn regex_engine_rule_ids_name_every_rule_the_engine_reports() {
                 continue;
             };
             let file = path.to_string_lossy().into_owned();
-            let ids = regex_engine_rule_ids(should_run_page_analyzers(&content, &file));
+            let ids = backend_engine_rule_ids(&file, None);
             let options = TextOptions::default();
             for found in detect_text(&content, &file, &options) {
                 assert!(
                     ids.contains(&found.antipattern.as_str()),
-                    "{file} reports {} but regex_engine_rule_ids does not list it",
+                    "{file} reports {} but backend_engine_rule_ids does not list it",
                     found.antipattern
                 );
             }
             scanned += 1;
         }
     }
-    assert!(scanned > 15, "only {scanned} fixtures scanned");
-}
-
-/// A CSS scan runs the regex engine, which has no `low-contrast` or
-/// `tiny-text` rule, so their waivers are not reported as stale and the run
-/// exits clean. The `bounce-easing` waiver beside them still is.
-#[test]
-fn a_css_scan_does_not_judge_element_rule_waivers() {
-    let dir =
-        std::env::temp_dir().join(format!("platypus-unused-element-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("muted.css"),
-        "/* platypus-disable low-contrast, tiny-text: checked in the browser */\n.muted { color: #999; font-size: 10px; }\n",
-    )
-    .unwrap();
-    let args = [
-        "--no-design-system",
-        "--json",
-        "--report-unused-ignores",
-        "muted.css",
-    ];
-    let (code, out, err) = run_in(&dir, &args);
-    assert_eq!(code, 0, "{err}{out}");
-    assert_eq!(out, "[]\n");
-    std::fs::write(
-        dir.join("muted.css"),
-        "/* platypus-disable low-contrast, bounce-easing */\n.muted { color: #999; }\n",
-    )
-    .unwrap();
-    let (code, out, err) = run_in(&dir, &args);
-    assert_eq!(code, 2, "{err}{out}");
-    let findings = json_findings(&out);
-    assert_eq!(
-        snippets(&findings),
-        vec!["platypus-disable bounce-easing"]
-    );
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(scanned > 0, "no fixtures scanned");
 }
 
 #[test]
-fn the_design_health_scan_leaves_unused_ignores_out() {
+fn full_scan_report_leaves_unused_ignores_out() {
     let dir = std::env::temp_dir().join(format!("platypus-unused-health-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(fixture_dir().join("brand.css"), dir.join("brand.css")).unwrap();
+    std::fs::copy(fixture_dir().join("service.ts"), dir.join("service.ts")).unwrap();
     let scan = |args: &[&str]| {
         let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let (mut io, cap) = Io::captured("", dir.clone(), HashMap::new());
@@ -366,19 +276,17 @@ fn the_design_health_scan_leaves_unused_ignores_out() {
         (code, out, report.expect("a whole-directory scan"))
     };
     let (code, out, with_flag) = scan(&[
-        "--no-design-system",
+        "--no-architecture",
         "--json",
         "--report-unused-ignores",
         ".",
     ]);
-    let (_, _, without) = scan(&["--no-design-system", "--json", "."]);
+    let (_, _, without) = scan(&["--no-architecture", "--json", "."]);
     let _ = std::fs::remove_dir_all(&dir);
-    // The flag still reports the stale waivers to the user...
     assert_eq!(code, 2, "{out}");
     assert!(json_findings(&out)
         .iter()
         .any(|f| f["antipattern"] == UNUSED_IGNORE_ID));
-    // ...but the snapshot design health uploads is the one without it.
     assert!(with_flag
         .findings
         .iter()

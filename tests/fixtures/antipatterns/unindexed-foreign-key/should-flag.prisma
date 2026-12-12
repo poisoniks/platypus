@@ -1,0 +1,5 @@
+model Invoice {
+  id         String @id
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id]) // expect: unindexed-foreign-key
+}
