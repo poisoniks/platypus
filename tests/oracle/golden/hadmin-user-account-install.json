@@ -1,19 +1,19 @@
 {
   "steps": [
     {
-      "stdout": "Design hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. Installed or repaired hook manifests for: .claude.\n",
+      "stdout": "Architecture hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. Installed or repaired hook manifests for: .claude.\n",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
-      "stdout": "Platypus design hook\n  state:        enabled\n  shared file:  .platypus/config.json\n  local file:   .platypus/config.local.json\n  ignoreRules:  (none)\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  maxFindings:  5\n  maxChars:     8000\n  env override: unset\n  cache file:   .platypus/hook.cache.json (not present)\n  wiring .claude: wired\n  wiring .agents: not wired (missing or stale entries)\n  wiring .cursor: not wired (missing or stale entries)\n  wiring .github: not wired (missing or stale entries)\n  wiring .grok: not wired (missing or stale entries)\n  wiring .gemini: not wired (missing or stale entries)\n  wiring .agent: not wired (missing or stale entries)\n",
+      "stdout": "Platypus architecture hook\n  state:        enabled\n  shared file:  .platypus/config.json\n  local file:   .platypus/config.local.json\n  ignoreRules:  (none)\n  ignoreFiles:  (none)\n  ignoreValues: (none)\n  maxFindings:  5\n  maxChars:     8000\n  env override: unset\n  cache file:   .platypus/hook.cache.json (not present)\n  wiring .claude: wired\n  wiring .agents: not wired (missing or stale entries)\n  wiring .cursor: not wired (missing or stale entries)\n  wiring .github: not wired (missing or stale entries)\n  wiring .grok: not wired (missing or stale entries)\n  wiring .gemini: not wired (missing or stale entries)\n  wiring .agent: not wired (missing or stale entries)\n",
       "stderr": "",
       "exit": 0,
       "signal": null
     },
     {
-      "stdout": "Design hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. No installed provider skill folders found to repair. No design harness is wired. Checked Claude Code project skill <WS>/.claude/skills/platypus and user launcher <WS>/claude-account/skills/platypus/scripts/platypus. Install the skill for your harness or fix the skipped settings, then run platypus hooks on.\n",
+      "stdout": "Architecture hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. No installed provider skill folders found to repair. No harness is wired. Checked Claude Code project skill <WS>/.claude/skills/platypus and user launcher <WS>/claude-account/skills/platypus/scripts/platypus. Install the skill for your harness or fix the skipped settings, then run platypus hooks on.\n",
       "stderr": "",
       "exit": 0,
       "signal": null

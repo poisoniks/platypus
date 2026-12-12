@@ -1,34 +1,38 @@
-//! JS: context.mjs (resolution + loadContext). The CLI lives in context_cli.rs.
+//! Context resolution (`resolve_context`, `load_context`), monorepo workspace
+//! discovery, and v1 backend signal heuristics.
 
+use crate::artifact_schema::VALID_TOPOLOGIES;
 use crate::jsp;
-use crate::surface_briefs::resolve_surface_brief;
+use crate::service_briefs::resolve_service_brief;
 use crate::target_args::{has_target_option, TargetOptions};
 use crate::util::{
-    exists, homedir, is_dir, js_trim, read_dir_entries, read_json, safe_read, utf16_len, Env,
+    exists, homedir, js_trim, read_dir_entries, read_json, safe_read, Env,
 };
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const PRODUCT_NAMES: [&str; 3] = ["PRODUCT.md", "Product.md", "product.md"];
-pub const DESIGN_NAMES: [&str; 3] = ["DESIGN.md", "Design.md", "design.md"];
+pub const SYSTEM_NAMES: [&str; 3] = ["SYSTEM.md", "System.md", "system.md"];
+pub const ARCHITECTURE_NAMES: [&str; 3] = ["ARCHITECTURE.md", "Architecture.md", "architecture.md"];
 pub const FALLBACK_DIRS: [&str; 2] = [".agents/context", "docs"];
 pub const MONOREPO_MARKER_FILES: [&str; 4] = ["pnpm-workspace.yaml", "turbo.json", "nx.json", "lerna.json"];
-pub const MONOREPO_FALLBACK_PROJECT_DIRS: [&str; 2] = ["apps", "packages"];
-pub const WORKSPACE_DISCOVERY_IGNORED_DIRS: [&str; 12] = [
+pub const MONOREPO_FALLBACK_PROJECT_DIRS: [&str; 3] = ["apps", "packages", "services"];
+pub const WORKSPACE_DISCOVERY_IGNORED_DIRS: [&str; 14] = [
     "node_modules", ".git", "dist", "build", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", "coverage",
-    "vendor", "vendors",
+    "vendor", "vendors", "__pycache__", ".venv",
 ];
-const VISUAL_SOURCE_DIRS: [&str; 7] = ["src", "app", "pages", "components", "site", "public", "styles"];
-const STYLE_EXTENSIONS: [&str; 5] = [".css", ".scss", ".sass", ".less", ".styl"];
-const UI_EXTENSIONS: [&str; 7] = [".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro"];
-const VISUAL_SCAN_FILE_LIMIT: usize = 250;
-const VISUAL_SCAN_DEPTH_LIMIT: usize = 4;
+const BACKEND_SOURCE_DIRS: [&str; 10] = [
+    "src", "app", "server", "api", "backend", "services", "lib", "db", "migrations", "prisma",
+];
+const BACKEND_EXTENSIONS: [&str; 5] = [".py", ".sql", ".prisma", ".graphql", ".gql"];
+const BACKEND_JS_EXTENSIONS: [&str; 6] = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"];
+const BACKEND_SCAN_FILE_LIMIT: usize = 250;
+const BACKEND_SCAN_DEPTH_LIMIT: usize = 4;
 
 pub fn all_context_names() -> Vec<&'static str> {
-    let mut v: Vec<&str> = PRODUCT_NAMES.to_vec();
-    v.extend(DESIGN_NAMES.iter());
+    let mut v: Vec<&str> = SYSTEM_NAMES.to_vec();
+    v.extend(ARCHITECTURE_NAMES.iter());
     v
 }
 
@@ -53,8 +57,8 @@ pub struct Project {
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub context_dir: String,
-    pub product_path: Option<String>,
-    pub design_path: Option<String>,
+    pub system_path: Option<String>,
+    pub architecture_path: Option<String>,
     pub project_root: String,
     pub repo_root: String,
     pub is_monorepo: bool,
@@ -73,82 +77,54 @@ pub struct BriefSummary {
 
 #[derive(Debug, Clone)]
 pub struct Ctx {
-    pub has_product: bool,
-    pub product: Option<String>,
-    pub product_path: Option<String>,
-    pub has_design: bool,
-    pub design: Option<String>,
-    pub design_path: Option<String>,
+    pub has_system: bool,
+    pub system: Option<String>,
+    pub system_path: Option<String>,
+    pub has_architecture: bool,
+    pub architecture: Option<String>,
+    pub architecture_path: Option<String>,
     pub context_dir: String,
-    pub product_context_dir: Option<String>,
-    pub design_context_dir: Option<String>,
-    pub has_surface_brief: bool,
-    pub surface_brief: Option<String>,
-    pub surface_brief_path: Option<String>,
-    pub surface_brief_reason: &'static str,
-    pub surface_brief_candidates: Vec<BriefSummary>,
-    pub has_visual_implementation: bool,
-    /// The platform for this invocation: PRODUCT.md's, except that a native
-    /// value gives way to `web` for a web `--target` (#1644).
-    pub platform: Option<String>,
-    /// PRODUCT.md's `## Platform` as declared.
-    pub declared_platform: Option<String>,
+    pub system_context_dir: Option<String>,
+    pub architecture_context_dir: Option<String>,
+    pub has_service_brief: bool,
+    pub service_brief: Option<String>,
+    pub service_brief_path: Option<String>,
+    pub service_brief_reason: &'static str,
+    pub service_brief_candidates: Vec<BriefSummary>,
+    pub has_backend_implementation: bool,
+    pub topology: Option<String>,
     pub project_root: String,
     pub repo_root: String,
     pub is_monorepo: bool,
-}
-
-/// The catalog world id a DESIGN.md was seeded from: the `world:` line `platypus world`
-/// writes into its frontmatter. `platypus world` checks its own output with it, so the
-/// writer and every reader agree on one rule.
-pub fn seeded_world(design: Option<&str>) -> Option<String> {
-    let mut lines = design?.lines();
-    if lines.next()?.trim_end() != "---" {
-        return None;
-    }
-    for line in lines {
-        if line.trim_end() == "---" {
-            return None;
-        }
-        if let Some(value) = line.strip_prefix("world:") {
-            let id = value.trim().trim_matches(|c| c == '"' || c == '\'');
-            let ok = !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-            return ok.then(|| id.to_string());
-        }
-    }
-    None
 }
 
 pub fn resolve_context_dir(cwd: &str, options: &TargetOptions, env: &Env) -> String {
     resolve_context(cwd, options, env).context_dir
 }
 
-/// JS: loadContext(cwd, options)
+/// Load full project context (`SYSTEM.md`, `ARCHITECTURE.md`, `.platypus/services/`).
 pub fn load_context(cwd: &str, options: &TargetOptions, env: &Env) -> Ctx {
     let resolved = resolve_context(cwd, options, env);
     let abs_cwd = jsp::resolve(cwd, &[]);
-    let product = resolved.product_path.as_deref().and_then(safe_read);
-    let design = resolved.design_path.as_deref().and_then(safe_read);
-    let declared_platform = extract_platform(product.as_deref());
+    let system = resolved.system_path.as_deref().and_then(safe_read);
+    let architecture = resolved.architecture_path.as_deref().and_then(safe_read);
+    let topology = extract_topology(system.as_deref());
     let target = if has_target_option(options) { options.target_path.as_deref() } else { None };
-    let web_target = matches!(declared_platform.as_deref(), Some("ios" | "android" | "adaptive"))
-        && target.is_some_and(|t| is_web_target(&jsp::resolve(&abs_cwd, &[t]), &resolved.repo_root));
-    let platform = if web_target { Some("web".to_string()) } else { declared_platform.clone() };
-    let sr = resolve_surface_brief(&resolved.project_root, target);
+    let sr = resolve_service_brief(&resolved.project_root, target);
     let brief = sr.brief.clone();
     Ctx {
-        has_product: product.as_deref().map(|p| !p.is_empty()).unwrap_or(false),
-        product_path: resolved.product_path.as_deref().map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
-        has_design: design.as_deref().map(|d| !d.is_empty()).unwrap_or(false),
-        design_path: resolved.design_path.as_deref().map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
+        has_system: system.as_deref().map(|p| !p.is_empty()).unwrap_or(false),
+        system_path: resolved.system_path.as_deref().map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
+        has_architecture: architecture.as_deref().map(|d| !d.is_empty()).unwrap_or(false),
+        architecture_path: resolved.architecture_path.as_deref().map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
         context_dir: resolved.context_dir.clone(),
-        product_context_dir: resolved.product_path.as_deref().map(jsp::dirname),
-        design_context_dir: resolved.design_path.as_deref().map(jsp::dirname),
-        has_surface_brief: brief.is_some(),
-        surface_brief: brief.as_ref().map(|b| b.text.clone()),
-        surface_brief_path: brief.as_ref().and_then(|b| b.path.as_deref()).map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
-        surface_brief_reason: sr.reason,
-        surface_brief_candidates: sr
+        system_context_dir: resolved.system_path.as_deref().map(jsp::dirname),
+        architecture_context_dir: resolved.architecture_path.as_deref().map(jsp::dirname),
+        has_service_brief: brief.is_some(),
+        service_brief: brief.as_ref().map(|b| b.text.clone()),
+        service_brief_path: brief.as_ref().and_then(|b| b.path.as_deref()).map(|p| jsp::relative(&abs_cwd, &abs_cwd, p)),
+        service_brief_reason: sr.reason,
+        service_brief_candidates: sr
             .candidates
             .iter()
             .map(|b| BriefSummary {
@@ -158,18 +134,16 @@ pub fn load_context(cwd: &str, options: &TargetOptions, env: &Env) -> Ctx {
                 related_targets: b.related_targets.clone(),
             })
             .collect(),
-        has_visual_implementation: has_visual_implementation(&resolved.project_root),
-        platform,
-        declared_platform,
+        has_backend_implementation: has_backend_implementation(&resolved.project_root),
+        topology,
         project_root: resolved.project_root,
         repo_root: resolved.repo_root,
         is_monorepo: resolved.is_monorepo,
-        product,
-        design,
+        system,
+        architecture,
     }
 }
 
-/// JS: resolveContext
 pub fn resolve_context(cwd: &str, options: &TargetOptions, env: &Env) -> Resolved {
     let abs_cwd = jsp::resolve(cwd, &[]);
     let project = resolve_project(&abs_cwd, options, env);
@@ -179,33 +153,33 @@ pub fn resolve_context(cwd: &str, options: &TargetOptions, env: &Env) -> Resolve
     } else {
         None
     };
-    let mut product_path = project_context_dir
+    let mut system_path = project_context_dir
         .as_deref()
-        .and_then(|d| first_existing(d, &PRODUCT_NAMES))
-        .or_else(|| root_context_dir.as_deref().and_then(|d| first_existing(d, &PRODUCT_NAMES)));
-    let mut design_path = project_context_dir
+        .and_then(|d| first_existing(d, &SYSTEM_NAMES))
+        .or_else(|| root_context_dir.as_deref().and_then(|d| first_existing(d, &SYSTEM_NAMES)));
+    let mut architecture_path = project_context_dir
         .as_deref()
-        .and_then(|d| first_existing(d, &DESIGN_NAMES))
-        .or_else(|| root_context_dir.as_deref().and_then(|d| first_existing(d, &DESIGN_NAMES)));
+        .and_then(|d| first_existing(d, &ARCHITECTURE_NAMES))
+        .or_else(|| root_context_dir.as_deref().and_then(|d| first_existing(d, &ARCHITECTURE_NAMES)));
     let mut env_context_dir: Option<String> = None;
-    if product_path.is_none() && design_path.is_none() {
+    if system_path.is_none() && architecture_path.is_none() {
         env_context_dir = resolve_env_context_dir(&abs_cwd, env);
         if let Some(d) = &env_context_dir {
-            product_path = first_existing(d, &PRODUCT_NAMES);
-            design_path = first_existing(d, &DESIGN_NAMES);
+            system_path = first_existing(d, &SYSTEM_NAMES);
+            architecture_path = first_existing(d, &ARCHITECTURE_NAMES);
         }
     }
-    let context_dir = if let Some(p) = &product_path {
+    let context_dir = if let Some(p) = &system_path {
         jsp::dirname(p)
-    } else if let Some(d) = &design_path {
+    } else if let Some(d) = &architecture_path {
         jsp::dirname(d)
     } else {
         env_context_dir.clone().unwrap_or_else(|| project.project_root.clone())
     };
     Resolved {
         context_dir,
-        product_path,
-        design_path,
+        system_path,
+        architecture_path,
         project_root: project.project_root,
         repo_root: project.repo_root,
         is_monorepo: project.is_monorepo,
@@ -223,37 +197,35 @@ pub struct TargetCandidate {
     pub path: String,
     #[serde(rename = "targetExample")]
     pub target_example: String,
-    #[serde(rename = "productStatus")]
-    pub product_status: &'static str,
-    #[serde(rename = "productPath")]
-    pub product_path: Option<String>,
-    #[serde(rename = "designStatus")]
-    pub design_status: &'static str,
-    #[serde(rename = "designPath")]
-    pub design_path: Option<String>,
+    #[serde(rename = "systemStatus")]
+    pub system_status: &'static str,
+    #[serde(rename = "systemPath")]
+    pub system_path: Option<String>,
+    #[serde(rename = "architectureStatus")]
+    pub architecture_status: &'static str,
+    #[serde(rename = "architecturePath")]
+    pub architecture_path: Option<String>,
 }
 
 pub struct TargetSelection {
     pub project_root: String,
     pub repo_root: String,
     pub target_candidates: Vec<TargetCandidate>,
-    /// Package workspaces left out for lacking a UI signal (#1014).
-    pub skipped_non_ui: usize,
+    pub skipped_non_backend: usize,
 }
 
-/// JS: resolveTargetSelection. Offers only workspaces with a UI signal
-/// (#1014); see `discover_ui_target_candidates`.
+/// Offers only workspaces with a v1 backend signal (`has_backend_signal`),
+/// unless none match, in which case all workspaces are returned.
 pub fn resolve_target_selection(cwd: &str, options: &TargetOptions, env: &Env) -> Option<TargetSelection> {
     target_selection(cwd, options, env, true)
 }
 
-/// The same selection over every workspace, unfiltered. `doctor` sweeps all of
-/// them, UI or not.
+/// Every workspace unfiltered (`doctor` sweeps all of them).
 pub fn resolve_workspace_selection(cwd: &str, options: &TargetOptions, env: &Env) -> Option<TargetSelection> {
     target_selection(cwd, options, env, false)
 }
 
-fn target_selection(cwd: &str, options: &TargetOptions, env: &Env, ui_only: bool) -> Option<TargetSelection> {
+fn target_selection(cwd: &str, options: &TargetOptions, env: &Env, backend_only: bool) -> Option<TargetSelection> {
     if has_target_option(options) {
         return None;
     }
@@ -261,8 +233,8 @@ fn target_selection(cwd: &str, options: &TargetOptions, env: &Env, ui_only: bool
     if !project.is_monorepo || jsp::resolve(&project.project_root, &[]) != jsp::resolve(&project.repo_root, &[]) {
         return None;
     }
-    let (cands, skipped_non_ui) = if ui_only {
-        discover_ui_target_candidates(&project.repo_root, env)
+    let (cands, skipped_non_backend) = if backend_only {
+        discover_backend_target_candidates(&project.repo_root, env)
     } else {
         (discover_target_candidates(&project.repo_root, env), 0)
     };
@@ -273,16 +245,13 @@ fn target_selection(cwd: &str, options: &TargetOptions, env: &Env, ui_only: bool
         project_root: project.project_root,
         repo_root: project.repo_root,
         target_candidates: cands,
-        skipped_non_ui,
+        skipped_non_backend,
     })
 }
 
-/// JS: resolveProject
 pub fn resolve_project(cwd: &str, options: &TargetOptions, env: &Env) -> Project {
     let abs_cwd = jsp::resolve(cwd, &[]);
     let target_dir = resolve_target_dir(&abs_cwd, options);
-    // #710: an explicit target inside its own git repository resolves against
-    // that repository, so caller context never leaks across the boundary.
     let has_explicit_target = has_target_option(options) && target_dir != abs_cwd;
     let target_git_root = if has_explicit_target {
         find_git_boundary_root(&target_dir, env)
@@ -342,7 +311,6 @@ pub fn resolve_project(cwd: &str, options: &TargetOptions, env: &Env) -> Project
     }
 }
 
-/// JS: context.mjs#findGitBoundaryRoot
 pub fn find_git_boundary_root(start_dir: &str, env: &Env) -> Option<String> {
     let mut dir = jsp::resolve(start_dir, &[]);
     let home = jsp::resolve(&homedir(env), &[]);
@@ -361,7 +329,6 @@ pub fn find_git_boundary_root(start_dir: &str, env: &Env) -> Option<String> {
     }
 }
 
-/// JS: context.mjs#hasGitBoundary
 pub fn has_git_boundary(dir: &str) -> bool {
     exists(&jsp::join(&[dir, ".git"]))
 }
@@ -398,9 +365,6 @@ fn resolve_env_context_dir(cwd: &str, env: &Env) -> Option<String> {
     Some(if jsp::is_absolute(t) { t.to_string() } else { jsp::resolve(cwd, &[t]) })
 }
 
-/// JS: context.mjs#resolveTargetPath. A bare workspace name (or a
-/// single-segment path a caller already absolutized against cwd) that does
-/// not exist resolves to the one workspace candidate with that name (#706).
 pub fn resolve_target_path(cwd: &str, target_path: &str, env: &Env) -> String {
     let abs = if jsp::is_absolute(target_path) {
         target_path.to_string()
@@ -413,7 +377,6 @@ pub fn resolve_target_path(cwd: &str, target_path: &str, env: &Env) -> String {
     find_unique_bare_target(cwd, target_path, env).unwrap_or(abs)
 }
 
-/// JS: context.mjs#findUniqueBareTarget
 fn find_unique_bare_target(cwd: &str, target_path: &str, env: &Env) -> Option<String> {
     let abs_cwd = jsp::resolve(cwd, &[]);
     let abs = if jsp::is_absolute(target_path) {
@@ -511,7 +474,6 @@ pub fn is_ignored_workspace_discovery_dir(name: &str) -> bool {
     name.starts_with('.') || WORKSPACE_DISCOVERY_IGNORED_DIRS.contains(&name)
 }
 
-/// JS: discoverTargetCandidates
 pub fn discover_target_candidates(repo_root: &str, env: &Env) -> Vec<TargetCandidate> {
     discover_candidate_roots(repo_root)
         .into_iter()
@@ -519,15 +481,12 @@ pub fn discover_target_candidates(repo_root: &str, env: &Env) -> Vec<TargetCandi
         .collect()
 }
 
-/// The workspace candidates a target selection offers (#1014): every
-/// `projectRoots` match, plus the package-workspace and `apps/`/`packages/`
-/// candidates that show a UI signal (`has_ui_signal`). Returns the list and
-/// how many non-UI workspaces were left out. When the filter would leave no
-/// candidate at all, the unfiltered list comes back with a count of 0, so a
-/// monorepo the heuristic misreads still gets a choice.
-pub fn discover_ui_target_candidates(repo_root: &str, env: &Env) -> (Vec<TargetCandidate>, usize) {
+/// Filter workspace candidates to those showing a v1 backend signal (plus any
+/// named explicitly in `.platypus/config.json` `projectRoots`). Falls back to
+/// all candidates if none match.
+pub fn discover_backend_target_candidates(repo_root: &str, env: &Env) -> (Vec<TargetCandidate>, usize) {
     let all = discover_candidate_roots(repo_root);
-    let kept: Vec<CandidateRoot> = all.iter().filter(|c| c.explicit || has_ui_signal(&c.root)).cloned().collect();
+    let kept: Vec<CandidateRoot> = all.iter().filter(|c| c.explicit || has_backend_signal(&c.root)).cloned().collect();
     let (kept, skipped) = if kept.is_empty() {
         (all, 0)
     } else {
@@ -542,13 +501,10 @@ pub fn discover_ui_target_candidates(repo_root: &str, env: &Env) -> (Vec<TargetC
 struct CandidateRoot {
     rel: String,
     root: String,
-    /// Named by an `.platypus/config.json` `projectRoots` pattern, so never
-    /// filtered: the user picked it.
     explicit: bool,
 }
 
 fn discover_candidate_roots(repo_root: &str) -> Vec<CandidateRoot> {
-    // Map preserving insertion order; JS Map.set on an existing key keeps position.
     let mut order: Vec<String> = Vec::new();
     let mut roots: BTreeMap<String, (String, bool)> = BTreeMap::new();
     let mut set = |rel: String, root: String, explicit: bool| {
@@ -604,97 +560,99 @@ fn build_target_candidate(repo_root: &str, rel: String, root: String, env: &Env)
         name: jsp::basename(&root),
         path: rel,
         target_example,
-        product_status: context_source_status(ctx.product_path.as_deref(), repo_root, &root),
-        product_path: context_source_path(ctx.product_path.as_deref(), repo_root),
-        design_status: context_source_status(ctx.design_path.as_deref(), repo_root, &root),
-        design_path: context_source_path(ctx.design_path.as_deref(), repo_root),
+        system_status: context_source_status(ctx.system_path.as_deref(), repo_root, &root),
+        system_path: context_source_path(ctx.system_path.as_deref(), repo_root),
+        architecture_status: context_source_status(ctx.architecture_path.as_deref(), repo_root, &root),
+        architecture_path: context_source_path(ctx.architecture_path.as_deref(), repo_root),
     }
 }
 
-/// Dependencies that mark a workspace as rendering a UI. Matched against the
-/// keys of `dependencies`, `devDependencies`, and `peerDependencies`.
-const UI_DEPENDENCIES: [&str; 32] = [
-    "react", "react-dom", "react-native", "@react-native/metro-config", "expo", "next", "gatsby",
-    "@remix-run/react", "react-router", "vue", "nuxt", "svelte", "@sveltejs/kit", "solid-js", "@solidjs/start",
-    "preact", "lit", "astro", "@angular/core", "@builder.io/qwik", "ember-source", "alpinejs", "htmx.org", "vite",
-    "storybook", "@11ty/eleventy", "@docusaurus/core", "vitepress", "electron", "@tauri-apps/api", "@ionic/core",
-    "@stencil/core",
+/// Strict v1 JS/TS backend dependencies matched against `dependencies`,
+/// `devDependencies`, and `peerDependencies`.
+const BACKEND_JS_DEPENDENCIES: [&str; 31] = [
+    "express", "fastify", "hono", "koa", "@nestjs/core", "@nestjs/common", "@hapi/hapi", "elysia",
+    "@trpc/server", "apollo-server", "@apollo/server", "graphql-yoga", "prisma", "@prisma/client",
+    "drizzle-orm", "typeorm", "knex", "sequelize", "mongoose", "pg", "mysql2", "ioredis", "bullmq",
+    "amqplib", "kafkajs", "@temporalio/worker", "@temporalio/client", "socket.io", "ws", "pino",
+    "winston",
 ];
-const UI_DEPENDENCY_PREFIXES: [&str; 3] = ["@storybook/", "@remix-run/", "@react-router/"];
-/// Fixed paths that mark a UI entry: HTML entries, and the native app
-/// markers `staleness.rs` reads as native evidence plus Android manifests.
-/// `pubspec.yaml` is checked separately: every Dart package has one, so only
-/// a Flutter one counts (`is_flutter_pubspec`).
-const UI_ENTRY_PATHS: [&str; 10] = [
-    "index.html",
-    "public/index.html",
-    "src/index.html",
-    "ios/Podfile",
-    "ios/Runner.xcodeproj",
-    "android/build.gradle",
-    "android/build.gradle.kts",
-    "app/src/main/AndroidManifest.xml",
-    "src/main/AndroidManifest.xml",
-    "angular.json",
+const BACKEND_JS_DEPENDENCY_PREFIXES: [&str; 3] = ["@nestjs/", "@fastify/", "@trpc/"];
+
+/// Fixed v1-ecosystem backend entry paths (JS/TS backend, Python, SQL/Prisma,
+/// OpenAPI/Swagger, Docker). Excludes Go/Rust/Java/Ruby until v2.
+const BACKEND_ENTRY_PATHS: [&str; 17] = [
+    "pyproject.toml",
+    "requirements.txt",
+    "Pipfile",
+    "prisma/schema.prisma",
+    "schema.prisma",
+    "Dockerfile",
+    "Containerfile",
+    "openapi.yaml",
+    "openapi.yml",
+    "openapi.json",
+    "swagger.yaml",
+    "swagger.yml",
+    "swagger.json",
+    "app/api",
+    "src/app/api",
+    "pages/api",
+    "src/pages/api",
 ];
-/// Directories listed one level deep (never recursed) for a UI or style file.
-const UI_SHALLOW_DIRS: [&str; 9] = ["", "src", "app", "pages", "components", "public", "static", "styles", "templates"];
 
-static FLUTTER_PUBSPEC_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(sdk:\s*flutter\b|flutter:\s*(#.*)?$)").unwrap());
+/// Directories listed one level deep (never recursed) for v1 backend artifacts.
+const BACKEND_SHALLOW_DIRS: [&str; 12] = [
+    "", "src", "app", "server", "api", "backend", "services", "db", "migrations", "prisma", "graphql", "schema",
+];
 
-/// A pubspec that depends on the Flutter SDK or carries a `flutter:` section.
-/// A pure Dart package (models, CLI, API client) has neither.
-fn is_flutter_pubspec(body: &str) -> bool {
-    FLUTTER_PUBSPEC_RE.is_match(body)
-}
-
-/// Whether a package.json depends on a UI framework.
-fn has_ui_dependency(pkg: &Value) -> bool {
+fn has_backend_js_dependency(pkg: &Value) -> bool {
     ["dependencies", "devDependencies", "peerDependencies"]
         .iter()
         .filter_map(|f| pkg.get(*f).and_then(|v| v.as_object()))
         .flat_map(|deps| deps.keys())
-        .any(|k| UI_DEPENDENCIES.contains(&k.as_str()) || UI_DEPENDENCY_PREFIXES.iter().any(|p| k.starts_with(p)))
+        .any(|k| {
+            BACKEND_JS_DEPENDENCIES.contains(&k.as_str())
+                || BACKEND_JS_DEPENDENCY_PREFIXES.iter().any(|p| k.starts_with(p))
+        })
 }
 
-/// A workspace shows a UI signal when its package.json depends on a UI
-/// framework, it has its own PRODUCT.md or DESIGN.md, a fixed UI entry path
-/// exists (HTML entry, native app marker), or a one-level listing of the
-/// workspace root or a usual source dir holds a UI or style file (or an
-/// Xcode project). Every check is a read, a stat or a single directory
-/// listing, so the boot never walks a workspace tree (Tier-1 budget).
-pub fn has_ui_signal(root: &str) -> bool {
-    if read_json(&jsp::join(&[root, "package.json"])).is_some_and(|pkg| has_ui_dependency(&pkg)) {
+fn is_v1_backend_artifact_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower == "dockerfile" || lower.starts_with("dockerfile.") || lower == "containerfile" || lower.starts_with("containerfile.") {
+        return true;
+    }
+    if matches!(
+        lower.as_str(),
+        "openapi.yaml" | "openapi.yml" | "openapi.json" | "swagger.yaml" | "swagger.yml" | "swagger.json"
+    ) {
+        return true;
+    }
+    let ext = jsp::extname(&lower);
+    BACKEND_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// Whether `root` shows a strict v1-ecosystem backend signal: JS/TS backend
+/// dependency in `package.json`, own `SYSTEM.md` or `ARCHITECTURE.md`, v1
+/// backend entry path (Python manifest, Prisma, OpenAPI, Dockerfile, Next/Remix
+/// API routes), or a one-level listing holding `.py`/`.sql`/`.prisma`/`.graphql`
+/// or `Dockerfile*`.
+pub fn has_backend_signal(root: &str) -> bool {
+    if read_json(&jsp::join(&[root, "package.json"])).is_some_and(|pkg| has_backend_js_dependency(&pkg)) {
         return true;
     }
     if first_existing(root, &all_context_names()).is_some() {
         return true;
     }
-    if UI_ENTRY_PATHS.iter().any(|rel| exists(&jsp::join(&[root, rel]))) {
+    if BACKEND_ENTRY_PATHS.iter().any(|rel| exists(&jsp::join(&[root, rel]))) {
         return true;
     }
-    if safe_read(&jsp::join(&[root, "pubspec.yaml"])).is_some_and(|body| is_flutter_pubspec(&body)) {
-        return true;
-    }
-    UI_SHALLOW_DIRS.iter().any(|rel| {
+    BACKEND_SHALLOW_DIRS.iter().any(|rel| {
         let dir = if rel.is_empty() { root.to_string() } else { jsp::join(&[root, rel]) };
         let Some(entries) = read_dir_entries(&dir) else { return false };
-        entries.iter().any(|e| {
-            let ext = jsp::extname(&e.name).to_lowercase();
-            if e.is_dir {
-                return rel.is_empty() && (ext == ".xcodeproj" || ext == ".xcworkspace");
-            }
-            e.is_file
-                && (UI_EXTENSIONS.contains(&ext.as_str()) || STYLE_EXTENSIONS.contains(&ext.as_str()))
-                && !RE_MIN.is_match(&e.name.to_lowercase())
-        })
+        entries.iter().any(|e| e.is_file && is_v1_backend_artifact_name(&e.name))
     })
 }
 
-/// Approximation of `String.prototype.localeCompare` (ICU root collation) for
-/// the ASCII path names workspaces use: compare case-insensitively with
-/// punctuation weighted below alphanumerics, then tie-break by the raw bytes.
 pub fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
     fn key(c: char) -> (u8, u32) {
         if c.is_ascii_alphanumeric() {
@@ -708,7 +666,6 @@ pub fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
     let ka: Vec<(u8, u32)> = a.chars().map(key).collect();
     let kb: Vec<(u8, u32)> = b.chars().map(key).collect();
     ka.cmp(&kb).then_with(|| {
-        // lowercase before uppercase at the tertiary level
         let la: Vec<u8> = a.chars().map(|c| if c.is_ascii_uppercase() { 1 } else { 0 }).collect();
         let lb: Vec<u8> = b.chars().map(|c| if c.is_ascii_uppercase() { 1 } else { 0 }).collect();
         la.cmp(&lb)
@@ -821,24 +778,27 @@ fn walk_dirs(root: &str, visit: &mut dyn FnMut(&str)) {
 
 fn is_candidate_project_root(dir: &str) -> bool {
     exists(&jsp::join(&[dir, "package.json"]))
+        || exists(&jsp::join(&[dir, "pyproject.toml"]))
+        || exists(&jsp::join(&[dir, "requirements.txt"]))
         || first_existing(dir, &all_context_names()).is_some()
         || exists(&jsp::join(&[dir, "src"]))
         || exists(&jsp::join(&[dir, "app"]))
-        || exists(&jsp::join(&[dir, "pages"]))
-        || exists(&jsp::join(&[dir, "public"]))
+        || exists(&jsp::join(&[dir, "server"]))
+        || exists(&jsp::join(&[dir, "api"]))
 }
 
 fn find_target_example(repo_root: &str, project_root: &str) -> String {
-    const EXAMPLES: [&str; 9] = [
-        "src/App.jsx",
-        "src/App.tsx",
-        "src/main.jsx",
-        "src/main.tsx",
-        "src/index.jsx",
+    const EXAMPLES: [&str; 10] = [
         "src/index.ts",
-        "app/page.tsx",
-        "pages/index.tsx",
-        "public/index.html",
+        "src/server.ts",
+        "src/app.ts",
+        "src/main.ts",
+        "src/main.py",
+        "app/main.py",
+        "main.py",
+        "prisma/schema.prisma",
+        "openapi.yaml",
+        "src/index.js",
     ];
     for rel in EXAMPLES {
         let abs = jsp::join(&[project_root, rel]);
@@ -924,7 +884,10 @@ fn nearest_project_like_root(repo_root: &str, target_dir: &str) -> Option<String
     let mut dir = jsp::resolve(target_dir, &[]);
     let stop = jsp::resolve(repo_root, &[]);
     while !dir.is_empty() && dir != stop {
-        if first_existing(&dir, &all_context_names()).is_some() || exists(&jsp::join(&[&dir, "package.json"])) {
+        if first_existing(&dir, &all_context_names()).is_some()
+            || exists(&jsp::join(&[&dir, "package.json"]))
+            || exists(&jsp::join(&[&dir, "pyproject.toml"]))
+        {
             return Some(dir);
         }
         let parent = jsp::dirname(&dir);
@@ -941,7 +904,7 @@ fn nearest_package_root_between(repo_root: &str, target_dir: &str, stop_dir: &st
     let stop = jsp::resolve(stop_dir, &[]);
     let root = jsp::resolve(repo_root, &[]);
     while !dir.is_empty() && dir != stop && is_path_inside_or_equal(&dir, &root) {
-        if exists(&jsp::join(&[&dir, "package.json"])) {
+        if exists(&jsp::join(&[&dir, "package.json"])) || exists(&jsp::join(&[&dir, "pyproject.toml"])) {
             return Some(dir);
         }
         let parent = jsp::dirname(&dir);
@@ -986,7 +949,6 @@ fn workspace_pattern_matches_rel(pattern: &str, rel_segments: &[&str]) -> bool {
     true
 }
 
-/// JS: readProjectPatternGroups -> [platypusPatterns, packagePatterns]
 pub fn read_project_pattern_groups(repo_root: &str) -> Vec<Vec<String>> {
     let mut package: Vec<String> = Vec::new();
     package.extend(read_package_workspaces(repo_root));
@@ -1000,7 +962,6 @@ fn read_project_patterns(repo_root: &str) -> Vec<String> {
     read_project_pattern_groups(repo_root).into_iter().flatten().collect()
 }
 
-/// JS: readPlatypusProjectRoots
 pub fn read_platypus_project_roots(repo_root: &str) -> Vec<String> {
     let mut patterns = Vec::new();
     for name in ["config.json", "config.local.json"] {
@@ -1018,8 +979,6 @@ pub fn read_platypus_project_roots(repo_root: &str) -> Vec<String> {
     patterns
 }
 
-/// JS array-of-strings coercion for workspace patterns: non-string entries
-/// become `String(x)` in JS when normalized; keep strings, stringify others.
 fn value_strings(v: &Value) -> Vec<String> {
     match v.as_array() {
         Some(a) => a
@@ -1143,7 +1102,6 @@ fn unquote_yaml_value(v: &str) -> String {
     strip_one_quote_each_end(t)
 }
 
-/// JS: .replace(/^['"]|['"]$/g, '')
 pub fn strip_one_quote_each_end(t: &str) -> String {
     let mut s = t;
     if s.starts_with('\'') || s.starts_with('"') {
@@ -1234,18 +1192,25 @@ fn segment_matches(pattern_segment: &str, rel_segment: &str) -> bool {
     Regex::new(&re).map(|r| r.is_match(rel_segment)).unwrap_or(false)
 }
 
-// ─── extractSectionValue / extractPlatform ─────────────────────────────────
+// ─── extractSectionValue / extractTopology ─────────────────────────────────
 
-/// JS: extractSectionValue(product, heading)
-pub fn extract_section_value(product: Option<&str>, heading: &str) -> Option<String> {
-    let product = product?;
-    if product.is_empty() {
+pub fn extract_section_value(system: Option<&str>, heading: &str) -> Option<String> {
+    let system = system?;
+    if system.is_empty() {
         return None;
     }
+    let inline_re = Regex::new(&format!(r"(?i)^##\s+{}\s*:\s*(.+?)\s*$", regex::escape(heading))).ok()?;
     let heading_re = Regex::new(&format!(r"(?i)^##\s+{}\s*$", regex::escape(heading))).ok()?;
-    let lines: Vec<&str> = product.split('\n').collect();
+    let lines: Vec<&str> = system.split('\n').collect();
     for i in 0..lines.len() {
-        if heading_re.is_match(js_trim(lines[i])) {
+        let line = js_trim(lines[i]);
+        if let Some(c) = inline_re.captures(line) {
+            let v = js_trim(&c[1]);
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+        if heading_re.is_match(line) {
             for j in i + 1..lines.len() {
                 let next = js_trim(lines[j]);
                 if is_heading_line(next) {
@@ -1261,7 +1226,6 @@ pub fn extract_section_value(product: Option<&str>, heading: &str) -> Option<Str
 }
 
 fn is_heading_line(s: &str) -> bool {
-    // /^#{1,6}\s/
     let hashes = s.chars().take_while(|c| *c == '#').count();
     if hashes == 0 || hashes > 6 {
         return false;
@@ -1269,95 +1233,23 @@ fn is_heading_line(s: &str) -> bool {
     s[hashes..].chars().next().map(|c| c.is_whitespace()).unwrap_or(false)
 }
 
-/// JS: extractPlatform
-pub fn extract_platform(product: Option<&str>) -> Option<String> {
-    let value = extract_section_value(product, "Platform").unwrap_or_default().to_lowercase();
-    if value.is_empty() {
-        return None;
-    }
-    if matches!(value.as_str(), "web" | "ios" | "android" | "adaptive") {
-        return Some(value);
-    }
-    let tokens: Vec<&str> = value
-        .split(|c: char| c.is_whitespace() || c == ',' || c == '+' || c == '&' || c == '/')
-        .filter(|t| !t.is_empty() && *t != "and")
-        .collect();
-    if tokens.len() >= 2
-        && tokens.iter().all(|t| *t == "ios" || *t == "android")
-        && tokens.contains(&"ios")
-        && tokens.contains(&"android")
-    {
-        return Some("adaptive".to_string());
-    }
-    None
-}
-
-/// What the nearest `package.json` (stopping at `stop_root`) says about whether
-/// code under `target_abs` belongs to a web UI package, a native package, a
-/// non-UI package, or has no `package.json` at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PackageUiKind {
-    WebUi,
-    Native,
-    NonUi,
-    NoPackage,
-}
-
-/// Inspect the nearest `package.json` from `target_abs` up to `stop_root`
-/// (only `target_abs` itself when it is a directory). Reuses the existing
-/// UI-framework dependency list and native-platform evidence checks.
-pub fn package_ui_kind(target_abs: &str, stop_root: &str) -> PackageUiKind {
-    let is_target_dir = is_dir(target_abs);
-    let mut dir = if is_target_dir { target_abs.to_string() } else { jsp::dirname(target_abs) };
-    loop {
-        if let Some(pkg) = read_json(&jsp::join(&[&dir, "package.json"])) {
-            if crate::staleness::has_native_evidence(&dir) {
-                return PackageUiKind::Native;
-            }
-            return if has_ui_dependency(&pkg) {
-                PackageUiKind::WebUi
-            } else {
-                PackageUiKind::NonUi
-            };
-        }
-        let parent = jsp::dirname(&dir);
-        if is_target_dir || !is_path_inside(&dir, stop_root) || parent == dir {
-            return PackageUiKind::NoPackage;
-        }
-        dir = parent;
+pub fn extract_topology(system: Option<&str>) -> Option<String> {
+    let raw = extract_section_value(system, "Topology")?;
+    let cleaned = js_trim(&raw)
+        .trim_matches(|c: char| matches!(c, '`' | '"' | '\'' | '*'))
+        .to_ascii_lowercase();
+    if VALID_TOPOLOGIES.contains(&cleaned.as_str()) {
+        Some(cleaned)
+    } else {
+        None
     }
 }
 
-/// #1644: whether `--target` is web code, so a native `## Platform` should not
-/// steer it. Web markup extensions always are; a js/ts file is when its nearest
-/// package.json (not above `stop_root`) has a UI dependency and no native
-/// evidence, and a directory is when its own package.json does (a walk up
-/// from a directory could pass native source, such as an Xcode app folder).
-pub fn is_web_target(target_abs: &str, stop_root: &str) -> bool {
-    let ext = jsp::extname(target_abs).to_lowercase();
-    if matches!(ext.as_str(), ".html" | ".htm" | ".vue" | ".svelte" | ".astro") {
-        return true;
-    }
-    let is_target_dir = is_dir(target_abs);
-    if !is_target_dir && !matches!(ext.as_str(), ".js" | ".jsx" | ".ts" | ".tsx" | ".mjs" | ".cjs") {
-        return false;
-    }
-    package_ui_kind(target_abs, stop_root) == PackageUiKind::WebUi
-}
+// ─── hasBackendImplementation ──────────────────────────────────────────────
 
-// ─── hasVisualImplementation ───────────────────────────────────────────────
-
-static RE_BLOCK_COMMENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)/\*.*?\*/").unwrap());
-static RE_HTML_COMMENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
-static RE_LINE_COMMENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*//.*$").unwrap());
-static RE_CUSTOM_PROP: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)--[a-z0-9_-]+\s*:").unwrap());
-static RE_VISUAL_DECL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)(?-u:\b)(?:color|background(?:-color)?|border(?:-color)?|font-family)\s*:").unwrap());
-static RE_TOKEN_NAME: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?-u:\b)(?:tokens?|theme|design-system)(?-u:\b)").unwrap());
-static RE_STYLE_LINK: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<style(?-u:\b)|<link[^>]+stylesheet").unwrap());
-static RE_CLASS_ATTR: Lazy<Regex> = Lazy::new(|| Regex::new("(?i)class(?:Name)?\\s*=\\s*[\"'`]([^\"'`]+)[\"'`]").unwrap());
-static RE_STYLED: Lazy<Regex> = Lazy::new(|| Regex::new("(?i)class(?:Name)?\\s*=|style\\s*=|styled\\(|css`").unwrap());
-static RE_MIN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\.min\.[a-z]+$").unwrap());
+static RE_BACKEND_SOURCE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?-u:\b)(?:express|fastify|Hono|Koa|FastAPI|Flask|Django|createServer|PrismaClient|drizzle|router\.(?:get|post|put|delete)|app\.(?:get|post|put|delete|listen)|@Controller|@Get|@Post)(?-u:\b)|CREATE\s+TABLE|SELECT\s+").unwrap()
+});
 
 fn js_slice_utf16(s: &str, n: usize) -> &str {
     let mut units = 0;
@@ -1371,128 +1263,86 @@ fn js_slice_utf16(s: &str, n: usize) -> &str {
     s
 }
 
-/// JS: hasVisualImplementation(projectRoot)
-pub fn has_visual_implementation(project_root: &str) -> bool {
+/// Bounded scan to detect whether `project_root` already has a v1 backend implementation.
+pub fn has_backend_implementation(project_root: &str) -> bool {
     if project_root.is_empty() {
         return false;
     }
     let root = jsp::resolve(project_root, &[]);
+    if read_json(&jsp::join(&[&root, "package.json"])).is_some_and(|pkg| has_backend_js_dependency(&pkg)) {
+        return true;
+    }
+    if BACKEND_ENTRY_PATHS.iter().any(|rel| exists(&jsp::join(&[&root, rel]))) {
+        return true;
+    }
     let mut queue: std::collections::VecDeque<(String, usize)> = std::collections::VecDeque::new();
-    for rel in VISUAL_SOURCE_DIRS {
+    for rel in BACKEND_SOURCE_DIRS {
         let dir = jsp::join(&[&root, rel]);
         if exists(&dir) {
             queue.push_back((dir, 0));
         }
     }
     let mut scanned: usize = 0;
-    let mut styled: usize = 0;
-
-    let inspect = |file_path: &str, scanned: &mut usize, styled: &mut usize| -> bool {
-        let ext = jsp::extname(file_path).to_lowercase();
-        let is_style = STYLE_EXTENSIONS.contains(&ext.as_str());
-        let is_ui = UI_EXTENSIONS.contains(&ext.as_str());
-        if !is_style && !is_ui {
-            return false;
+    let inspect = |file_path: &str, scanned: &mut usize| -> bool {
+        let base = jsp::basename(file_path);
+        if is_v1_backend_artifact_name(&base) {
+            return true;
         }
-        let base = jsp::basename(file_path).to_lowercase();
-        if RE_MIN.is_match(&base) {
+        let ext = jsp::extname(&base).to_ascii_lowercase();
+        if !BACKEND_JS_EXTENSIONS.contains(&ext.as_str()) {
             return false;
         }
         let n = *scanned;
         *scanned += 1;
-        if n >= VISUAL_SCAN_FILE_LIMIT {
+        if n >= BACKEND_SCAN_FILE_LIMIT {
             return false;
         }
         let Some(raw) = safe_read(file_path) else { return false };
         let body = js_slice_utf16(&raw, 64 * 1024);
-        let e1 = RE_BLOCK_COMMENT.replace_all(body, "");
-        let e2 = RE_HTML_COMMENT.replace_all(&e1, "");
-        let evidence = RE_LINE_COMMENT.replace_all(&e2, "").into_owned();
-        let ev_len = utf16_len(&evidence);
-        if is_style {
-            let custom = RE_CUSTOM_PROP.find_iter(&evidence).count();
-            let visual = RE_VISUAL_DECL.find_iter(&evidence).count();
-            if RE_TOKEN_NAME.is_match(&base) && utf16_len(js_trim(&evidence)) > 80 {
-                return true;
-            }
-            if custom >= 3 || visual >= 5 {
-                return true;
-            }
-        }
-        let is_html = ext == ".html" || ext == ".htm";
-        if is_html && ev_len > 600 && RE_STYLE_LINK.is_match(&evidence) {
-            return true;
-        }
-        if !is_html && ev_len > 300 {
-            let custom = RE_CUSTOM_PROP.find_iter(&evidence).count();
-            let visual = RE_VISUAL_DECL.find_iter(&evidence).count();
-            let class_tokens: usize = RE_CLASS_ATTR
-                .captures_iter(&evidence)
-                .map(|m| {
-                    let t = js_trim(&m[1]);
-                    // ''.split(/\s+/) -> [''] (length 1)
-                    if t.is_empty() {
-                        1
-                    } else {
-                        t.split(|c: char| c.is_whitespace()).filter(|s| !s.is_empty()).count()
-                    }
-                })
-                .sum();
-            if (custom >= 3 && visual >= 3) || visual >= 5 || class_tokens >= 12 {
-                return true;
-            }
-        }
-        if !is_html && ev_len > 300 && RE_STYLED.is_match(&evidence) {
-            *styled += 1;
-            if *styled >= 3 {
-                return true;
-            }
-        }
-        false
+        RE_BACKEND_SOURCE.is_match(body)
     };
 
     if let Some(entries) = read_dir_entries(&root) {
         for e in entries {
-            if e.is_file && inspect(&jsp::join(&[&root, &e.name]), &mut scanned, &mut styled) {
+            if e.is_file && inspect(&jsp::join(&[&root, &e.name]), &mut scanned) {
                 return true;
             }
         }
     }
     while let Some((dir, depth)) = queue.pop_front() {
-        if scanned >= VISUAL_SCAN_FILE_LIMIT {
+        if scanned >= BACKEND_SCAN_FILE_LIMIT {
             break;
         }
         let Some(entries) = read_dir_entries(&dir) else { continue };
         for e in entries {
             if e.is_dir {
-                if depth >= VISUAL_SCAN_DEPTH_LIMIT
+                if depth >= BACKEND_SCAN_DEPTH_LIMIT
                     || e.name.starts_with('.')
                     || WORKSPACE_DISCOVERY_IGNORED_DIRS.contains(&e.name.as_str())
                 {
                     continue;
                 }
                 queue.push_back((jsp::join(&[&dir, &e.name]), depth + 1));
-            } else if e.is_file && inspect(&jsp::join(&[&dir, &e.name]), &mut scanned, &mut styled) {
+            } else if e.is_file && inspect(&jsp::join(&[&dir, &e.name]), &mut scanned) {
                 return true;
             }
-            if scanned >= VISUAL_SCAN_FILE_LIMIT {
+            if scanned >= BACKEND_SCAN_FILE_LIMIT {
                 break;
             }
         }
     }
-    let _ = is_dir;
-    styled >= 3
+    false
 }
 
 #[cfg(test)]
-mod ui_target_tests {
+mod backend_target_tests {
     use super::*;
 
     struct Tmp(std::path::PathBuf);
     impl Tmp {
         fn new(tag: &str) -> Self {
             let p = std::env::temp_dir().join(format!(
-                "platypus-ui-targets-{}-{}-{}",
+                "platypus-backend-targets-{}-{}-{}",
                 tag,
                 std::process::id(),
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
@@ -1522,26 +1372,17 @@ mod ui_target_tests {
         ])
     }
 
-    /// A Turborepo-style tree: three apps (one API), two UI packages, and
-    /// three tooling packages.
     fn monorepo(t: &Tmp) {
-        t.put("package.json", r#"{"name":"mono","private":true,"workspaces":["apps/*","packages/*","tooling/*"]}"#);
+        t.put("package.json", r#"{"name":"mono","private":true,"workspaces":["apps/*","services/*","packages/*"]}"#);
         t.put("apps/web/package.json", r#"{"name":"web","dependencies":{"next":"15.0.0","react":"19.0.0"}}"#);
         t.put("apps/web/app/page.tsx", "export default function Page() { return null; }\n");
         t.put("apps/api/package.json", r#"{"name":"api","dependencies":{"hono":"4.0.0"}}"#);
         t.put("apps/api/src/index.ts", "export {};\n");
-        t.put("apps/static/package.json", r#"{"name":"static"}"#);
-        t.put("apps/static/index.html", "<!doctype html><title>s</title>\n");
+        t.put("services/billing/pyproject.toml", "[project]\nname = \"billing\"\n");
+        t.put("services/billing/main.py", "from fastapi import FastAPI\n");
+        t.put("services/schema/prisma/schema.prisma", "datasource db { provider = \"postgresql\" }\n");
         t.put("packages/ui/package.json", r#"{"name":"@m/ui","peerDependencies":{"react":"^19"}}"#);
-        t.put("packages/stories/package.json", r#"{"name":"stories","devDependencies":{"@storybook/react":"8.0.0"}}"#);
         t.put("packages/tsconfig/package.json", r#"{"name":"@m/tsconfig"}"#);
-        t.put(
-            "packages/eslint-config/package.json",
-            r#"{"name":"@m/eslint-config","dependencies":{"eslint-plugin-react":"7.0.0"}}"#,
-        );
-        t.put("packages/eslint-config/index.js", "module.exports = {};\n");
-        t.put("tooling/scripts/package.json", r#"{"name":"scripts"}"#);
-        t.put("tooling/scripts/src/run.ts", "export {};\n");
     }
 
     fn paths(cands: &[TargetCandidate]) -> Vec<&str> {
@@ -1549,141 +1390,65 @@ mod ui_target_tests {
     }
 
     #[test]
-    fn ui_signal_reads_dependencies_html_and_styled_source() {
+    fn backend_signal_matches_strict_v1_ecosystems_and_ignores_frontend_or_v2() {
         let t = Tmp::new("signal");
         monorepo(&t);
-        t.put("packages/plain-css/package.json", r#"{"name":"plain-css"}"#);
-        t.put(
-            "packages/plain-css/src/theme.css",
-            ":root { --a: #fff; --b: #000; --c: #f00; }\nbody { color: var(--a); background: var(--b); }\n",
-        );
+        t.put("services/go-svc/go.mod", "module example.com/go-svc\n");
+        t.put("services/go-svc/main.go", "package main\n");
+        t.put("services/documented/SYSTEM.md", "# S\n");
         let r = t.root();
         let at = |rel: &str| jsp::join(&[&r, rel]);
-        assert!(has_ui_signal(&at("apps/web")));
-        assert!(has_ui_signal(&at("apps/static")));
-        assert!(has_ui_signal(&at("packages/ui")));
-        assert!(has_ui_signal(&at("packages/stories")));
-        assert!(has_ui_signal(&at("packages/plain-css")));
-        // Native apps carry no web dependency or HTML entry (review on #1047).
-        t.put(
-            "apps/flutter/pubspec.yaml",
-            "name: flutter_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
-        );
-        // A pure Dart package is not a UI (review on #1047).
-        t.put("packages/models/pubspec.yaml", "name: models\ndependencies:\n  json_annotation: ^4.0.0\n");
-        t.put("packages/models/lib/models.dart", "class User {}\n");
-        assert!(!has_ui_signal(&at("packages/models")));
-        t.put("apps/flutter/lib/main.dart", "void main() {}\n");
-        t.put("apps/ios/ios/Podfile", "platform :ios, '15.0'\n");
-        t.put("apps/swift/Demo.xcodeproj/project.pbxproj", "// pbx\n");
-        t.put("apps/android/app/src/main/AndroidManifest.xml", "<manifest/>\n");
-        t.put("apps/documented/PRODUCT.md", "# P\n");
-        for app in ["apps/flutter", "apps/ios", "apps/swift", "apps/android", "apps/documented"] {
-            assert!(has_ui_signal(&at(app)), "{}", app);
-        }
-        // No tree walk: styles nested below the first level do not count.
-        t.put("packages/deep/src/a/b/theme.css", ":root { --a: #fff; --b: #000; --c: #f00; }\n");
-        assert!(!has_ui_signal(&at("packages/deep")));
-        assert!(!has_ui_signal(&at("apps/api")));
-        assert!(!has_ui_signal(&at("packages/tsconfig")));
-        assert!(!has_ui_signal(&at("packages/eslint-config")));
-        assert!(!has_ui_signal(&at("tooling/scripts")));
+
+        assert!(has_backend_signal(&at("apps/api")));
+        assert!(has_backend_signal(&at("services/billing")));
+        assert!(has_backend_signal(&at("services/schema")));
+        assert!(has_backend_signal(&at("services/documented")));
+        // Frontend, tooling, and v2-only Go workspaces are excluded by strict v1 signals.
+        assert!(!has_backend_signal(&at("apps/web")));
+        assert!(!has_backend_signal(&at("packages/ui")));
+        assert!(!has_backend_signal(&at("packages/tsconfig")));
+        assert!(!has_backend_signal(&at("services/go-svc")));
     }
 
     #[test]
-    fn selection_offers_ui_workspaces_and_counts_the_rest() {
+    fn selection_offers_backend_workspaces_and_counts_the_rest() {
         let t = Tmp::new("filter");
         monorepo(&t);
-        let (cands, skipped) = discover_ui_target_candidates(&t.root(), &env());
-        assert_eq!(paths(&cands), ["apps/static", "apps/web", "packages/stories", "packages/ui"]);
-        assert_eq!(skipped, 4);
-        // The unfiltered list (doctor, bare-name resolution) is unchanged.
-        assert_eq!(discover_target_candidates(&t.root(), &env()).len(), 8);
-        let sel = resolve_target_selection(&t.root(), &TargetOptions::default(), &env()).unwrap();
-        assert_eq!((sel.target_candidates.len(), sel.skipped_non_ui), (4, 4));
-        let all = resolve_workspace_selection(&t.root(), &TargetOptions::default(), &env()).unwrap();
-        assert_eq!((all.target_candidates.len(), all.skipped_non_ui), (8, 0));
-    }
-
-    #[test]
-    fn native_app_beside_a_web_app_stays_listed() {
-        let t = Tmp::new("native");
-        monorepo(&t);
-        t.put("apps/mobile/pubspec.yaml", "name: mobile\nflutter:\n  uses-material-design: true\n");
-        t.put("apps/mobile/lib/main.dart", "void main() {}\n");
-        let (cands, skipped) = discover_ui_target_candidates(&t.root(), &env());
-        assert!(paths(&cands).contains(&"apps/mobile"));
-        assert!(paths(&cands).contains(&"apps/web"));
-        assert_eq!(skipped, 4);
-    }
-
-    #[test]
-    fn explicit_project_roots_are_never_filtered() {
-        let t = Tmp::new("explicit");
-        monorepo(&t);
-        t.put(".platypus/config.json", r#"{"projectRoots":["tooling/*"]}"#);
-        let (cands, skipped) = discover_ui_target_candidates(&t.root(), &env());
-        let p = paths(&cands);
-        assert!(p.contains(&"tooling/scripts"));
-        assert!(p.contains(&"apps/web"));
-        assert!(!p.contains(&"packages/tsconfig"));
+        let (cands, skipped) = discover_backend_target_candidates(&t.root(), &env());
+        assert_eq!(paths(&cands), ["apps/api", "services/billing", "services/schema"]);
         assert_eq!(skipped, 3);
+        assert_eq!(discover_target_candidates(&t.root(), &env()).len(), 6);
+        let sel = resolve_target_selection(&t.root(), &TargetOptions::default(), &env()).unwrap();
+        assert_eq!((sel.target_candidates.len(), sel.skipped_non_backend), (3, 3));
     }
 
     #[test]
-    fn negated_project_roots_still_hide_a_workspace() {
-        let t = Tmp::new("negated");
-        monorepo(&t);
-        t.put(".platypus/config.json", r#"{"projectRoots":["!packages/stories","!apps/static"]}"#);
-        let (cands, skipped) = discover_ui_target_candidates(&t.root(), &env());
-        assert_eq!(paths(&cands), ["apps/web", "packages/ui"]);
-        assert_eq!(skipped, 4);
-        let all = discover_target_candidates(&t.root(), &env());
-        assert!(!paths(&all).iter().any(|p| *p == "packages/stories" || *p == "apps/static"));
+    fn coexistence_ignores_impeccable_product_and_design_files() {
+        let t = Tmp::new("coexist");
+        t.put("PRODUCT.md", "# Frontend Product\n\n## Platform\nweb\n");
+        t.put("DESIGN.md", "# Frontend Design\n");
+        t.put("src/App.tsx", "export const App = () => <div/>;\n");
+        let ctx = load_context(&t.root(), &TargetOptions::default(), &env());
+        assert!(!ctx.has_system);
+        assert!(!ctx.has_architecture);
+        assert!(ctx.system_path.is_none());
+        assert!(ctx.architecture_path.is_none());
+        assert!(!ctx.has_backend_implementation);
+
+        t.put("SYSTEM.md", "# Backend\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\nmodular-monolith\n");
+        t.put("ARCHITECTURE.md", "---\ntopology: modular-monolith\n---\n# Arch\n");
+        let ctx2 = load_context(&t.root(), &TargetOptions::default(), &env());
+        assert!(ctx2.has_system);
+        assert!(ctx2.has_architecture);
+        assert_eq!(ctx2.system_path.as_deref(), Some("SYSTEM.md"));
+        assert_eq!(ctx2.architecture_path.as_deref(), Some("ARCHITECTURE.md"));
+        assert_eq!(ctx2.topology.as_deref(), Some("modular-monolith"));
     }
 
     #[test]
-    fn no_ui_workspace_falls_back_to_the_full_list() {
-        let t = Tmp::new("fallback");
-        t.put("pnpm-workspace.yaml", "packages:\n  - \"packages/*\"\n");
-        t.put("package.json", r#"{"name":"mono","private":true}"#);
-        t.put("packages/core/package.json", r#"{"name":"core"}"#);
-        t.put("packages/tsconfig/package.json", r#"{"name":"tsconfig"}"#);
-        let (cands, skipped) = discover_ui_target_candidates(&t.root(), &env());
-        assert_eq!(paths(&cands), ["packages/core", "packages/tsconfig"]);
-        assert_eq!(skipped, 0);
-    }
-    #[test]
-    fn web_target_overrides_only_unambiguous_web_code() {
-        let t = Tmp::new("web-target");
-        let root = t.root();
-        let at = |rel: &str| jsp::join(&[&root, rel]);
-        t.put("a/index.html", "<p>x</p>");
-        t.put("web/package.json", r#"{"dependencies":{"next":"1"}}"#);
-        t.put("web/src/App.tsx", "");
-        t.put("rn/package.json", r#"{"dependencies":{"react-dom":"1","react-native":"1"}}"#);
-        t.put("rn/App.tsx", "");
-        t.put("expo/package.json", r#"{"dependencies":{"vite":"1","expo":"1"}}"#);
-        t.put("expo/App.tsx", "");
-        t.put("pod/package.json", r#"{"dependencies":{"next":"1"}}"#);
-        t.put("pod/ios/Podfile", "");
-        t.put("pod/App.tsx", "");
-        t.put("peer/package.json", r#"{"dependencies":{"react":"1"},"peerDependencies":{"react-native":"*"}}"#);
-        t.put("peer/Button.tsx", "");
-        t.put("sw/App.swift", "");
-        t.put("up/src/App.tsx", "");
-        assert!(is_web_target(&at("a/index.html"), &root));
-        assert!(is_web_target(&at("web/src/App.tsx"), &root));
-        assert!(is_web_target(&at("web"), &root));
-        // A directory only counts through its own package.json.
-        assert!(!is_web_target(&at("web/src"), &root));
-        assert!(!is_web_target(&at("rn/App.tsx"), &root));
-        assert!(!is_web_target(&at("expo/App.tsx"), &root));
-        assert!(!is_web_target(&at("pod/App.tsx"), &root));
-        assert!(!is_web_target(&at("peer/Button.tsx"), &root));
-        assert!(!is_web_target(&at("sw/App.swift"), &root));
-        // The only package.json sits above the stop root.
-        t.put("package.json", r#"{"dependencies":{"next":"1"}}"#);
-        assert!(!is_web_target(&at("up/src/App.tsx"), &at("up")));
+    fn extract_topology_validates_known_values() {
+        assert_eq!(extract_topology(Some("## Topology\nmodular-monolith\n")).as_deref(), Some("modular-monolith"));
+        assert_eq!(extract_topology(Some("## Topology: `event-driven`\n")).as_deref(), Some("event-driven"));
+        assert_eq!(extract_topology(Some("## Topology\nunknown-mesh\n")), None);
     }
 }

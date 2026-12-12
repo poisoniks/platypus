@@ -1,20 +1,17 @@
 /**
  * Corpus for the context-and-helper verbs: `context`, `doctor`, `pin`,
- * `surface-brief`, `critique-storage`, `palette`, `embed-prompt`,
- * `context-signals`, `detect-csp`, `concept-seed`, `generate-image`,
- * `serve-question`.
+ * `service-brief`, `critique-storage`, `architecture-compact`,
+ * `architecture-lookup`, `palette`, `embed-prompt`, `context-signals`,
+ * `detect-csp`, `concept-seed`, `generate-image`, `serve-question`.
  *
  * Workspaces (tests/oracle/workspaces/ctx-*):
  *   ctx-empty          package.json only
- *   ctx-visual-only    index.html + src/*.css, no PRODUCT.md
- *   ctx-product-only   stamped PRODUCT.md (web), visual code, no DESIGN.md
- *   ctx-full           PRODUCT.md + DESIGN.md + sidecar v2 + two briefs + critique + buildPath comp
- *   ctx-native-ios     PRODUCT.md `## Platform` ios, no visual code
- *   ctx-adaptive       PRODUCT.md `## Platform` "ios, android"
- *   ctx-bad-platform   PRODUCT.md `## Platform` flutter + pubspec.yaml
- *   ctx-monorepo       pnpm-workspace + apps/a (own PRODUCT/DESIGN) + apps/b (inherits) + projectRoots
- *   ctx-monorepo-tooling  turbo + workspaces: apps/web (react), apps/mobile (Flutter), apps/api, packages/ui (react peer) + three tooling packages
- *   ctx-legacy        unstamped PRODUCT.md with ## Register, DESIGN.json sidecar v1, bad config, orphan brief
+ *   ctx-impl-only      express app + SQL schema, no SYSTEM.md
+ *   ctx-product-only   stamped SYSTEM.md + express app, no ARCHITECTURE.md
+ *   ctx-full           SYSTEM.md + ARCHITECTURE.md + sidecar v1 + two briefs + critique
+ *   ctx-monorepo       pnpm-workspace + apps/a (own SYSTEM/ARCHITECTURE) + apps/b (inherits) + projectRoots
+ *   ctx-monorepo-tooling  turbo + workspaces: apps/api (hono), packages/jobs (express), apps/web, apps/mobile, tooling packages
+ *   ctx-legacy        unstamped SYSTEM.md, root ARCHITECTURE.json sidecar v1, bad config, orphan brief
  *   ctx-csp-*          one per detect-csp shape (append-arrays, append-string, middleware, meta, none)
  *   ctx-signals        git-initialised in setup() with fixed author/committer dates
  *   ctx-pin            .claude/.agents/.cursor skills dirs with platypus installed
@@ -68,7 +65,7 @@ const BASE_ENV = {
 };
 const env = (extra = {}) => ({ ...BASE_ENV, ...extra });
 
-const PLATYPUS_FILES = ['.platypus/**', 'PRODUCT.md', 'DESIGN.md', 'DESIGN.json', '.platypus-live.json'];
+const PLATYPUS_FILES = ['.platypus/**', 'SYSTEM.md', 'ARCHITECTURE.md', 'ARCHITECTURE.json', '.platypus-live.json'];
 
 // ---- setup helpers ---------------------------------------------------------
 
@@ -108,16 +105,16 @@ const codexUserHook = (ws, dir) => write(
   }, null, 2) + '\n',
 );
 
-// Fixed mtimes so DESIGN.md-vs-sidecar age comparisons never depend on copy
+// Fixed mtimes so ARCHITECTURE.md-vs-sidecar age comparisons never depend on copy
 // order or filesystem timestamp granularity.
 const T_OLD = new Date('2026-01-01T00:00:00Z');
 const T_NEW = new Date('2026-06-01T00:00:00Z');
 const touch = (abs, when) => { if (fs.existsSync(abs)) fs.utimesSync(abs, when, when); };
-const sidecarNewer = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_OLD); touch(path.join(ws, '.platypus/design.json'), T_NEW); };
-const sidecarOlder = (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, 'DESIGN.json'), T_OLD); touch(path.join(ws, '.platypus/design.json'), T_OLD); };
+const sidecarNewer = (ws) => { touch(path.join(ws, 'ARCHITECTURE.md'), T_OLD); touch(path.join(ws, '.platypus/architecture.json'), T_NEW); };
+const sidecarOlder = (ws) => { touch(path.join(ws, 'ARCHITECTURE.md'), T_NEW); touch(path.join(ws, 'ARCHITECTURE.json'), T_OLD); touch(path.join(ws, '.platypus/architecture.json'), T_OLD); };
 
 // ctx-legacy carries `.platypus-live.json` (gitignored in this repo, so it
-// is written at stage time) and a DESIGN.md newer than its legacy sidecar.
+// is written at stage time) and an ARCHITECTURE.md newer than its legacy sidecar.
 const cursorGateSetup = (ws) => {
   write(ws, '.cursor/skills/platypus/scripts/platypus', '#!/bin/sh\n');
   write(ws, '.cursor/hooks.json', JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: '[ ! -f ".cursor/skills/platypus/scripts/platypus" ] || ".cursor/skills/platypus/scripts/platypus" hook-before-edit', timeout: 5 }] } }, null, 2) + '\n');
@@ -140,11 +137,11 @@ const gitInit = (ws) => {
   git(ws, 'add', '.');
   git(ws, 'commit', '-qm', 'init');
 };
-const gitDirty = (ws) => { gitInit(ws); fs.appendFileSync(path.join(ws, 'src/styles.css'), 'p { margin: 0; }\n'); write(ws, 'src/New.tsx', 'export const New = () => null;\n'); };
+const gitDirty = (ws) => { gitInit(ws); fs.appendFileSync(path.join(ws, 'src/index.ts'), '// dirty\n'); write(ws, 'src/routes/new.ts', 'export const ok = true;\n'); };
 const gitFeature = (ws) => {
   gitInit(ws);
-  git(ws, 'checkout', '-qb', 'feature/hero');
-  fs.appendFileSync(path.join(ws, 'src/App.tsx'), '// feature\n');
+  git(ws, 'checkout', '-qb', 'feature/orders');
+  fs.appendFileSync(path.join(ws, 'src/index.ts'), '// feature\n');
   write(ws, 'src/util.ts', 'export const add = (a: number, b: number) => a + b + 0;\n');
   git(ws, 'add', '.');
   git(ws, 'commit', '-qm', 'feature');
@@ -334,30 +331,27 @@ const cases = [
   // The Windows .cmd launcher exports its own path as PLATYPUS_SELF. A path
   // with spaces is printed with PowerShell's call operator (#744).
   { id: 'context-cmd-launcher-spaced-path', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_SELF: 'C:\\Users\\Oracle User\\skill\\scripts\\platypus.cmd' }) },
-  { id: 'context-visual-only', verb: 'context', workspace: 'ctx-visual-only', env: env(), files: PLATYPUS_FILES },
-  { id: 'context-product-only', verb: 'context', workspace: 'ctx-product-only', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-impl-only', verb: 'context', workspace: 'ctx-impl-only', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-system-only', verb: 'context', workspace: 'ctx-product-only', env: env(), files: PLATYPUS_FILES },
   { id: 'context-full', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-oversized-design', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'DESIGN.md', '# Design System: Oversized\n\n' + 'A deliberately long paragraph that pads DESIGN.md past the output budget.\n\n'.repeat(300)); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-long-product', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'PRODUCT.md', '# Long Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Users\n\n' + 'A deliberately long paragraph that pads PRODUCT.md past the map budget.\n\n'.repeat(30) + '## Anti-references\n\nNo glass.\n'); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-full', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `.platypus/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); sidecarNewer(ws); }, env: env() },
-  { id: 'context-full-target-brief', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/index.astro'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-target-related', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['-t', 'src/components/Hero.astro'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-oversized-arch', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'ARCHITECTURE.md', '---\ntopology: modular-monolith\n---\n\n# Architecture: Oversized\n\n' + 'A deliberately long paragraph that pads ARCHITECTURE.md past the output budget.\n\n'.repeat(300)); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-long-system', verb: 'context', workspace: 'ctx-full', setup: (ws) => { write(ws, 'SYSTEM.md', '# Long System\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmodular-monolith\n\n## Consumers & Actors\n\n' + 'A deliberately long paragraph that pads SYSTEM.md past the map budget.\n\n'.repeat(30) + '## Constraints\n\nStrict service isolation.\n'); sidecarNewer(ws); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-full', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `.platypus/services/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Service brief: Page ${i}\n`); sidecarNewer(ws); }, env: env() },
+  { id: 'context-full-target-brief', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/routes/orders.ts'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-related', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['-t', 'src/services/billing.ts'], env: env(), files: PLATYPUS_FILES },
   { id: 'context-full-target-route', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=/pricing'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-target-missing-file', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-target-last-wins', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/pages/nope.astro', '--target', 'src/pages/index.astro'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-full-from-subdir', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, cwd: 'src/pages', env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-missing-file', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/routes/nope.ts'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-target-last-wins', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', 'src/routes/nope.ts', '--target', 'src/routes/orders.ts'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-full-from-subdir', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, cwd: 'src/routes', env: env(), files: PLATYPUS_FILES },
   { id: 'context-target-missing-value', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target'], env: env() },
   { id: 'context-target-eq-empty', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target='], env: env() },
   { id: 'context-target-followed-by-flag', verb: 'context', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target', '--help'], env: env() },
-  { id: 'context-native-ios', verb: 'context', workspace: 'ctx-native-ios', env: env(), files: PLATYPUS_FILES },
-  { id: 'context-adaptive', verb: 'context', workspace: 'ctx-adaptive', env: env(), files: PLATYPUS_FILES },
-  { id: 'context-bad-platform', verb: 'context', workspace: 'ctx-bad-platform', env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-root', verb: 'context', workspace: 'ctx-monorepo', env: env(), files: PLATYPUS_FILES },
-  { id: 'context-monorepo-target-a', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/a/src/App.tsx'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-monorepo-target-a-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `apps/a/.platypus/surfaces/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Surface brief: Page ${i}\n`); }, args: ['--target', 'apps/a/src/App.tsx'], env: env() },
+  { id: 'context-monorepo-target-a', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/a/src/server.ts'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-a-many-briefs', platforms: ['linux', 'darwin'], verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => { for (let i = 0; i < 150; i++) write(ws, `apps/a/.platypus/services/route-page-${i}.md`, `---\nversion: 1\nslug: "route-page-${i}"\nprimary_target: "route:/page-${i}"\nrelated_targets: []\n---\n\n# Service brief: Page ${i}\n`); }, args: ['--target', 'apps/a/src/server.ts'], env: env() },
   { id: 'context-monorepo-target-b-inherits', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/b'], env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-target-dot', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', '.'], env: env(), files: PLATYPUS_FILES },
-  { id: 'context-monorepo-target-missing', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/zzz/src/App.tsx'], env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-target-missing', verb: 'context', workspace: 'ctx-monorepo', args: ['--target', 'apps/zzz/src/server.ts'], env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-from-child-cwd', verb: 'context', workspace: 'ctx-monorepo', cwd: 'apps/b', env: env(), files: PLATYPUS_FILES },
   // #706: a bare child name resolves to the one workspace candidate with that
   // name; an absolutized single-segment path that does not exist takes the
@@ -370,59 +364,59 @@ const cases = [
   // config beside it is honored, and an explicit target never borrows a
   // manifest from the caller or an outer workspace across a git boundary.
   {
-    id: 'context-hook-at-enclosing-git-root', verb: 'context', workspace: 'ctx-empty', cwd: 'web',
-    setup: (ws) => { gitBoundary(ws, '.'); write(ws, 'web/PRODUCT.md', '# Nested web product\n'); claudeStopHook(ws, '.'); },
+    id: 'context-hook-at-enclosing-git-root', verb: 'context', workspace: 'ctx-empty', cwd: 'api',
+    setup: (ws) => { gitBoundary(ws, '.'); write(ws, 'api/SYSTEM.md', '# Nested API system\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n'); claudeStopHook(ws, '.'); },
     env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
-    id: 'context-hook-at-enclosing-git-root-disabled', verb: 'context', workspace: 'ctx-empty', cwd: 'web',
+    id: 'context-hook-at-enclosing-git-root-disabled', verb: 'context', workspace: 'ctx-empty', cwd: 'api',
     setup: (ws) => {
       gitBoundary(ws, '.');
-      write(ws, 'web/PRODUCT.md', '# Nested web product\n');
+      write(ws, 'api/SYSTEM.md', '# Nested API system\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n');
       claudeStopHook(ws, '.');
       write(ws, '.platypus/config.local.json', JSON.stringify({ hook: { enabled: false } }) + '\n');
     },
     env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
-    id: 'context-hook-not-borrowed-from-caller', verb: 'context', workspace: 'ctx-empty', cwd: 'apps/marketing',
-    args: ['--target', `${WS}/apps/dashboard/src/App.jsx`],
+    id: 'context-hook-not-borrowed-from-caller', verb: 'context', workspace: 'ctx-empty', cwd: 'apps/billing',
+    args: ['--target', `${WS}/apps/orders/src/handler.ts`],
     setup: (ws) => {
       gitBoundary(ws, '.');
       write(ws, 'package.json', JSON.stringify({ private: true, workspaces: ['apps/*'] }) + '\n');
       write(ws, 'turbo.json', JSON.stringify({ tasks: {} }) + '\n');
-      write(ws, 'apps/marketing/package.json', JSON.stringify({ name: 'marketing' }) + '\n');
-      write(ws, 'apps/dashboard/package.json', JSON.stringify({ name: 'dashboard' }) + '\n');
-      write(ws, 'apps/dashboard/PRODUCT.md', '# Dashboard\n');
-      write(ws, 'apps/dashboard/src/App.jsx', 'export default function App() { return "dashboard"; }\n');
-      claudeStopHook(ws, 'apps/marketing');
+      write(ws, 'apps/billing/package.json', JSON.stringify({ name: 'billing' }) + '\n');
+      write(ws, 'apps/orders/package.json', JSON.stringify({ name: 'orders', dependencies: { express: '^4.21.0' } }) + '\n');
+      write(ws, 'apps/orders/SYSTEM.md', '# Orders\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n');
+      write(ws, 'apps/orders/src/handler.ts', 'export const orders = () => "orders";\n');
+      claudeStopHook(ws, 'apps/billing');
     },
     env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-hook-not-borrowed-across-nested-git', verb: 'context', workspace: 'ctx-empty',
-    args: ['--target', 'repos/standalone/src/App.jsx'],
+    args: ['--target', 'repos/standalone/src/handler.ts'],
     setup: (ws) => {
       gitBoundary(ws, '.');
       gitBoundary(ws, 'repos/standalone');
       write(ws, 'package.json', JSON.stringify({ private: true, workspaces: ['repos/*'] }) + '\n');
       claudeStopHook(ws, '.');
-      write(ws, 'repos/standalone/package.json', JSON.stringify({ name: 'standalone' }) + '\n');
-      write(ws, 'repos/standalone/PRODUCT.md', '# Standalone\n');
-      write(ws, 'repos/standalone/src/App.jsx', 'export default function App() { return "standalone"; }\n');
+      write(ws, 'repos/standalone/package.json', JSON.stringify({ name: 'standalone', dependencies: { express: '^4.21.0' } }) + '\n');
+      write(ws, 'repos/standalone/SYSTEM.md', '# Standalone\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n');
+      write(ws, 'repos/standalone/src/handler.ts', 'export const standalone = () => "standalone";\n');
     },
     env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
   {
     id: 'context-markerless-nested-git-target', verb: 'context', workspace: 'ctx-empty',
-    args: ['--target', 'repos/standalone/src/App.jsx'],
+    args: ['--target', 'repos/standalone/src/handler.ts'],
     setup: (ws) => {
       gitBoundary(ws, '.');
       gitBoundary(ws, 'repos/standalone');
       write(ws, 'package.json', JSON.stringify({ private: true, workspaces: ['repos/*'] }) + '\n');
-      write(ws, 'PRODUCT.md', '# Outer product\n');
+      write(ws, 'SYSTEM.md', '# Outer system\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n');
       claudeStopHook(ws, '.');
-      write(ws, 'repos/standalone/src/App.jsx', 'export default function App() { return "standalone"; }\n');
+      write(ws, 'repos/standalone/src/handler.ts', 'export const standalone = () => "standalone";\n');
     },
     env: env({ PLATYPUS_PROVIDER_ID: 'claude-code' }),
   },
@@ -470,46 +464,34 @@ const cases = [
   },
   {
     id: 'context-dir-override', verb: 'context', workspace: 'ctx-empty',
-    setup: (ws) => { write(ws, 'elsewhere/PRODUCT.md', '# Elsewhere\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nweb\n\n## Positioning\nFound through PLATYPUS_CONTEXT_DIR.\n'); write(ws, 'elsewhere/DESIGN.md', '# Design: Elsewhere\n\n## Colors\n- **Ink** (#111): Text.\n'); },
+    setup: (ws) => { write(ws, 'elsewhere/SYSTEM.md', '# Elsewhere\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nFound through PLATYPUS_CONTEXT_DIR.\n'); write(ws, 'elsewhere/ARCHITECTURE.md', '---\ntopology: monolith\n---\n# Arch: Elsewhere\n\n## Containers & Module Boundaries\nAPI\n'); },
     env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES,
   },
-  { id: 'context-dir-override-relative', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ctx/PRODUCT.md', '# Rel\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nRelative override.\n'), env: env({ PLATYPUS_CONTEXT_DIR: 'ctx' }), files: PLATYPUS_FILES },
-  { id: 'context-dir-override-ignored-when-project-has-product', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'elsewhere/PRODUCT.md', '# Should not load\n'), env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES },
+  { id: 'context-dir-override-relative', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ctx/SYSTEM.md', '# Rel\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nRelative override.\n'), env: env({ PLATYPUS_CONTEXT_DIR: 'ctx' }), files: PLATYPUS_FILES },
+  { id: 'context-dir-override-ignored-when-project-has-system', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'elsewhere/SYSTEM.md', '# Should not load\n'), env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/elsewhere` }), files: PLATYPUS_FILES },
   { id: 'context-dir-override-missing', verb: 'context', workspace: 'ctx-empty', env: env({ PLATYPUS_CONTEXT_DIR: `${WS}/nowhere` }), files: PLATYPUS_FILES },
+  { id: 'context-fallback-dir-docs', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'docs/SYSTEM.md', '# Docs system\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nLives under docs/.\n'), env: env(), files: PLATYPUS_FILES },
+  // `system.md` is found through case-insensitive lookup on macOS/Windows.
+  { id: 'context-lowercase-system-name', platforms: ['darwin', 'win32'], verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'system.md', '# lower\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmonolith\n\n## System Purpose & Domain Invariants\nLowercase filename.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-architecture-only', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n# Architecture: Only\n\n## Containers & Module Boundaries\nAPI handler.\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-system-only-with-services', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/services/src-index-ts.md', '---\nversion: 1\nslug: "src-index-ts"\nprimary_target: "src/index.ts"\nrelated_targets: []\n---\n\n# Service brief: Entry\n'), env: env(), files: PLATYPUS_FILES },
   {
-    id: 'context-build-path-local-over-shared', verb: 'context', workspace: 'ctx-full',
-    setup: (ws) => { sidecarNewer(ws); write(ws, '.platypus/config.local.json', JSON.stringify({ buildPath: 'code' }, null, 2) + '\n'); },
+    id: 'context-coexistence', verb: 'context', workspace: 'ctx-full',
+    setup: (ws) => {
+      sidecarNewer(ws);
+      write(ws, 'PRODUCT.md', '# Impeccable Product\n\n## Platform\n\nweb\n');
+      write(ws, 'DESIGN.md', '# Impeccable Design\n\n## Colors\n- **Ink** (#111)\n');
+    },
     env: env(), files: PLATYPUS_FILES,
   },
-  {
-    id: 'context-build-path-invalid-ignored', verb: 'context', workspace: 'ctx-full',
-    setup: (ws) => { sidecarNewer(ws); write(ws, '.platypus/config.local.json', JSON.stringify({ buildPath: 'fast' }, null, 2) + '\n'); },
-    env: env(), files: PLATYPUS_FILES,
-  },
-  { id: 'context-fallback-dir-docs', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'docs/PRODUCT.md', '# Docs product\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nLives under docs/.\n'), env: env(), files: PLATYPUS_FILES },
-  // `product.md` is found through the case-insensitive lookup of PRODUCT.md on
-  // macOS and Windows and reported under the canonical name; on a
-  // case-sensitive file system the fallback scan finds it as `product.md`.
-  // Both are right for their host, so the case runs only where the golden
-  // was recorded.
-  { id: 'context-lowercase-product-name', platforms: ['darwin', 'win32'], verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'product.md', '# lower\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nLowercase filename.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-design-only', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Only\n---\n# Design: Only\n\n## Colors\n- **Ink** (#111): Text.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-empty-platform-section', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\n## Positioning\nEmpty platform section.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-android', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nAndroid\n\n## Positioning\nNative android.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-adaptive-word', verb: 'context', workspace: 'ctx-empty', setup: (ws) => write(ws, 'PRODUCT.md', '# P\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nadaptive\n\n## Positioning\nAdaptive keyword.\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-native-evidence-web', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ios/Podfile', "platform :ios, '15.0'\n"), env: env(), files: PLATYPUS_FILES },
-  // #1644: a native `## Platform` does not steer a web `--target`; a React Native one still gets it.
-  { id: 'context-native-web-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'src/index.html', '<!doctype html>\n<title>Site</title>\n<h1>Habits</h1>\n'); }, args: ['--target', 'src/index.html'], env: env({ PLATYPUS_NO_STALENESS_CHECK: '1' }), files: PLATYPUS_FILES },
-  { id: 'context-native-rn-target', verb: 'context', workspace: 'ctx-empty', setup: (ws) => { write(ws, 'PRODUCT.md', '# Product\n\n<!-- platypus:product-schema 1 -->\n\n## Platform\n\nios\n\n## Users\nPeople who track habits.\n'); write(ws, 'package.json', JSON.stringify({ name: 'app', private: true, dependencies: { 'react-native': '0.74.0' } }, null, 2) + '\n'); write(ws, 'src/App.tsx', 'export default function App() { return null; }\n'); }, args: ['--target', 'src/App.tsx'], env: env({ PLATYPUS_NO_STALENESS_CHECK: '1' }), files: PLATYPUS_FILES },
-  { id: 'context-build-path-unset-with-surfaces', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: App\n'), env: env(), files: PLATYPUS_FILES },
   { id: 'context-project-roots-match-nothing', verb: 'context', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
-  // #1014: target selection offers only workspaces with a UI signal and counts
+  // #1014: target selection offers only workspaces with a backend signal and counts
   // the rest; explicit projectRoots are never filtered; a `!` projectRoots
-  // entry still hides a workspace; no UI workspace at all keeps the full list.
+  // entry still hides a workspace; no backend workspace at all keeps the full list.
   { id: 'context-monorepo-tooling-root', verb: 'context', workspace: 'ctx-monorepo-tooling', env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-tooling-explicit-roots', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['apps/*', 'packages/scripts'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-monorepo-tooling-negated-root', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['!packages/ui'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
-  { id: 'context-monorepo-tooling-no-ui', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => { fs.rmSync(path.join(ws, 'apps/web'), { recursive: true }); fs.rmSync(path.join(ws, 'packages/ui'), { recursive: true }); fs.rmSync(path.join(ws, 'apps/mobile'), { recursive: true }); }, env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-negated-root', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['!packages/jobs'] }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
+  { id: 'context-monorepo-tooling-no-backend', verb: 'context', workspace: 'ctx-monorepo-tooling', setup: (ws) => { fs.rmSync(path.join(ws, 'apps/api'), { recursive: true }); fs.rmSync(path.join(ws, 'packages/jobs'), { recursive: true }); }, env: env(), files: PLATYPUS_FILES },
   { id: 'context-monorepo-tooling-bare-name', verb: 'context', workspace: 'ctx-monorepo-tooling', args: ['--target', 'tsconfig'], env: env(), files: PLATYPUS_FILES },
   { id: 'context-hook-manifest-source-provider', verb: 'context', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'), env: env(), files: PLATYPUS_FILES },
   // Upgrade path (triage E8): a v3 install left a `.claude/settings.local.json`
@@ -549,35 +531,27 @@ const cases = [
   { id: 'doctor-help-short', verb: 'doctor', workspace: 'ctx-empty', args: ['-h', '--json'], env: env() },
   { id: 'doctor-empty-text', verb: 'doctor', workspace: 'ctx-empty', env: env() },
   { id: 'doctor-empty-json', verb: 'doctor', workspace: 'ctx-empty', args: ['--json'], env: env() },
-  { id: 'doctor-visual-only-text', verb: 'doctor', workspace: 'ctx-visual-only', env: env() },
-  { id: 'doctor-visual-only-json', verb: 'doctor', workspace: 'ctx-visual-only', args: ['--json'], env: env() },
-  { id: 'doctor-product-only-text', verb: 'doctor', workspace: 'ctx-product-only', env: env() },
-  { id: 'doctor-product-only-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env() },
+  { id: 'doctor-impl-only-text', verb: 'doctor', workspace: 'ctx-impl-only', env: env() },
+  { id: 'doctor-impl-only-json', verb: 'doctor', workspace: 'ctx-impl-only', args: ['--json'], env: env() },
+  { id: 'doctor-system-only-text', verb: 'doctor', workspace: 'ctx-product-only', env: env() },
+  { id: 'doctor-system-only-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env() },
   { id: 'doctor-full-text', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, env: env() },
   { id: 'doctor-full-json', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--json'], env: env() },
-  // Boot and deep findings keep their established artifact order (the JS
-  // shared the boot policy with doctor in 80997663).
   {
     id: 'doctor-order-boot-and-deep', verb: 'doctor', workspace: 'ctx-empty',
     setup: (ws) => {
-      write(ws, 'PRODUCT.md', '# Product\n\n## Register\n\nbrand\n\n## Users\nDesigners.\n');
-      write(ws, 'DESIGN.md', '---\nname: Example\n---\n\n# Design System: Example\n');
-      write(ws, '.platypus/design.json', JSON.stringify({ schemaVersion: 1 }));
+      write(ws, 'SYSTEM.md', '# System\n\n## Scale\n\n10k rps\n');
+      write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n\n# Architecture: Example\n');
+      write(ws, '.platypus/architecture.json', JSON.stringify({ schemaVersion: 1 }));
       write(ws, '.platypus/config.json', JSON.stringify({ unknownSetting: true }));
     },
     args: ['--json'], env: env(),
   },
-  { id: 'doctor-full-sidecar-stale', verb: 'doctor', workspace: 'ctx-full', setup: (ws) => { touch(path.join(ws, 'DESIGN.md'), T_NEW); touch(path.join(ws, '.platypus/design.json'), T_OLD); }, args: ['--json'], env: env() },
-  { id: 'doctor-native-ios-text', verb: 'doctor', workspace: 'ctx-native-ios', env: env() },
-  { id: 'doctor-native-ios-json', verb: 'doctor', workspace: 'ctx-native-ios', args: ['--json'], env: env() },
-  { id: 'doctor-adaptive-text', verb: 'doctor', workspace: 'ctx-adaptive', env: env() },
-  { id: 'doctor-adaptive-json', verb: 'doctor', workspace: 'ctx-adaptive', args: ['--json'], env: env() },
-  { id: 'doctor-bad-platform-text', verb: 'doctor', workspace: 'ctx-bad-platform', env: env() },
-  { id: 'doctor-bad-platform-json', verb: 'doctor', workspace: 'ctx-bad-platform', args: ['--json'], env: env() },
+  { id: 'doctor-full-sidecar-stale', verb: 'doctor', workspace: 'ctx-full', setup: (ws) => { touch(path.join(ws, 'ARCHITECTURE.md'), T_NEW); touch(path.join(ws, '.platypus/architecture.json'), T_OLD); }, args: ['--json'], env: env() },
   { id: 'doctor-monorepo-text', verb: 'doctor', workspace: 'ctx-monorepo', env: env() },
   { id: 'doctor-monorepo-json', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--json'], env: env() },
   { id: 'doctor-monorepo-target-a', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--json', '--target', 'apps/a'], env: env() },
-  { id: 'doctor-monorepo-target-b', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--target', 'apps/b/src/App.tsx'], env: env() },
+  { id: 'doctor-monorepo-target-b', verb: 'doctor', workspace: 'ctx-monorepo', args: ['--target', 'apps/b/src/worker.ts'], env: env() },
   { id: 'doctor-monorepo-child-cwd', verb: 'doctor', workspace: 'ctx-monorepo', cwd: 'apps/a', args: ['--json'], env: env() },
   { id: 'doctor-monorepo-roots-match-nothing', verb: 'doctor', workspace: 'ctx-monorepo', setup: (ws) => write(ws, '.platypus/config.json', JSON.stringify({ projectRoots: ['services/*'] }, null, 2) + '\n'), env: env() },
   { id: 'doctor-legacy-text', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, env: env(), files: PLATYPUS_FILES },
@@ -591,25 +565,25 @@ const cases = [
   { id: 'doctor-legacy-fix-twice', verb: 'doctor', workspace: 'ctx-legacy', setup: legacySetup, args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}, { args: ['--json'] }] },
   {
     id: 'doctor-legacy-fix-no-overwrite', verb: 'doctor', workspace: 'ctx-legacy',
-    setup: (ws) => { legacySetup(ws); write(ws, '.platypus/design.json', JSON.stringify({ schemaVersion: 2 }) + '\n'); },
+    setup: (ws) => { legacySetup(ws); write(ws, '.platypus/architecture.json', JSON.stringify({ schemaVersion: 1 }) + '\n'); },
     args: ['--fix'], env: env(), files: PLATYPUS_FILES,
   },
   {
-    // Unstamped PRODUCT.md that already has a v4 section: --fix stamps it.
-    id: 'doctor-fix-stamps-product', verb: 'doctor', workspace: 'ctx-product-only',
-    setup: (ws) => write(ws, 'PRODUCT.md', '# Unstamped\n\n## Platform\n\nweb\n\n## Positioning\nHas a v4 section but no stamp.\n'),
+    // Unstamped SYSTEM.md that already has a canonical section: --fix stamps it.
+    id: 'doctor-fix-stamps-system', verb: 'doctor', workspace: 'ctx-product-only',
+    setup: (ws) => write(ws, 'SYSTEM.md', '# Unstamped\n\n## Topology\n\nmodular-monolith\n\n## Stack\nHas a canonical section but no stamp.\n'),
     args: ['--fix'], env: env(), files: PLATYPUS_FILES, steps: [{}, {}],
   },
   { id: 'doctor-fix-clean', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--fix'], env: env(), files: PLATYPUS_FILES },
   { id: 'doctor-target-missing-value', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--json', '--target'], env: env() },
   { id: 'doctor-target-eq-empty', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target='], env: env() },
-  { id: 'doctor-target-file', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=src/pages/index.astro'], env: env() },
+  { id: 'doctor-target-file', verb: 'doctor', workspace: 'ctx-full', setup: sidecarNewer, args: ['--target=src/routes/orders.ts'], env: env() },
   { id: 'doctor-hook-conflict', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', JSON.stringify({ hook: { enabled: false } }, null, 2) + '\n'); write(ws, '.claude/settings.local.json', JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: '".claude/skills/platypus/scripts/platypus" hook' }] }] } }, null, 2) + '\n'); }, args: ['--json'], env: env() },
   { id: 'doctor-legacy-live-dir', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus-live/sessions/s1.json', '{}\n'), args: ['--fix'], env: env() },
   { id: 'doctor-spent-build-artifacts', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/build/state.json', JSON.stringify({ comp: '.platypus/mocks/comp-1.png', finish: { disposition: 'ship', spent: ['.platypus/mocks/comp-2.png', '.platypus/mocks/comp-3.png'] } }) + '\n'); write(ws, '.platypus/mocks/comp-1.png', 'x'); write(ws, '.platypus/mocks/comp-2.png', 'x'); }, args: ['--json'], env: env() },
-  { id: 'doctor-design-seed-marker', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'DESIGN.md', "<!-- SEED: established with the user before implementation; re-run /platypus document once there's code to capture the actual tokens and components. -->\n# Seed\n\n## Colors\n- **Ink** (#111): Text.\n\n## Typography\n**Body Font:** Inter\n"), args: ['--json'], env: env() },
-  { id: 'doctor-design-coverage-missing-all', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'DESIGN.md', '# Thin\n\nNo canonical sections at all.\n'), env: env() },
-  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, 'DESIGN.md', '# D\n\n## Colors\n- x\n\n## Typography\n- y\n\n## Components\n- z\n'); write(ws, '.platypus/design.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
+  { id: 'doctor-architecture-seed-marker', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n<!-- SEED: established with the user before implementation; re-run /platypus document once there's code to capture the actual architecture. -->\n# Seed\n\n## Containers & Module Boundaries\nAPI\n"), args: ['--json'], env: env() },
+  { id: 'doctor-architecture-coverage-missing-all', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, 'ARCHITECTURE.md', '# Thin\n\nNo canonical sections at all.\n'), env: env() },
+  { id: 'doctor-sidecar-schema-missing', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, 'ARCHITECTURE.md', "---\ntopology: modular-monolith\n---\n# A\n\n## Containers & Module Boundaries\nx\n\n## Domain Model & Data Ownership\ny\n\n## API & Event Contracts\nz\n"); write(ws, '.platypus/architecture.json', '{"title":"x"}\n'); sidecarNewer(ws); }, args: ['--json'], env: env() },
   { id: 'doctor-config-local-and-shared', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => { write(ws, '.platypus/config.json', '{"buildPath":"comp","detector":{"ignoreRules":["*","GRADIENT-TEXT"]}}\n'); write(ws, '.platypus/config.local.json', '{"buildPath":"maybe","nope":1}\n'); }, env: env() },
   { id: 'doctor-config-malformed', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '{not json'), env: env() },
   { id: 'doctor-config-array', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => write(ws, '.platypus/config.json', '[1,2]\n'), env: env() },
@@ -624,64 +598,67 @@ const cases = [
   { id: 'doctor-hook-not-installed-json', verb: 'doctor', workspace: 'ctx-product-only', args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
   { id: 'doctor-hook-recent-cache-json', verb: 'doctor', workspace: 'ctx-product-only', setup: (ws) => hookCache(ws, Date.now()), args: ['--json'], env: env({ PLATYPUS_PROVIDER_ID: 'cursor' }) },
   {
-    // What DESIGN.md contradicts (REN-2129): a component it names that is gone, a colour its token file lost.
-    id: 'doctor-design-drift', verb: 'doctor', workspace: 'ctx-signals',
+    id: 'doctor-architecture-drift', verb: 'doctor', workspace: 'ctx-signals',
     setup: (ws) => {
-      write(ws, 'styles/tokens.css', ':root { --brand: #c8552b; }\n');
-      write(ws, 'DESIGN.md', '---\ncolors:\n  brand: "#c8552b"\n  gold: "#d4af37"\n---\n# D\n\nTokens: `styles/tokens.css`. Cards: `src/Card.tsx`.\n\n## Colors\n- x\n\n## Typography\n- y\n\n## Components\n- z\n');
+      write(ws, 'src/routes/orders.ts', 'export const ok = true;\n');
+      write(ws, 'ARCHITECTURE.md', "---\ntopology: microservices\napi:\n  style: soap\nlayers:\n  order:\n    - routes\n    - missing_layer\n---\n# A\n\nHandlers: `src/routes/gone.ts`.\n\n## Containers & Module Boundaries\nx\n\n## Domain Model & Data Ownership\ny\n\n## API & Event Contracts\nz\n");
     },
     args: ['--json'], env: env(),
   },
   {
-    // Package names, Tailwind utilities, file-name patterns and formats are not files (issue 1674); a missing file still is.
-    id: 'doctor-design-dead-path-names', verb: 'doctor', workspace: 'ctx-signals',
-    setup: (ws) => write(ws, 'DESIGN.md', '# D\n\nIcons: `@phosphor-icons/react`, `motion/react`. Overlay `white/70`, `hover:bg-bg-sunken/50`, `ring-ring/65`. Covers: `public/covers/{type}-{subject}.svg`. Counter: `current/max`, `412/50,000`. Cards: `src/Card.tsx`.\n'),
+    // Package names, HTTP methods, patterns and formats are not files; missing file still flags.
+    id: 'doctor-architecture-dead-path-names', verb: 'doctor', workspace: 'ctx-signals',
+    setup: (ws) => write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n# A\n\nDeps: `@fastify/cors`, `zod/v4`. Routes: `GET /v1/orders`, `api/users/{id}`. Missing: `src/routes/gone.ts`.\n'),
     args: ['--json'], env: env(),
   },
-  // `design-compact` (REN-2129, S3): proposes a long DESIGN.md as its map and writes only with --write, never over an
-  // archive that exists. The long fixture's frontmatter carries a comment, a quoted hex and a rule the map keeps.
+  // `architecture-compact`: proposes a long ARCHITECTURE.md as its map and writes only with --write.
   ...(() => {
-    const LONG = '---\nname: Oracle\n# All values mirror tokens.css.\ncolors:\n  brand: "#c8552b"   # the accent\n  ink: "oklch(14% 0 0)"\n---\n\n# Oracle Design\n\n**The One Accent Rule.** Brand stays under 10% of any screen.\n\n## Don\'ts\n\n- Don\'t add drop shadows to cards.\n\n' + 'A long paragraph of history that a map leaves in the original.\n\n'.repeat(40);
-    const long = (ws) => write(ws, 'DESIGN.md', LONG);
-    const files = ['DESIGN.md', '.platypus/design-full.md'];
+    const LONG = '---\ntopology: monolith\n# Mirror of deployment layout.\napi:\n  style: rest   # json\n  errorEnvelope: rfc9457\n---\n\n# Oracle Architecture\n\n**Strict Boundary.** Handlers never query DB tables directly.\n\n## Containers & Module Boundaries\n\n- Keep HTTP handlers thin.\n\n' + 'A long paragraph of architectural history that a map leaves in the archive.\n\n'.repeat(40);
+    const long = (ws) => write(ws, 'ARCHITECTURE.md', LONG);
+    const files = ['ARCHITECTURE.md', '.platypus/architecture-full.md'];
     return [
-      { id: 'design-compact-short', verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => write(ws, 'DESIGN.md', '# D\n\nShort.\n'), env: env(), files },
-      { id: 'design-compact-propose', verb: 'design-compact', workspace: 'ctx-signals', setup: long, env: env(), files },
-      { id: 'design-compact-write', verb: 'design-compact', workspace: 'ctx-signals', setup: long, args: ['--write'], env: env(), files },
-      // A planted link where the archive goes is never followed: refused, nothing written through it.
-      { id: 'design-compact-write-archive-link', platforms: ['linux', 'darwin'], verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.symlinkSync(`${ws}/elsewhere.md`, `${ws}/.platypus/design-full.md`); }, args: ['--write'], env: env(), files: ['DESIGN.md', 'elsewhere.md'] },
-      // A DESIGN.md design-compact wrote is carried as written, even past the map budget: never a map of a map.
-      { id: 'context-compacted-design', verb: 'context', workspace: 'ctx-signals', setup: (ws) => write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- platypus:design-map -->\nRules:\n- The One Accent Rule. Brand stays under 10% of any screen.\nMap: src/tokens.css\nFull: .platypus/design-full.md (read a section when you need its detail)\n'), env: env() },
+      { id: 'architecture-compact-short', verb: 'architecture-compact', workspace: 'ctx-signals', setup: (ws) => write(ws, 'ARCHITECTURE.md', '# A\n\nShort.\n'), env: env(), files },
+      { id: 'architecture-compact-propose', verb: 'architecture-compact', workspace: 'ctx-signals', setup: long, env: env(), files },
+      { id: 'architecture-compact-write', verb: 'architecture-compact', workspace: 'ctx-signals', setup: long, args: ['--write'], env: env(), files },
+      { id: 'architecture-compact-write-archive-link', platforms: ['linux', 'darwin'], verb: 'architecture-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); fs.mkdirSync(`${ws}/.platypus`, { recursive: true }); fs.symlinkSync(`${ws}/elsewhere.md`, `${ws}/.platypus/architecture-full.md`); }, args: ['--write'], env: env(), files: ['ARCHITECTURE.md', 'elsewhere.md'] },
+      { id: 'context-compacted-architecture', verb: 'context', workspace: 'ctx-signals', setup: (ws) => write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n\n# Oracle Architecture\n\n<!-- platypus:architecture-map -->\nRules:\n- Strict Boundary. Handlers never query DB tables directly.\nFull: .platypus/architecture-full.md (read a section when you need its detail)\n'), env: env() },
       ...[false, true].flatMap((archived) => {
         const setup = (ws) => {
-          write(ws, 'DESIGN.md', '---\nname: Oracle\ncolors:\n' + Array.from({ length: 60 }, (_, i) => `  tone-${i}: "oklch(${i}% 0.01 95)"\n`).join('') + '---\n\n# Oracle Design\n\n<!-- platypus:design-map -->\nFull: .platypus/design-full.md (read a section when you need its detail)\n');
-          if (archived) write(ws, '.platypus/design-full.md', LONG);
+          write(ws, 'ARCHITECTURE.md', '---\ntopology: monolith\n---\n\n# Oracle Architecture\n\n<!-- platypus:architecture-map -->\nFull: .platypus/architecture-full.md (read a section when you need its detail)\n');
+          if (archived) write(ws, '.platypus/architecture-full.md', LONG);
         };
         return (archived ? [true] : [true, false]).map((json) => ({
-          id: `doctor-compacted-design-${archived ? 'archive' : 'missing'}-${json ? 'json' : 'text'}`,
+          id: `doctor-compacted-architecture-${archived ? 'archive' : 'missing'}-${json ? 'json' : 'text'}`,
           verb: 'doctor', workspace: 'ctx-signals', setup, args: json ? ['--json'] : [], env: env(),
         }));
       }),
-      { id: 'design-compact-write-archive-exists', verb: 'design-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); write(ws, '.platypus/design-full.md', 'An earlier original.\n'); }, args: ['--write'], env: env(), files },
+      { id: 'architecture-compact-write-archive-exists', verb: 'architecture-compact', workspace: 'ctx-signals', setup: (ws) => { long(ws); write(ws, '.platypus/architecture-full.md', 'An earlier original.\n'); }, args: ['--write'], env: env(), files },
     ];
   })(),
-  // `design-lookup` (REN-2129, S4): one token, component or section on demand, each with its file, instead of a whole
-  // file read; a term that finds nothing says where it looked and which named token files are gone.
+  // `architecture-lookup`: one convention, container, contract or section on demand.
   ...(() => {
-    const DESIGN = '---\nname: Oracle\ncolors:\n  brand: "#c8552b"\n---\n\n# Oracle Design\n\nTokens: `styles/tokens.css`, `styles/gone.css`.\n\n## Elevation\n\nCards rest on borders.\n\n## Typography\n\nOne family.\n';
+    const ARCH = '---\ntopology: modular-monolith\napi:\n  style: rest\n---\n\n# Oracle Architecture\n\nSchema: `db/schema.sql`, `db/gone.sql`.\n\n## Containers & Module Boundaries\n\nHTTP routes live in handlers.\n\n## API & Event Contracts\n\nRFC 9457 error envelopes.\n';
     const setup = (ws) => {
-      write(ws, 'DESIGN.md', DESIGN);
-      write(ws, 'styles/tokens.css', ':root {\n  --brand: #c8552b;\n  --cap-lift:\n    inset 0 1px 0 white,\n    0 2px 3px black;\n}\n');
-      write(ws, '.platypus/design.json', JSON.stringify({ extensions: { shadows: [{ name: 'CTA Lift', value: '0 18px 48px black', purpose: 'Hover lift.' }] } }));
+      write(ws, 'ARCHITECTURE.md', ARCH);
+      write(ws, '.platypus/architecture.json', JSON.stringify({ schemaVersion: 1, containers: [{ name: 'Orders API', runtime: 'node22', purpose: 'Order intake and lift webhooks.' }] }));
     };
     return [
-      { id: 'design-lookup-token', verb: 'design-lookup', workspace: 'ctx-signals', setup, args: ['lift'], env: env() },
-      { id: 'design-lookup-value-and-section', verb: 'design-lookup', workspace: 'ctx-signals', setup, args: ['#C8552B', 'elevation'], env: env() },
-      { id: 'design-lookup-nothing', verb: 'design-lookup', workspace: 'ctx-signals', setup, args: ['patina'], env: env() },
-      { id: 'design-lookup-no-term', verb: 'design-lookup', workspace: 'ctx-signals', setup, env: env() },
+      { id: 'architecture-lookup-token', verb: 'architecture-lookup', workspace: 'ctx-signals', setup, args: ['orders'], env: env() },
+      { id: 'architecture-lookup-value-and-section', verb: 'architecture-lookup', workspace: 'ctx-signals', setup, args: ['modular-monolith', 'contracts'], env: env() },
+      { id: 'architecture-lookup-nothing', verb: 'architecture-lookup', workspace: 'ctx-signals', setup, args: ['patina'], env: env() },
+      { id: 'architecture-lookup-no-term', verb: 'architecture-lookup', workspace: 'ctx-signals', setup, env: env() },
     ];
   })(),
-  { id: 'doctor-design-no-drift', verb: 'doctor', workspace: 'ctx-signals', setup: (ws) => { write(ws, 'DESIGN.md', '# D\n\n## Colors\n- x\n\n## Typography\n- y\n\n## Components\n- z\n'); gitInit(ws); }, args: ['--json'], env: env() },
+  { id: 'doctor-architecture-no-drift', verb: 'doctor', workspace: 'ctx-signals', setup: (ws) => { write(ws, 'ARCHITECTURE.md', "---\ntopology: monolith\n---\n# A\n\n## Containers & Module Boundaries\nx\n\n## Domain Model & Data Ownership\ny\n\n## API & Event Contracts\nz\n"); gitInit(ws); }, args: ['--json'], env: env() },
+  {
+    id: 'doctor-coexistence', verb: 'doctor', workspace: 'ctx-full',
+    setup: (ws) => {
+      sidecarNewer(ws);
+      write(ws, 'PRODUCT.md', '# Impeccable Product\n\n## Platform\n\nweb\n');
+      write(ws, 'DESIGN.md', '# Impeccable Design\n\n## Colors\n- **Ink** (#111)\n');
+    },
+    args: ['--json'], env: env(),
+  },
 
   // ======================================================================
   // pin
@@ -743,49 +720,49 @@ const cases = [
   },
 
   // ======================================================================
-  // surface-brief
+  // service-brief
   // ======================================================================
-  { id: 'surface-brief-usage', verb: 'surface-brief', workspace: 'ctx-full', env: env() },
-  { id: 'surface-brief-unknown', verb: 'surface-brief', workspace: 'ctx-full', args: ['delete', 'x'], env: env() },
-  { id: 'surface-brief-path-file', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'src/pages/index.astro'], env: env() },
-  { id: 'surface-brief-path-route', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'route:/docs/intro/'], env: env() },
-  { id: 'surface-brief-path-slash', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', '/'], env: env() },
-  { id: 'surface-brief-path-url', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', 'https://Platypus.Style/docs/audit/?x=1#top'], env: env() },
-  { id: 'surface-brief-path-outside', verb: 'surface-brief', workspace: 'ctx-full', args: ['path', '../elsewhere/x.astro'], env: env() },
-  { id: 'surface-brief-path-missing-target', verb: 'surface-brief', workspace: 'ctx-full', args: ['path'], env: env() },
-  { id: 'surface-brief-path-from-subdir', verb: 'surface-brief', workspace: 'ctx-full', cwd: 'src', args: ['path', 'pages/index.astro'], env: env() },
-  { id: 'surface-brief-list', verb: 'surface-brief', workspace: 'ctx-full', args: ['list'], env: env() },
-  { id: 'surface-brief-list-empty', verb: 'surface-brief', workspace: 'ctx-empty', args: ['list'], env: env() },
-  { id: 'surface-brief-read-primary', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'src/pages/index.astro'], env: env() },
-  { id: 'surface-brief-read-related', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'src/components/Hero.astro'], env: env() },
-  { id: 'surface-brief-read-route', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', '/pricing'], env: env() },
-  { id: 'surface-brief-read-route-prefixed', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'route:/pricing/'], env: env() },
-  { id: 'surface-brief-read-not-found', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'src/pages/about.astro'], env: env() },
-  { id: 'surface-brief-read-no-target-ambiguous', verb: 'surface-brief', workspace: 'ctx-full', args: ['read'], env: env() },
-  { id: 'surface-brief-read-no-target-only-brief', verb: 'surface-brief', workspace: 'ctx-full', setup: (ws) => fs.rmSync(path.join(ws, '.platypus/surfaces/route-pricing.md')), args: ['read'], env: env() },
-  { id: 'surface-brief-read-none', verb: 'surface-brief', workspace: 'ctx-empty', args: ['read', 'src/x.tsx'], env: env() },
-  { id: 'surface-brief-read-invalid-target', verb: 'surface-brief', workspace: 'ctx-full', args: ['read', 'route:../etc'], env: env() },
-  { id: 'surface-brief-read-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'apps/a/.platypus/surfaces/src-app-tsx.md', '---\nversion: 1\nslug: "src-app-tsx"\nprimary_target: "src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A\n'), args: ['read', 'apps/a/src/App.tsx'], env: env() },
-  { id: 'surface-brief-read-monorepo-legacy', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'apps/a/.platypus/surfaces/apps-a-src-app-tsx.md', '---\nversion: 1\nslug: "apps-a-src-app-tsx"\nprimary_target: "apps/a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: A, written from the repo root\n'), args: ['read', 'src/App.tsx'], env: env() },
-  { id: 'surface-brief-read-monorepo-prefix-dir', verb: 'surface-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => { write(ws, 'apps/a/a/src/App.tsx', 'export default 1\n'); write(ws, 'apps/a/.platypus/surfaces/a-src-app-tsx.md', '---\nversion: 1\nslug: "a-src-app-tsx"\nprimary_target: "a/src/App.tsx"\nrelated_targets: []\n---\n\n# Surface brief: nested a\n'); }, args: ['read', 'src/App.tsx'], env: env() },
-  { id: 'surface-brief-write-usage', verb: 'surface-brief', workspace: 'ctx-full', args: ['write', 'src/pages/about.astro'], env: env() },
+  { id: 'service-brief-usage', verb: 'service-brief', workspace: 'ctx-full', env: env() },
+  { id: 'service-brief-unknown', verb: 'service-brief', workspace: 'ctx-full', args: ['delete', 'x'], env: env() },
+  { id: 'service-brief-path-file', verb: 'service-brief', workspace: 'ctx-full', args: ['path', 'src/routes/orders.ts'], env: env() },
+  { id: 'service-brief-path-route', verb: 'service-brief', workspace: 'ctx-full', args: ['path', 'route:/docs/intro/'], env: env() },
+  { id: 'service-brief-path-slash', verb: 'service-brief', workspace: 'ctx-full', args: ['path', '/'], env: env() },
+  { id: 'service-brief-path-url', verb: 'service-brief', workspace: 'ctx-full', args: ['path', 'https://Platypus.Style/docs/audit/?x=1#top'], env: env() },
+  { id: 'service-brief-path-outside', verb: 'service-brief', workspace: 'ctx-full', args: ['path', '../elsewhere/x.ts'], env: env() },
+  { id: 'service-brief-path-missing-target', verb: 'service-brief', workspace: 'ctx-full', args: ['path'], env: env() },
+  { id: 'service-brief-path-from-subdir', verb: 'service-brief', workspace: 'ctx-full', cwd: 'src', args: ['path', 'routes/orders.ts'], env: env() },
+  { id: 'service-brief-list', verb: 'service-brief', workspace: 'ctx-full', args: ['list'], env: env() },
+  { id: 'service-brief-list-empty', verb: 'service-brief', workspace: 'ctx-empty', args: ['list'], env: env() },
+  { id: 'service-brief-read-primary', verb: 'service-brief', workspace: 'ctx-full', args: ['read', 'src/routes/orders.ts'], env: env() },
+  { id: 'service-brief-read-related', verb: 'service-brief', workspace: 'ctx-full', args: ['read', 'src/services/billing.ts'], env: env() },
+  { id: 'service-brief-read-route', verb: 'service-brief', workspace: 'ctx-full', args: ['read', '/pricing'], env: env() },
+  { id: 'service-brief-read-route-prefixed', verb: 'service-brief', workspace: 'ctx-full', args: ['read', 'route:/pricing/'], env: env() },
+  { id: 'service-brief-read-not-found', verb: 'service-brief', workspace: 'ctx-full', args: ['read', 'src/routes/about.ts'], env: env() },
+  { id: 'service-brief-read-no-target-ambiguous', verb: 'service-brief', workspace: 'ctx-full', args: ['read'], env: env() },
+  { id: 'service-brief-read-no-target-only-brief', verb: 'service-brief', workspace: 'ctx-full', setup: (ws) => fs.rmSync(path.join(ws, '.platypus/services/route-pricing.md')), args: ['read'], env: env() },
+  { id: 'service-brief-read-none', verb: 'service-brief', workspace: 'ctx-empty', args: ['read', 'src/x.ts'], env: env() },
+  { id: 'service-brief-read-invalid-target', verb: 'service-brief', workspace: 'ctx-full', args: ['read', 'route:../etc'], env: env() },
+  { id: 'service-brief-read-monorepo-child', verb: 'service-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'apps/a/.platypus/services/src-server-ts.md', '---\nversion: 1\nslug: "src-server-ts"\nprimary_target: "src/server.ts"\nrelated_targets: []\n---\n\n# Service brief: A\n'), args: ['read', 'apps/a/src/server.ts'], env: env() },
+  { id: 'service-brief-read-monorepo-legacy', verb: 'service-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => write(ws, 'apps/a/.platypus/services/apps-a-src-server-ts.md', '---\nversion: 1\nslug: "apps-a-src-server-ts"\nprimary_target: "apps/a/src/server.ts"\nrelated_targets: []\n---\n\n# Service brief: A, written from the repo root\n'), args: ['read', 'src/server.ts'], env: env() },
+  { id: 'service-brief-read-monorepo-prefix-dir', verb: 'service-brief', workspace: 'ctx-monorepo', cwd: 'apps/a', setup: (ws) => { write(ws, 'apps/a/a/src/server.ts', 'export default 1\n'); write(ws, 'apps/a/.platypus/services/a-src-server-ts.md', '---\nversion: 1\nslug: "a-src-server-ts"\nprimary_target: "a/src/server.ts"\nrelated_targets: []\n---\n\n# Service brief: nested a\n'); }, args: ['read', 'src/server.ts'], env: env() },
+  { id: 'service-brief-write-usage', verb: 'service-brief', workspace: 'ctx-full', args: ['write', 'src/routes/about.ts'], env: env() },
   {
-    id: 'surface-brief-write-read-list', verb: 'surface-brief', workspace: 'ctx-full',
-    setup: (ws) => write(ws, 'body.md', '# Surface brief: About\n\n## Mode\nRead\n\nTell the story.\n\n'),
-    env: env(), files: ['.platypus/surfaces/**'],
+    id: 'service-brief-write-read-list', verb: 'service-brief', workspace: 'ctx-full',
+    setup: (ws) => write(ws, 'body.md', '# Service brief: About\n\n## Mode\nRead\n\nTell the story.\n\n'),
+    env: env(), files: ['.platypus/services/**'],
     steps: [
-      { args: ['write', 'src/pages/about.astro', `${WS}/body.md`, 'src/components/Team.astro', 'src/pages/about.astro', 'src/components/Team.astro'] },
-      { args: ['read', 'src/components/Team.astro'] },
+      { args: ['write', 'src/routes/about.ts', `${WS}/body.md`, 'src/services/team.ts', 'src/routes/about.ts', 'src/services/team.ts'] },
+      { args: ['read', 'src/services/team.ts'] },
       { args: ['list'] },
-      { args: ['write', 'src/pages/about.astro', `${WS}/body.md`] },
-      { args: ['read', 'src/components/Team.astro'] },
+      { args: ['write', 'src/routes/about.ts', `${WS}/body.md`] },
+      { args: ['read', 'src/services/team.ts'] },
     ],
   },
-  { id: 'surface-brief-write-route', platforms: ['linux', 'darwin'], verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'Root route brief.'), args: ['write', '/', `${WS}/body.md`, 'route:/home/'], env: env(), files: ['.platypus/surfaces/**'] },
-  { id: 'surface-brief-write-url', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'URL brief.'), args: ['write', 'https://example.com/pricing/#plans', `${WS}/body.md`], env: env(), files: ['.platypus/surfaces/**'] },
-  { id: 'surface-brief-write-invalid-target', verb: 'surface-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'x'), args: ['write', '.', `${WS}/body.md`], env: env(), files: ['.platypus/surfaces/**'] },
-  { id: 'surface-brief-write-missing-body', verb: 'surface-brief', workspace: 'ctx-empty', args: ['write', 'src/x.tsx', `${WS}/nope.md`], env: env(), files: ['.platypus/surfaces/**'] },
-  { id: 'surface-brief-write-monorepo-child', verb: 'surface-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'body.md', 'Child brief.'), args: ['write', 'apps/b/src/App.tsx', `${WS}/body.md`], env: env(), files: ['**/.platypus/surfaces/**'] },
+  { id: 'service-brief-write-route', platforms: ['linux', 'darwin'], verb: 'service-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'Root route brief.'), args: ['write', '/', `${WS}/body.md`, 'route:/home/'], env: env(), files: ['.platypus/services/**'] },
+  { id: 'service-brief-write-url', verb: 'service-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'URL brief.'), args: ['write', 'https://example.com/pricing/#plans', `${WS}/body.md`], env: env(), files: ['.platypus/services/**'] },
+  { id: 'service-brief-write-invalid-target', verb: 'service-brief', workspace: 'ctx-empty', setup: (ws) => write(ws, 'body.md', 'x'), args: ['write', '.', `${WS}/body.md`], env: env(), files: ['.platypus/services/**'] },
+  { id: 'service-brief-write-missing-body', verb: 'service-brief', workspace: 'ctx-empty', args: ['write', 'src/x.ts', `${WS}/nope.md`], env: env(), files: ['.platypus/services/**'] },
+  { id: 'service-brief-write-monorepo-child', verb: 'service-brief', workspace: 'ctx-monorepo', setup: (ws) => write(ws, 'body.md', 'Child brief.'), args: ['write', 'apps/b/src/worker.ts', `${WS}/body.md`], env: env(), files: ['**/.platypus/services/**'] },
 
   // ======================================================================
   // critique-storage
@@ -835,16 +812,15 @@ const cases = [
   // context-signals
   // ======================================================================
   { id: 'signals-empty', verb: 'context-signals', workspace: 'ctx-empty', env: env() },
-  { id: 'signals-visual-only', verb: 'context-signals', workspace: 'ctx-visual-only', env: env() },
+  { id: 'signals-impl-only', verb: 'context-signals', workspace: 'ctx-impl-only', env: env() },
   { id: 'signals-full-with-critique', verb: 'context-signals', workspace: 'ctx-full', setup: sidecarNewer, env: env() },
-  { id: 'signals-native-ios', verb: 'context-signals', workspace: 'ctx-native-ios', env: env() },
   { id: 'signals-critique-legacy-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/critique/2026-02-02T02-02-02Z__x.md', '---\nscore: "88"\np0: 0\np1: 2\ntimestamp: "2026-02-02T02:02:02.000Z"\nslug: x\n---\nbody\n'), env: env() },
   { id: 'signals-critique-blank-keys', verb: 'context-signals', workspace: 'ctx-empty', setup: (ws) => write(ws, '.platypus/critique/2026-02-02T02-02-02Z__x.md', '---\ntotal_score: n/a\nslug: x\n---\nbody\n'), env: env() },
   { id: 'signals-git-clean-main', verb: 'context-signals', workspace: 'ctx-signals', setup: gitInit, env: env() },
   { id: 'signals-git-dirty-main', verb: 'context-signals', workspace: 'ctx-signals', setup: gitDirty, env: env() },
   { id: 'signals-git-feature-branch', verb: 'context-signals', workspace: 'ctx-signals', setup: gitFeature, env: env() },
-  { id: 'signals-git-dirty-non-ui', verb: 'context-signals', workspace: 'ctx-signals', setup: (ws) => { gitInit(ws); write(ws, 'src/util.ts', 'export const x = 2;\n'); write(ws, 'dist/bundle.css', 'a{}\n'); write(ws, 'README.md', 'x\n'); }, env: env() },
-  { id: 'signals-git-dirty-renamed', verb: 'context-signals', workspace: 'ctx-signals', setup: (ws) => { gitInit(ws); git(ws, 'mv', 'src/App.tsx', 'src/Main.tsx'); }, env: env() },
+  { id: 'signals-git-dirty-non-backend', verb: 'context-signals', workspace: 'ctx-signals', setup: (ws) => { gitInit(ws); write(ws, 'dist/bundle.ts', 'export const x = 2;\n'); write(ws, 'README.md', 'x\n'); write(ws, 'src/Card.tsx', 'export const Card = () => null;\n'); }, env: env() },
+  { id: 'signals-git-dirty-renamed', verb: 'context-signals', workspace: 'ctx-signals', setup: (ws) => { gitInit(ws); git(ws, 'mv', 'src/index.ts', 'src/server.ts'); }, env: env() },
 
   // ======================================================================
   // serve-question (no browser, no listening server)

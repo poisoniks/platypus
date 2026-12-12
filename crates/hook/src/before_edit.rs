@@ -2,7 +2,7 @@
 //! the Cursor preToolUse write gate. Always exits 0 and prints exactly one
 //! JSON document: `{"permission":"allow"...}` or the deny payload.
 //!
-//! Retired as the Cursor design hook: new manifests run the post-edit `hook`
+//! Retired as the Cursor architecture hook: new manifests run the post-edit `hook`
 //! verb on `postToolUse`, and install/update, `hooks on`, and `doctor --fix`
 //! migrate a `preToolUse` gate entry. The verb keeps working unchanged so a
 //! project that has not migrated yet still gets checked.
@@ -29,7 +29,7 @@ const CURSOR_DENY_LIMIT: f64 = 4000.0;
 /// gate must not chew on it unbounded (triage A3). Over-cap content skips
 /// the gate (allow), the same fail-open shape as an unreadable original.
 const MAX_SCANNED_BYTES: u64 = 1024 * 1024;
-const BLOCK_PREFIX: &str = "Platypus design hook blocked this write before it landed. ";
+const BLOCK_PREFIX: &str = "Platypus architecture hook blocked this write before it landed. ";
 
 /// The proposed content, or the reason the gate cannot scan it.
 enum Proposed {
@@ -537,8 +537,8 @@ fn cursor_block_message(
         },
     );
     rendered.replacen(
-        "[platypus@1] Design hook findings requiring review",
-        &format!("[platypus@1] {BLOCK_PREFIX}Design hook findings requiring review"),
+        "[platypus@1] Architecture hook findings requiring review",
+        &format!("[platypus@1] {BLOCK_PREFIX}Architecture hook findings requiring review"),
         1,
     )
 }
@@ -741,7 +741,7 @@ fn main_flow(rt: &Runtime, stdin: &str) -> Out {
                 .unwrap_or_else(|| ext_name.clone()),
         ),
     );
-    if !ALLOWED_EXTS.contains(&ext_name.as_str()) && configured.is_none() {
+    if !is_backend_target_path(&file_path) && configured.is_none() {
         return skip(&audit, "extension");
     }
     if plain_script_out_of_scope(&ext_name, configured.is_some(), &cwd, &rt.env) {
@@ -758,33 +758,8 @@ fn main_flow(rt: &Runtime, stdin: &str) -> Out {
     if content.len() as u64 > MAX_SCANNED_BYTES {
         return skip(&audit, "content-too-large");
     }
-    // A live variant session owns files carrying preview scaffolding. Check
-    // the proposed content AND the file on disk: the very first variants
-    // write introduces the markers, and later fragment edits (variant CSS
-    // tweaks) touch a file that already carries them.
-    if crate::hook_lib::has_live_preview_markers(&content)
-        || read_existing_project_file(rt, &file_path, &cwd)
-            .map(|on_disk| crate::hook_lib::has_live_preview_markers(&on_disk))
-            .unwrap_or(false)
-    {
-        return skip(&audit, "live-preview");
-    }
     if !config.enabled {
         return skip(&audit, "config-disabled");
-    }
-    let project = resolve_project_platform(rt, &cwd);
-    if project.skips(&file_path) {
-        return allow(
-            ext(
-                &audit,
-                vec![
-                    ("skipped", Value::from("native-platform")),
-                    ("platform", Value::String(project.platform.unwrap_or_default())),
-                    ("durationMs", ms(started)),
-                ],
-            ),
-            vec![],
-        );
     }
     let rel = relative_path(rt, &file_path, &cwd);
     if matches_any_glob_list(&rel, &config.ignore_files)
@@ -792,7 +767,7 @@ fn main_flow(rt: &Runtime, stdin: &str) -> Out {
     {
         return skip(&audit, "config-ignore-file");
     }
-    let scan = design_system_options_for_file_content(rt, &config, &cwd, &file_path, Some(&content));
+    let scan = architecture_options_for_file_content(rt, &config, &cwd, &file_path, Some(&content));
     let findings = detector_detect_text(&content, &file_path, &scan);
     let raw_count = findings.len();
     let filtered = filter_findings(findings, &config);
@@ -824,9 +799,9 @@ fn main_flow(rt: &Runtime, stdin: &str) -> Out {
     let note_before = session_state.design_note_shown;
     let footer_before = session_state.footer_shown;
     let short = claim_footer_mode_short(rt, &mut cache, &mut session_state, &session_id);
-    let reserve = design_note_reserve(rt, &scan, &mut cache, &session_state, &session_id);
+    let reserve = architecture_note_reserve(rt, &scan, &mut cache, &session_state, &session_id);
     let block = cursor_block_message(rt, &filtered, &file_path, &config, &cwd, short, reserve);
-    let message = append_design_system_note_once(
+    let message = append_architecture_note_once(
         rt,
         &block,
         &scan,

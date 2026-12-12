@@ -43,7 +43,7 @@ const DETECTOR_CONFIG_KEYS: &[&str] = &[
     "ignoreRules",
     "ignoreFiles",
     "ignoreValues",
-    "designSystem",
+    "architecture",
     "advisoryRules",
 ];
 
@@ -104,7 +104,7 @@ impl DetectionConfig {
             ..Default::default()
         }
     }
-    /// JS `detectionConfig.designSystem?.enabled !== false`.
+    /// JS `detectionConfig.architecture?.enabled !== false`.
     pub fn design_system_not_disabled(&self) -> bool {
         self.design_system_enabled != Some(false)
     }
@@ -117,7 +117,7 @@ fn apply_detection_config_source(config: &mut DetectionConfig, raw: Option<&Map<
             config.advisory_rules = Some(s.clone());
         }
     }
-    if let Some(ds) = as_plain_object(raw.get("designSystem")) {
+    if let Some(ds) = as_plain_object(raw.get("architecture")) {
         config.design_system_enabled = Some(ds.get("enabled") != Some(&Value::Bool(false)));
     }
     if let Some(Value::Array(rules)) = raw.get("ignoreRules") {
@@ -346,7 +346,7 @@ fn normalize_detection_config_for_write(config: &DetectionConfig) -> Map<String,
     if let Some(enabled) = config.design_system_enabled {
         let mut ds = Map::new();
         ds.insert("enabled".into(), Value::Bool(enabled));
-        out.insert("designSystem".into(), Value::Object(ds));
+        out.insert("architecture".into(), Value::Object(ds));
     }
     out
 }

@@ -1,0 +1,5 @@
+const css = (s: TemplateStringsArray) => s;
+
+export const cardStyle = css`
+  .card { border-left: 4px solid #6366f1; border-radius: 8px; }
+`;

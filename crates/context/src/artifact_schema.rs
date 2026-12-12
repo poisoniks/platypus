@@ -1,36 +1,54 @@
-//! JS: lib/artifact-schema.mjs
+//! System & Architecture schema constants and stamp helpers (`SYSTEM.md` +
+//! `.platypus/architecture.json`).
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-pub const PRODUCT_SCHEMA_VERSION: i64 = 1;
-pub const DESIGN_SIDECAR_SCHEMA_VERSION: i64 = 2;
-pub const PRODUCT_V4_SECTIONS: [&str; 4] = ["Positioning", "Operating Context", "Evidence on Hand", "Product Principles"];
-pub const PRODUCT_DEPRECATED_SECTIONS: [(&str, &str); 1] = [(
-    "Register",
-    "v4 replaced the brand/product register axis with the four visitor modes (Persuade, Operate, Read, Experience), which are chosen per surface and persisted in that surface's brief. Nothing reads `## Register` any more.",
-)];
+pub const SYSTEM_SCHEMA_VERSION: i64 = 1;
+pub const ARCHITECTURE_SIDECAR_SCHEMA_VERSION: i64 = 1;
 
-static PRODUCT_STAMP_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?im)^[ \t]*<!--[ \t]*platypus:product-schema[ \t]+(\d+)[ \t]*-->[ \t]*$").unwrap());
+pub const SYSTEM_CANONICAL_SECTIONS: [&str; 6] = [
+    "Topology",
+    "Stack",
+    "Consumers & Actors",
+    "System Purpose & Domain Invariants",
+    "SLOs & Scale Envelope",
+    "Compliance & Data Classification",
+];
 
-pub fn product_stamp_line(version: i64) -> String {
-    format!("<!-- platypus:product-schema {} -->", version)
+pub const VALID_TOPOLOGIES: [&str; 5] = [
+    "monolith",
+    "modular-monolith",
+    "microservices",
+    "event-driven",
+    "serverless",
+];
+
+pub const VALID_API_STYLES: [&str; 4] = ["rest", "graphql", "grpc", "hybrid"];
+pub const VALID_API_VERSIONING: [&str; 3] = ["url-prefix", "header", "none"];
+pub const VALID_API_PAGINATION: [&str; 3] = ["cursor", "offset", "keyset"];
+pub const VALID_API_ERROR_ENVELOPES: [&str; 3] = ["rfc9457", "custom", "graphql-errors"];
+pub const VALID_DATA_ID_FORMATS: [&str; 4] = ["uuidv7", "ulid", "uuid", "bigint"];
+pub const VALID_DATA_MIGRATIONS: [&str; 6] = ["prisma", "drizzle", "alembic", "golang-migrate", "flyway", "sql"];
+
+static SYSTEM_STAMP_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?im)^[ \t]*<!--[ \t]*platypus:system-schema[ \t]+(\d+)[ \t]*-->[ \t]*$").unwrap());
+
+pub fn system_stamp_line(version: i64) -> String {
+    format!("<!-- platypus:system-schema {} -->", version)
 }
 
-/// JS: readProductSchemaVersion
-pub fn read_product_schema_version(markdown: &str) -> Option<i64> {
-    let m = PRODUCT_STAMP_RE.captures(markdown)?;
-    // parseInt of digits: may overflow -> JS gives a big float; treat as integer if parses
+/// Read `<!-- platypus:system-schema N -->` from `SYSTEM.md`.
+pub fn read_system_schema_version(markdown: &str) -> Option<i64> {
+    let m = SYSTEM_STAMP_RE.captures(markdown)?;
     m[1].parse::<i64>().ok()
 }
 
-/// JS: stampProductSchema
-pub fn stamp_product_schema(markdown: &str, version: i64) -> String {
-    let line = product_stamp_line(version);
-    if PRODUCT_STAMP_RE.is_match(markdown) {
-        // JS: replace first match only (no g flag)
-        return PRODUCT_STAMP_RE.replacen(markdown, 1, line.as_str()).into_owned();
+/// Insert or replace `<!-- platypus:system-schema N -->` in `SYSTEM.md`.
+pub fn stamp_system_schema(markdown: &str, version: i64) -> String {
+    let line = system_stamp_line(version);
+    if SYSTEM_STAMP_RE.is_match(markdown) {
+        return SYSTEM_STAMP_RE.replacen(markdown, 1, line.as_str()).into_owned();
     }
     let mut lines: Vec<String> = markdown.split('\n').map(|s| s.to_string()).collect();
     let heading = lines.iter().position(|l| is_h1(l));
@@ -45,13 +63,12 @@ pub fn stamp_product_schema(markdown: &str, version: i64) -> String {
 }
 
 fn is_h1(l: &str) -> bool {
-    // /^#\s+\S/
     let Some(rest) = l.strip_prefix('#') else { return false };
     let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace());
     trimmed.len() < rest.len() && !trimmed.is_empty()
 }
 
-/// JS: readSidecarSchemaVersion
+/// Read `schemaVersion` from `.platypus/architecture.json`.
 pub fn read_sidecar_schema_version(sidecar: Option<&serde_json::Value>) -> Option<i64> {
     let v = sidecar?.as_object()?.get("schemaVersion")?;
     if let Some(i) = v.as_i64() {

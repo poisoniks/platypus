@@ -1,0 +1,7 @@
+{
+  "stdout": "topology: modular-monolith (ARCHITECTURE.md frontmatter)\n\n## API & Event Contracts\n\nRFC 9457 error envelopes.\n(ARCHITECTURE.md:15)\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

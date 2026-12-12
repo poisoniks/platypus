@@ -1,0 +1,7 @@
+{
+  "stdout": "",
+  "stderr": "Usage: platypus architecture-lookup <term>... [--target <path>]\n\nPrint the architecture conventions, containers, contracts and ARCHITECTURE.md\nsections whose name or value contains a term (case-insensitive), each with the\nfile it lives in: ARCHITECTURE.md's frontmatter, .platypus/architecture.json,\nand its sections.\n\n--target <path>  Select a workspace in a monorepo.\n",
+  "exit": 1,
+  "signal": null,
+  "files": {}
+}

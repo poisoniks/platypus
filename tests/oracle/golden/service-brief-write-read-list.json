@@ -1,0 +1,39 @@
+{
+  "steps": [
+    {
+      "stdout": ".platypus/services/src-routes-about-ts.md\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": "---\nversion: 1\nslug: \"src-routes-about-ts\"\nprimary_target: \"src/routes/about.ts\"\nrelated_targets: [\"src/services/team.ts\"]\n---\n\n# Service brief: About\n\n## Mode\nRead\n\nTell the story.\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": "[\n  {\n    \"slug\": \"route-pricing\",\n    \"path\": \".platypus/services/route-pricing.md\",\n    \"primaryTarget\": \"route:/pricing\",\n    \"relatedTargets\": []\n  },\n  {\n    \"slug\": \"src-routes-about-ts\",\n    \"path\": \".platypus/services/src-routes-about-ts.md\",\n    \"primaryTarget\": \"src/routes/about.ts\",\n    \"relatedTargets\": [\n      \"src/services/team.ts\"\n    ]\n  },\n  {\n    \"slug\": \"src-routes-orders-ts\",\n    \"path\": \".platypus/services/src-routes-orders-ts.md\",\n    \"primaryTarget\": \"src/routes/orders.ts\",\n    \"relatedTargets\": [\n      \"src/services/billing.ts\"\n    ]\n  }\n]\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": ".platypus/services/src-routes-about-ts.md\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": "",
+      "stderr": "[\n  {\n    \"slug\": \"route-pricing\",\n    \"path\": \".platypus/services/route-pricing.md\",\n    \"primaryTarget\": \"route:/pricing\",\n    \"relatedTargets\": []\n  },\n  {\n    \"slug\": \"src-routes-about-ts\",\n    \"path\": \".platypus/services/src-routes-about-ts.md\",\n    \"primaryTarget\": \"src/routes/about.ts\",\n    \"relatedTargets\": []\n  },\n  {\n    \"slug\": \"src-routes-orders-ts\",\n    \"path\": \".platypus/services/src-routes-orders-ts.md\",\n    \"primaryTarget\": \"src/routes/orders.ts\",\n    \"relatedTargets\": [\n      \"src/services/billing.ts\"\n    ]\n  }\n]\n",
+      "exit": 2,
+      "signal": null
+    }
+  ],
+  "files": {
+    ".platypus/services/route-pricing.md": "---\nversion: 1\nslug: \"route-pricing\"\nprimary_target: \"route:/pricing\"\nrelated_targets: []\n---\n\n# Service brief: Pricing API\n\nReturns published billing tiers from `src/services/billing.ts`.\n",
+    ".platypus/services/src-routes-about-ts.md": "---\nversion: 1\nslug: \"src-routes-about-ts\"\nprimary_target: \"src/routes/about.ts\"\nrelated_targets: []\n---\n\n# Service brief: About\n\n## Mode\nRead\n\nTell the story.\n",
+    ".platypus/services/src-routes-orders-ts.md": "---\nversion: 1\nslug: \"src-routes-orders-ts\"\nprimary_target: \"src/routes/orders.ts\"\nrelated_targets: [\"src/services/billing.ts\"]\n---\n\n# Service brief: Orders API\n\nHandles order creation and idempotency keys.\n"
+  }
+}

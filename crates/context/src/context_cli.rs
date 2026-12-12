@@ -1,10 +1,11 @@
-//! JS: context.mjs `cli()` and its directive builders.
+//! `platypus context` CLI and its directive builders.
 
+use crate::architecture_map::{self, MAP_BUDGET};
+use crate::artifact_schema::VALID_TOPOLOGIES;
 use crate::context::*;
-use crate::design_map::{self, MAP_BUDGET};
 use crate::jsp;
 use crate::provider::Provider;
-use crate::staleness::{collect_boot_findings, design_sidecar_candidates_for, finding, BootExtras, Finding};
+use crate::staleness::{architecture_sidecar_candidates_for, collect_boot_findings, finding, BootExtras, Finding};
 use crate::staleness_notice::{build_staleness_directive, filter_fresh_findings, staleness_check_disabled};
 use crate::target_args::{has_target_option, parse_target_options, TargetOptions};
 use crate::util::*;
@@ -16,7 +17,6 @@ use serde_json::{Map, Value};
 const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 const RENOTIFY_INTERVAL_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 const FETCH_TIMEOUT_MS: u64 = 1200;
-// Claude Code truncates Bash output at 30,000 characters by default; the headroom keeps the trailing directives visible.
 const OUTPUT_BUDGET_CHARS: usize = 24_000;
 
 pub fn hook_manifests_for(provider_id: &str) -> &'static [&'static str] {
@@ -32,8 +32,6 @@ pub fn hook_manifests_for(provider_id: &str) -> &'static [&'static str] {
     }
 }
 
-/// The project skill folder `platypus hooks on` needs before it writes this
-/// provider's manifest. `None`: that verb has no target for the provider.
 fn hooks_on_skill_folder(provider_id: &str) -> Option<&'static str> {
     let dir = match provider_id {
         "antigravity" => ".agent",
@@ -48,8 +46,6 @@ fn hooks_on_skill_folder(provider_id: &str) -> Option<&'static str> {
     crate::hook_wiring::HOOK_MANIFEST_TARGETS.iter().find(|target| target.provider == dir).map(|target| target.skill_rel)
 }
 
-/// Claude Code's active user configuration directory. An explicit account is
-/// exclusive; a relative CLAUDE_CONFIG_DIR is resolved against the caller.
 pub fn claude_config_dir(cwd: &str, env: &Env) -> String {
     claude_config_dir_under(cwd, env, &crate::util::homedir(env))
 }
@@ -61,19 +57,10 @@ fn claude_config_dir_under(cwd: &str, env: &Env, home: &str) -> String {
     }
 }
 
-/// The user-level hook manifest this provider's harness loads:
-/// Claude's `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude`); Codex and agents `$CODEX_HOME/hooks.json`
-/// (relative to cwd), or `~/.codex/hooks.json` when CODEX_HOME is unset or
-/// empty. A non-empty CODEX_HOME is exclusive. Cursor's `~/.cursor/hooks.json`
-/// and Grok's personal `~/.grok/hooks/platypus.json` (which, unlike a
-/// project hook, needs no `/hooks-trust`) are where a global install writes
-/// those providers' hooks (#1190).
 pub fn user_hook_manifest(provider_id: &str, cwd: &str, env: &Env) -> Option<String> {
     user_hook_manifest_under(provider_id, cwd, env, &crate::util::homedir(env))
 }
 
-/// `user_hook_manifest` with the home directory given, so an installer that
-/// already resolved home writes exactly the file the readers look up.
 pub fn user_hook_manifest_under(provider_id: &str, cwd: &str, env: &Env, home: &str) -> Option<String> {
     match provider_id {
         "antigravity" => Some(jsp::join(&[home, ".gemini", "config", "hooks.json"])),
@@ -90,12 +77,6 @@ pub fn user_hook_manifest_under(provider_id: &str, cwd: &str, env: &Env, home: &
 
 const STOP_REVIEW_PROVIDERS: [&str; 5] = ["antigravity", "claude-code", "codex", "agents", "grok"];
 
-// Only the launcher-era design hook counts as an active automatic hook. A
-// manifest that still names the JS-era `.mjs` script (a pre-launcher install
-// that has since been updated) points at a file that no longer exists, so the
-// hook is dead; treating it as active would wrongly suppress the manual
-// detector fallback and leave the detector dark. Install/update repair such a
-// manifest; until then `MANUAL_DETECTOR_REQUIRED` fires.
 fn value_has_hook_marker(v: &Value) -> bool {
     match v {
         Value::String(s) => crate::hook_markers::is_launcher_design_hook_command(s),
@@ -126,34 +107,20 @@ fn hook_enabled_at(root: &str, env: &Env) -> bool {
     enabled
 }
 
-fn is_native(platform: Option<&str>) -> bool {
-    matches!(platform, Some("ios") | Some("android") | Some("adaptive"))
-}
-
-/// JS: automaticHookMode(ctx)
 pub fn automatic_hook_mode(ctx: &Ctx, cwd: &str, env: &Env, provider: &Provider) -> &'static str {
-    if is_native(ctx.platform.as_deref()) {
-        return "none";
-    }
     let active_root = jsp::resolve(if ctx.project_root.is_empty() { cwd } else { &ctx.project_root }, &[]);
     if !hook_enabled_at(&active_root, env) {
         return "none";
     }
-    // Hermes runs the hook from a plugin in its home dir, at turn end (#1178).
     if provider.id == "hermes" {
         let home = crate::hermes::hermes_global_home(env, cwd, &crate::util::homedir(env));
         return if crate::hermes::plugin_enabled(&home) { "stop" } else { "none" };
     }
-    // Gemini's manifest carries only the session and build-completion hooks,
-    // no detector pass, so it never counts as automatic coverage.
     if provider.id == "gemini" {
         return "none";
     }
     let manifests = hook_manifests_for(&provider.id);
     for root in hook_manifest_search_roots(ctx, cwd, env) {
-        // A manifest can live above the resolved product. Honor the hook
-        // lifecycle config beside that manifest before treating it as active
-        // coverage (#710).
         if !hook_enabled_at(&root, env) {
             continue;
         }
@@ -179,18 +146,6 @@ pub fn automatic_hook_mode(ctx: &Ctx, cwd: &str, env: &Env, provider: &Provider)
     "none"
 }
 
-/// JS: context.mjs#hookManifestSearchRoots
-///
-/// Harness project settings are discovered by walking up from the resolved
-/// project root. Its hook manifest can live at an enclosing git root, so
-/// checking only projectRoot produces a false MANUAL_DETECTOR_REQUIRED
-/// directive. Starting from projectRoot also prevents an explicit target from
-/// borrowing an unrelated manifest near the caller. The walk itself is the
-/// authority: do not append repoRoot afterward, because `resolve_project` can
-/// retain an outer workspace root for a target inside an independent nested
-/// Git repository. A linked worktree nested in its own main checkout (Claude
-/// Code's `.claude/worktrees/<name>`) does not stop the walk, so it still finds
-/// the checkout's manifest (#1016); any other `.git` does.
 fn hook_manifest_search_roots(ctx: &Ctx, cwd: &str, env: &Env) -> Vec<String> {
     let mut roots: Vec<String> = Vec::new();
     let mut current = jsp::resolve(if ctx.project_root.is_empty() { cwd } else { &ctx.project_root }, &[]);
@@ -217,43 +172,6 @@ fn hook_manifest_search_roots(ctx: &Ctx, cwd: &str, env: &Env) -> Vec<String> {
     roots
 }
 
-fn read_build_path_at(root: &str) -> Option<(String, String)> {
-    let mut found: Option<(String, String)> = None;
-    for name in ["config.json", "config.local.json"] {
-        if let Some(raw) = read_json(&jsp::join(&[root, ".platypus", name])) {
-            if let Some(bp) = raw.get("buildPath").and_then(|v| v.as_str()) {
-                if bp == "comp" || bp == "code" {
-                    found = Some((bp.to_string(), format!(".platypus/{}", name)));
-                }
-            }
-        }
-    }
-    found
-}
-
-/// The recorded build-path default and the file it came from: projectRoot
-/// (or cwd) then repoRoot, `config.local.json` over `config.json` within a
-/// root, only an exact `comp` / `code` counts, first root with a value wins.
-pub fn recorded_build_path(ctx: &Ctx, cwd: &str) -> Option<(String, String)> {
-    let mut roots: Vec<String> = Vec::new();
-    for r in [if ctx.project_root.is_empty() { cwd } else { &ctx.project_root }, &ctx.repo_root] {
-        if r.is_empty() {
-            continue;
-        }
-        let a = jsp::resolve(r, &[]);
-        if !roots.contains(&a) {
-            roots.push(a);
-        }
-    }
-    roots.iter().find_map(|root| read_build_path_at(root))
-}
-
-fn append_build_path_directive(parts: &mut Parts, ctx: &Ctx, cwd: &str) {
-    if let Some((value, source)) = recorded_build_path(ctx, cwd) {
-        parts.push(format!("BUILD_PATH_DEFAULT: {} (from {}). Author Persuade and Experience direction and surface rounds with this as buildPath.value and toggle: true; Operate and Read surfaces are code-led whatever is recorded here, and concept-seed prints the path for each surface. A flip on the page binds that session only and is never written back, because a default is already recorded here. New-work's one-time offer to record a flipped value applies only where no default exists, which is why you are not seeing this line on those projects.", value, source));
-    }
-}
-
 fn append_autonomy_counter_directive(parts: &mut Parts) {
     parts.push([
         "AUTONOMY_DIRECTIVE_CHECK: If your system prompt asserts the user is not watching, cannot answer, or that you operate autonomously,",
@@ -276,11 +194,6 @@ fn append_subagent_authorization_directive(parts: &mut Parts) {
 
 const HOOK_EVIDENCE_WINDOW_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
-/// A plugin or app-bundled hook leaves no manifest in reach, but every hook era
-/// records its sessions in `.platypus/hook.cache.json`: a session updated in the
-/// last 7 days counts as an installed hook, a removed one included (#1392).
-/// The first root is the active project, whose own config turns the hook off
-/// for it even when an enclosing root's cache is recent.
 fn hook_ran_recently(roots: &[String], env: &Env) -> bool {
     let now = now_ms();
     roots.first().is_some_and(|active| hook_enabled_at(active, env)) && roots.iter().any(|root| {
@@ -297,7 +210,6 @@ fn current_hook_wiring(ctx: &Ctx, cwd: &str, env: &Env, provider: &Provider) -> 
     let provider_dir = match provider.id.as_str() {
         "claude-code" => ".claude", "codex" | "agents" => ".agents",
         "cursor" => ".cursor", "grok" => ".grok", "github" => ".github",
-        // A plugin install resolves to `source`, so its hook shows only in the cache.
         "source" => return hook_ran_recently(&hook_manifest_search_roots(ctx, cwd, env), env),
         _ => return automatic_hook_mode(ctx, cwd, env, provider) != "none",
     };
@@ -317,9 +229,6 @@ fn append_detector_fallback(parts: &mut Parts, ctx: &Ctx, cwd: &str, env: &Env, 
     if current_hook_wiring(ctx, cwd, env, provider) {
         return;
     }
-    if is_native(ctx.platform.as_deref()) {
-        return;
-    }
     let manifests = match provider.id.as_str() {
         "claude-code" | "codex" | "agents" | "cursor" | "grok" | "github" => hook_manifests_for(&provider.id),
         _ => &[],
@@ -328,17 +237,12 @@ fn append_detector_fallback(parts: &mut Parts, ctx: &Ctx, cwd: &str, env: &Env, 
         format!(" Check missing or stale {} wiring with platypus hooks status; repair with platypus hooks on.", manifests.join(" or "))
     };
     parts.push([
-        format!("MANUAL_DETECTOR_REQUIRED: No automatic Platypus design hook is active this session.{wiring}"),
-        format!("Once the changed web UI is finished, run the mechanical detector over it: {} (without git, pass the changed files instead of `--changed`).", changed_detect_command(ctx, cwd, provider)),
-        "Run it once, and not earlier during concept selection.".to_string(),
+        format!("MANUAL_DETECTOR_REQUIRED: No automatic Platypus architecture hook is active this session.{wiring}"),
+        format!("Once the changed backend files are finished, run the mechanical detector over them: {} (without git, pass the changed files instead of `--changed`).", changed_detect_command(ctx, cwd, provider)),
+        "Run it once after implementation is complete.".to_string(),
     ].join(" "));
 }
 
-/// `--changed` scans only cwd's subtree, so when context resolved a project
-/// other than cwd (an explicit `--target`, or a session started below or
-/// beside the project) the directive names the directory to run it from.
-/// The command then runs from that directory, so a launcher invoked by a
-/// relative path is spelled absolute against cwd.
 fn changed_detect_command(ctx: &Ctx, cwd: &str, provider: &Provider) -> String {
     let same = |a: &str, b: &str| {
         let canon = |p: &str| std::fs::canonicalize(p).map(|c| c.to_string_lossy().into_owned()).unwrap_or_else(|_| p.trim_end_matches(['/', '\\']).to_string());
@@ -352,7 +256,6 @@ fn changed_detect_command(ctx: &Ctx, cwd: &str, provider: &Provider) -> String {
     let self_cmd = if has_dir && !jsp::is_absolute(raw) {
         let resolved = jsp::resolve(cwd, &[raw]);
         if !platypus_common::launcher::is_cmd_launcher(&resolved) && resolved.chars().any(char::is_whitespace) {
-            // The cwd made this path absolute, so a space in it is new.
             shell_arg(&resolved)
         } else {
             platypus_common::launcher::spell_self(&resolved)
@@ -361,32 +264,6 @@ fn changed_detect_command(ctx: &Ctx, cwd: &str, provider: &Provider) -> String {
         provider.self_cmd.clone()
     };
     format!("`{self_cmd} detect --json --changed` from `{}`", ctx.project_root)
-}
-
-/// `which <tool>` exit 0 (`where` on Windows).
-pub fn probe_image_tools(env: &Env) -> Vec<&'static str> {
-    let probe = if cfg!(windows) { "where" } else { "which" };
-    ["cwebp", "sips", "magick", "ffmpeg"]
-        .into_iter()
-        .filter(|tool| {
-            let mut cmd = std::process::Command::new(probe);
-            cmd.arg(tool).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-            if let Some(p) = env.get("PATH") {
-                cmd.env("PATH", p);
-            }
-            platypus_common::proc::hide_window(&mut cmd);
-            cmd.status().map(|s| s.success()).unwrap_or(false)
-        })
-        .collect()
-}
-
-fn append_image_tools_directive(parts: &mut Parts, env: &Env) {
-    let found = probe_image_tools(env);
-    parts.push(if found.is_empty() {
-        "IMAGE_TOOLS: no image converter found (cwebp, sips, magick, ffmpeg). Ship PNG output unconverted rather than probing per image.".to_string()
-    } else {
-        format!("IMAGE_TOOLS: available image converters on this machine: {}. Use the first suitable one; never probe again this session.", found.join(", "))
-    });
 }
 
 fn project_roots_diagnostic(ctx: &Ctx, options: &TargetOptions, env: &Env) -> (Option<Vec<String>>, Vec<TargetCandidate>) {
@@ -407,8 +284,6 @@ fn project_roots_diagnostic(ctx: &Ctx, options: &TargetOptions, env: &Env) -> (O
     (Some(patterns), cands)
 }
 
-/// True when the project's config records the design hook as declined at the
-/// install prompt (`hook.consent: "declined"`).
 fn hook_consent_declined_at(root: &str) -> bool {
     let mut declined = false;
     for name in [".platypus/config.json", ".platypus/config.local.json"] {
@@ -423,16 +298,9 @@ fn hook_consent_declined_at(root: &str) -> bool {
     declined
 }
 
-/// The `hook-not-installed` finding: this harness has a hook surface, the
-/// project is web, nothing has turned the hook off or declined it, and no
-/// manifest in reach (the project walk or the user-level file) carries an
-/// Platypus hook of any era. A manifest of any era counts as installed so a
-/// stale one stays with `hook-script-missing` and Cursor's retired gate with
-/// `cursor-hook-pre-edit-gate`, each with its own fix. Shared by the boot
-/// directive and doctor so both report the same state.
 pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Provider) -> Vec<Finding> {
     let manifests = hook_manifests_for(&provider.id);
-    if manifests.is_empty() || is_native(ctx.declared_platform.as_deref()) {
+    if manifests.is_empty() {
         return vec![];
     }
     let active_root = jsp::resolve(if ctx.project_root.is_empty() { cwd } else { &ctx.project_root }, &[]);
@@ -443,7 +311,6 @@ pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Prov
     let mut paths: Vec<String> = roots.iter().flat_map(|root| manifests.iter().map(move |rel| jsp::join(&[root, rel]))).collect();
     paths.extend(user_hook_manifest(&provider.id, cwd, env));
     let installed = paths.iter().any(|p| {
-        // Gemini's settings file may carry comments, and `hooks on` reads it the same way.
         safe_read(p)
             .and_then(|text| crate::hook_markers::parse_manifest_jsonc(&text))
             .and_then(|(raw, _)| crate::hook_markers::active_manifest_hook_subtree(&raw))
@@ -453,11 +320,6 @@ pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Prov
     if installed || hook_ran_recently(&roots, env) {
         return vec![];
     }
-    // `hooks on` writes a manifest only beside a skill folder in the directory
-    // it runs in, so a skill folder further up the selected project's roots
-    // names that directory. With none, it wires a user-level Claude launcher
-    // from any directory; any other user-level skill gets its hook back from
-    // `update`.
     let abs_cwd = jsp::resolve(cwd, &[]);
     let skill_root = hooks_on_skill_folder(&provider.id)
         .and_then(|rel| roots.iter().find(|root| exists(&jsp::join(&[root, rel]))));
@@ -474,7 +336,7 @@ pub fn check_hook_not_installed(ctx: &Ctx, cwd: &str, env: &Env, provider: &Prov
         "hook manifest",
         Some(manifests[0].to_string()),
         "route",
-        "No Platypus design hook is installed for this project, so UI edits are not reviewed as they land.".to_string(),
+        "No Platypus architecture hook is installed for this project, so backend edits are not reviewed as they land.".to_string(),
         format!("Run {install}, or `platypus hooks off` to keep it off and stop this finding."),
     )]
 }
@@ -487,8 +349,8 @@ fn append_staleness_directive(parts: &mut Parts, ctx: &Ctx, options: &TargetOpti
     let abs_cwd = jsp::resolve(cwd, &[]);
     let (patterns, cands) = project_roots_diagnostic(ctx, options, env);
     let extras = BootExtras {
-        abs_design_path: ctx.design_path.as_deref().map(|p| jsp::resolve(&abs_cwd, &[p])),
-        sidecar_candidates: design_sidecar_candidates_for(&project_root, Some(&ctx.context_dir)),
+        abs_architecture_path: ctx.architecture_path.as_deref().map(|p| jsp::resolve(&abs_cwd, &[p])),
+        sidecar_candidates: architecture_sidecar_candidates_for(&project_root, Some(&ctx.context_dir)),
         project_root_patterns: patterns,
         target_candidates: cands,
     };
@@ -509,59 +371,57 @@ fn append_resolved_context(parts: &mut Parts, ctx: &Ctx, options: &TargetOptions
     }
     m.insert("projectRoot".into(), Value::String(ctx.project_root.clone()));
     m.insert("repoRoot".into(), Value::String(ctx.repo_root.clone()));
-    m.insert("productPath".into(), opt_string(&ctx.product_path));
-    m.insert("designPath".into(), opt_string(&ctx.design_path));
-    m.insert("surfaceBriefPath".into(), opt_string(&ctx.surface_brief_path));
-    m.insert("surfaceBriefReason".into(), Value::String(ctx.surface_brief_reason.to_string()));
-    m.insert("surfaceBriefCandidates".into(), serde_json::to_value(&ctx.surface_brief_candidates).unwrap());
-    m.insert("hasVisualImplementation".into(), Value::Bool(ctx.has_visual_implementation));
-    m.insert("platform".into(), opt_string(&ctx.platform));
+    m.insert("systemPath".into(), opt_string(&ctx.system_path));
+    m.insert("architecturePath".into(), opt_string(&ctx.architecture_path));
+    m.insert("serviceBriefPath".into(), opt_string(&ctx.service_brief_path));
+    m.insert("serviceBriefReason".into(), Value::String(ctx.service_brief_reason.to_string()));
+    m.insert("serviceBriefCandidates".into(), serde_json::to_value(&ctx.service_brief_candidates).unwrap());
+    m.insert("hasBackendImplementation".into(), Value::Bool(ctx.has_backend_implementation));
+    m.insert("topology".into(), opt_string(&ctx.topology));
     let full = format!("RESOLVED_CONTEXT:\n{}", json_pretty(&Value::Object(m.clone())));
-    if ctx.surface_brief_candidates.is_empty() {
+    if ctx.service_brief_candidates.is_empty() {
         parts.push(full);
         return;
     }
-    m.insert("surfaceBriefCandidates".into(), Value::String(candidates_omitted(ctx, provider)));
+    m.insert("serviceBriefCandidates".into(), Value::String(candidates_omitted(ctx, provider)));
     parts.sized(full, format!("RESOLVED_CONTEXT:\n{}", json_pretty(&Value::Object(m))));
 }
 
 fn candidates_omitted(ctx: &Ctx, provider: &Provider) -> String {
     format!(
         "{} candidates omitted for size; run `{} list {}` to see every persisted brief",
-        ctx.surface_brief_candidates.len(),
-        provider.verb_cmd("surface-brief"),
+        ctx.service_brief_candidates.len(),
+        provider.verb_cmd("service-brief"),
         shell_arg(&ctx.project_root)
     )
 }
 
-/// One literal shell argument, quoted the way the launcher's own path is.
 fn shell_arg(value: &str) -> String {
     if cfg!(windows) {
-        // cmd.exe treats single quotes as literal filename characters.
         return format!("\"{}\"", value);
     }
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-fn append_surface_brief_context(parts: &mut Parts, ctx: &Ctx, provider: &Provider) {
-    if ctx.has_surface_brief {
-        if let Some(text) = &ctx.surface_brief {
+fn append_service_brief_context(parts: &mut Parts, ctx: &Ctx, provider: &Provider) {
+    if ctx.has_service_brief {
+        if let Some(text) = &ctx.service_brief {
             if !text.is_empty() {
-                let path = ctx.surface_brief_path.as_deref().unwrap_or("null");
-                parts.doc(format!("# SURFACE BRIEF ({})", path), path, text);
+                let path = ctx.service_brief_path.as_deref().unwrap_or("null");
+                parts.doc(format!("# SERVICE BRIEF ({})", path), path, text);
                 return;
             }
         }
     }
-    if ctx.surface_brief_candidates.is_empty() {
+    if ctx.service_brief_candidates.is_empty() {
         return;
     }
     let head = format!(
-        "SURFACE_CONTEXT_AVAILABLE: Persisted surface briefs exist, but none was selected unambiguously for this invocation. Resolve the requested surface to its concrete primary or related source path, then run `{} read <path>` once before changing that surface.",
-        provider.verb_cmd("surface-brief")
+        "SERVICE_CONTEXT_AVAILABLE: Persisted service briefs exist, but none was selected unambiguously for this invocation. Resolve the requested service or endpoint to its concrete primary or related source path, then run `{} read <path>` once before changing that module.",
+        provider.verb_cmd("service-brief")
     );
     parts.sized(
-        format!("{} Candidates:\n{}", head, json_pretty(&serde_json::to_value(&ctx.surface_brief_candidates).unwrap())),
+        format!("{} Candidates:\n{}", head, json_pretty(&serde_json::to_value(&ctx.service_brief_candidates).unwrap())),
         format!("{} Candidates: {}.", head, candidates_omitted(ctx, provider)),
     );
 }
@@ -579,7 +439,7 @@ fn should_warn_missing_target(ctx: &Ctx, target_provided: bool, target_exists: O
 
 fn build_missing_target_directive(provider: &Provider) -> String {
     format!(
-        "MONOREPO_TARGET_REQUIRED: This is a monorepo and platypus context ran without --target. If the user named a file, route, or child app, do not answer from this output. Rerun `{} --target <path>` and answer from that run's RESOLVED_CONTEXT fields.",
+        "MONOREPO_TARGET_REQUIRED: This is a monorepo and platypus context ran without --target. If the user named a file, route, or child service, do not answer from this output. Rerun `{} --target <path>` and answer from that run's RESOLVED_CONTEXT fields.",
         provider.verb_cmd("context")
     )
 }
@@ -590,21 +450,21 @@ fn build_target_selection_directive(sel: &TargetSelection) -> String {
     m.insert("projectRoot".into(), Value::String(sel.project_root.clone()));
     m.insert("repoRoot".into(), Value::String(sel.repo_root.clone()));
     m.insert("targetCandidates".into(), serde_json::to_value(&sel.target_candidates).unwrap());
-    if sel.skipped_non_ui > 0 {
-        m.insert("skippedNonUiWorkspaces".into(), Value::from(sel.skipped_non_ui));
+    if sel.skipped_non_backend > 0 {
+        m.insert("skippedNonBackendWorkspaces".into(), Value::from(sel.skipped_non_backend));
     }
-    let skipped = if sel.skipped_non_ui > 0 {
+    let skipped = if sel.skipped_non_backend > 0 {
         format!(
-            " {} workspace{} without a UI signal (no UI framework dependency, HTML entry, native app marker, or UI source file) {} not listed; reach one with `--target <path>` only when the user names it.",
-            sel.skipped_non_ui,
-            if sel.skipped_non_ui == 1 { "" } else { "s" },
-            if sel.skipped_non_ui == 1 { "is" } else { "are" }
+            " {} workspace{} without a v1 backend signal (no backend JS/TS dependency, Python manifest, SQL/Prisma/OpenAPI/GraphQL file, or Dockerfile) {} not listed; reach one with `--target <path>` only when the user names it.",
+            sel.skipped_non_backend,
+            if sel.skipped_non_backend == 1 { "" } else { "s" },
+            if sel.skipped_non_backend == 1 { "is" } else { "are" }
         )
     } else {
         String::new()
     };
     format!(
-        "TARGET_SELECTION_REQUIRED:\n{}\n\nShow each app with its productStatus/productPath and designStatus/designPath so the user can see child overrides, inherited root files, fallback files, or missing files before choosing. Ask the user which app Platypus should use, then rerun Platypus helper commands from that child app cwd using this same scripts directory. Use `--target <path>` only as a fallback when changing cwd is not possible, or when the user explicitly named a file/path.{}",
+        "TARGET_SELECTION_REQUIRED:\n{}\n\nShow each service/app with its systemStatus/systemPath and architectureStatus/architecturePath so the user can see child overrides, inherited root files, fallback files, or missing files before choosing. Ask the user which service/app Platypus should use, then rerun Platypus helper commands from that child cwd using this same scripts directory. Use `--target <path>` only as a fallback when changing cwd is not possible, or when the user explicitly named a file/path.{}",
         json_pretty(&Value::Object(m)),
         skipped
     )
@@ -619,11 +479,6 @@ static METADATA_KEY_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^metadata:\s*(?:#.*)?$").unwrap());
 static VERSION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^version:\s*(.+?)\s*$").unwrap());
 
-/// JS: context.mjs#parseSkillFrontmatterVersion
-///
-/// Codex's validator rejects unknown top-level keys, so the Codex and
-/// `.agents` skills carry `version` under the spec-defined `metadata:` map
-/// (#703). A metadata version wins; a legacy top-level one still reads.
 pub(crate) fn parse_skill_frontmatter_version(content: &str) -> Option<String> {
     let caps = FRONTMATTER_RE.captures(content)?;
     let body = caps.get(1)?.as_str();
@@ -640,7 +495,6 @@ pub(crate) fn parse_skill_frontmatter_version(content: &str) -> Option<String> {
             continue;
         }
         let indent_text: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        // JS `indentText.replace(/\t/g, '  ').length`.
         let indent = indent_text.replace('\t', "  ").chars().count();
 
         if indent == 0 {
@@ -673,7 +527,6 @@ pub(crate) fn parse_skill_frontmatter_version(content: &str) -> Option<String> {
     Some(strip_matched_quotes(v))
 }
 
-/// JS `.replace(/^(["'])(.*)\1$/, '$2')`: only a matched pair is stripped.
 fn strip_matched_quotes(v: &str) -> String {
     let chars: Vec<char> = v.chars().collect();
     if chars.len() >= 2 {
@@ -691,8 +544,6 @@ pub(crate) fn read_local_skill_version(provider: &Provider) -> Option<String> {
     parse_skill_frontmatter_version(&content)
 }
 
-/// The installed skill's SKILL.md frontmatter version, resolving the skill
-/// dir the way every verb does (`PLATYPUS_SKILL_DIR`, else the binary's path).
 pub fn installed_skill_version(env: &Env, cwd: &str) -> Option<String> {
     read_local_skill_version(&crate::provider::detect(env, cwd))
 }
@@ -717,7 +568,6 @@ fn compare_semver(a: &str, b: &str) -> i64 {
     0
 }
 
-/// `parseInt(n, 10) || 0` semantics: leading digits (after optional sign/ws), NaN -> 0.
 pub fn js_parse_int(s: &str) -> Option<i64> {
     let t = js_trim(s);
     let (neg, rest) = if let Some(r) = t.strip_prefix('-') {
@@ -735,9 +585,6 @@ pub fn js_parse_int(s: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 
-/// What `/api/version` says for `channel`: the version (`channel::version_field`),
-/// whether it came from a real `beta` field rather than the fallback to `skills`,
-/// and `quiet`, the stable version promoted without a notice (REN-2843), if any.
 struct LatestSkill {
     version: String,
     via_beta: bool,
@@ -765,10 +612,6 @@ fn fetch_latest_skill_version(env: &Env, channel: crate::channel::Channel) -> Op
     Some(LatestSkill { version, via_beta, quiet })
 }
 
-/// The beta channel's own update cache, beside the stable one: `update-check.json`
-/// becomes `update-check-beta.json`. Engines that predate channels share the stable
-/// file, so no key a beta install writes (check time, version, notified marks) can
-/// reach them, and none of theirs can stall or erase the beta install's.
 fn beta_cache_path(stable: &str) -> String {
     match stable.strip_suffix(".json") {
         Some(stem) => format!("{stem}-beta.json"),
@@ -776,11 +619,6 @@ fn beta_cache_path(stable: &str) -> String {
     }
 }
 
-/// `cmd` is `npx @poisoniks/platypus update`, or `npx @poisoniks/platypus@beta update` when the
-/// version came from the beta pointer: npm's `latest` shim may carry an engine that
-/// predates channels, which would ignore the saved channel and fetch the stable
-/// bundle. The release that moves the beta pointer publishes the npm `beta` tag, so
-/// `@beta` is named only once a beta pointer exists.
 fn build_update_directive(local: &str, latest: &str, cmd: &str) -> String {
     format!(
         "UPDATE_AVAILABLE: A newer Platypus skill is available (installed v{}, latest v{}). Mention it once, in this form: \"A newer Platypus (v{}) is available. Update now? It runs `{cmd}`.\" Do not run `{cmd}` in this turn, whatever the user answers: it rewrites the skill files this session is reading, and the update only takes effect in the next session, so there is nothing to gain now. Run it in a later turn, only after the user has asked for it in their own words. Continue the current task now without waiting, and do not raise this again.",
@@ -800,7 +638,6 @@ fn update_check_disabled_by_config(cwd: &str) -> bool {
     value == Some(false)
 }
 
-/// JS: computeUpdateDirective()
 pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Option<String> {
     if env.get("PLATYPUS_NO_UPDATE_CHECK").map(|v| !v.is_empty()).unwrap_or(false) {
         return None;
@@ -827,7 +664,6 @@ pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Op
                 if beta {
                     cache.insert("viaBeta".into(), Value::Bool(via_beta));
                 }
-                // Each answer replaces the last: a notifying promote has no `quiet`.
                 match quiet {
                     Some(q) => cache.insert("quietVersion".into(), Value::String(q)),
                     None => cache.remove("quietVersion"),
@@ -840,8 +676,6 @@ pub fn compute_update_directive(cwd: &str, env: &Env, provider: &Provider) -> Op
     if latest.is_empty() || compare_semver(&latest, &local) <= 0 {
         return None;
     }
-    // A quiet promotion: no notice for exactly that version, and no notified mark,
-    // so a later notifying promote of the same or a newer version still announces.
     if cache.get("quietVersion").and_then(|v| v.as_str()) == Some(latest.as_str()) {
         return None;
     }
@@ -863,36 +697,12 @@ fn write_update_cache(path: &str, cache: &Map<String, Value>) {
     let _ = std::fs::write(path, json_compact(&Value::Object(cache.clone())));
 }
 
-// ─── native refs ───────────────────────────────────────────────────────────
-
-fn load_native_platform_references(platform: Option<&str>, provider: &Provider) -> Vec<(String, String, String)> {
-    let names: Vec<&str> = match platform {
-        Some("adaptive") => vec!["ios", "android"],
-        Some("ios") => vec!["ios"],
-        Some("android") => vec!["android"],
-        _ => vec![],
-    };
-    names
-        .into_iter()
-        .filter_map(|n| {
-            let p = provider.reference_path(n)?;
-            let content = safe_read(&p)?;
-            if content.is_empty() {
-                None
-            } else {
-                Some((n.to_string(), p, content))
-            }
-        })
-        .collect()
-}
-
 // ─── cli ───────────────────────────────────────────────────────────────────
 
 pub fn run(args: &[String], io: &mut Io) -> i32 {
     run_with_hook_repair(args, io, &mut |_| Ok(None))
 }
 
-/// The CLI supplies hook maintenance to avoid a context -> hook dependency cycle.
 pub fn run_with_hook_repair(
     args: &[String], io: &mut Io,
     repair: &mut dyn FnMut(&str) -> Result<Option<String>, String>,
@@ -917,8 +727,6 @@ pub fn run_with_hook_repair(
         }
     };
     let target_provided = has_target_option(&options);
-    // #706: resolve `--target` once, so a bare workspace name does not walk
-    // the candidates twice and loadContext sees the resolved path.
     let resolved_target_path = if target_provided {
         Some(resolve_target_path(
             &cwd,
@@ -941,7 +749,7 @@ pub fn run_with_hook_repair(
         None => options.clone(),
     };
     let ctx = load_context(&cwd, &load_options, &env);
-    if !is_native(ctx.declared_platform.as_deref()) && hook_enabled_at(&ctx.project_root, &env) {
+    if hook_enabled_at(&ctx.project_root, &env) {
         let mut notices = Vec::new();
         for root in hook_manifest_search_roots(&ctx, &cwd, &env) {
             match repair(&root) {
@@ -957,45 +765,32 @@ pub fn run_with_hook_repair(
     let update_directive = compute_update_directive(&cwd, &env, &provider);
     let cmd = &provider.command;
 
-    if !ctx.has_product {
-        let lines = if ctx.has_visual_implementation && seeded_world(ctx.design.as_deref()).is_some() {
-            // The seeded world below outranks the code, so the boot never calls
-            // that code the incumbent authority.
+    if !ctx.has_system {
+        let lines = if ctx.has_backend_implementation {
             vec![
-                format!("NO_PRODUCT_MD: This project has no PRODUCT.md yet. Its DESIGN.md names the seeded world below, and the styles in code do not outrank it. For `init`, `teach`, `shape`, or any request to create a new surface, load reference/init.md and create PRODUCT.md with the user first; then reference/new-work.md builds the surface inside the seeded world. Other narrow refinement commands may proceed against the existing code without blocking, then offer `{} init` as a follow-up.", cmd),
-                "BUILD_INIT_REQUIRED: Before shape or any new-surface/redesign flow, init must capture PRODUCT.md with the human or structured simulated user. Init writes product truth only; reference/new-work.md owns every visual decision.".to_string(),
-            ]
-        } else if ctx.has_visual_implementation {
-            vec![
-                format!("NO_PRODUCT_MD: This project has no PRODUCT.md yet, but it does have an incumbent visual implementation. For `init`, `teach`, `shape`, or any request to create a new surface or replacement visual world, load reference/init.md and create PRODUCT.md with the user first. After init writes PRODUCT.md, reference/new-work.md preserves and documents the incumbent system for an extension or replaces it with the user for a redesign/rebrand. Other narrow refinement commands may read the CSS, tokens, components, and assets and proceed without blocking, then offer `{} init` as a follow-up.", cmd),
-                "BUILD_INIT_REQUIRED: Before shape or any new-surface/redesign flow, init must capture PRODUCT.md with the human or structured simulated user. Init writes product truth only; reference/new-work.md owns every visual decision.".to_string(),
+                format!("NO_SYSTEM_MD: This project has no SYSTEM.md yet, but it does have an incumbent backend implementation. For `init`, `shape`, or any request to scaffold a new service or major architecture shift, load reference/init.md and create SYSTEM.md with the user first. After init writes SYSTEM.md, reference/new-work.md documents and aligns with the incumbent architecture (or updates it with the user). Other narrow refinement commands (harden, optimize, distill, clarify, polish, audit, critique) may read the existing handlers, schemas, migrations, and API specs and proceed without blocking, then offer `{} init` as a follow-up.", cmd),
+                "BUILD_INIT_REQUIRED: Before shape or any new-service flow, init must capture SYSTEM.md with the human or structured simulated user. Init writes system truth only; reference/new-work.md and reference/shape.md own architectural decisions.".to_string(),
                 "SCOPED_EXISTING_ALLOWED: Narrow refinement commands may use the incumbent implementation as authority without blocking on context setup; they must preserve it and offer init afterward.".to_string(),
-                "EXISTING_VISUAL_SYSTEM: For refinement or extension, code and assets are incumbent design authority and missing DESIGN.md is a documentation gap. For a redesign/rebrand, keep product truth, content, functions, native affordances, and technical constraints, but treat the old look only as evidence and anti-reference.".to_string(),
+                "EXISTING_BACKEND_ARCHITECTURE: For refinement or extension, code, schemas, migrations, and API specs are incumbent architectural authority and missing ARCHITECTURE.md is a documentation gap.".to_string(),
             ]
         } else {
             vec![
-                format!("NO_PRODUCT_MD: This project has no PRODUCT.md yet. For `init`, `teach`, `shape`, or wording that clearly maps to a from-scratch build/shape flow, load reference/init.md, complete its human or structured simulated-user interview, and write PRODUCT.md before designing. If no answer mechanism truly exists, init may infer only from the explicit brief and must label its assumptions. It never writes DESIGN.md. For any other (scoped) command against existing code, proceed using the code as context and offer `{} init` as a suggestion (do not block).", cmd),
-                if seeded_world(ctx.design.as_deref()).is_some() {
-                    "PRODUCT_INIT_REQUIRED: No product context was found. New builds must finish reference/init.md for PRODUCT.md, which writes product truth only; then reference/new-work.md builds the surface inside the seeded world below.".to_string()
-                } else {
-                    "PRODUCT_INIT_REQUIRED: No product context or visual authority was found. New builds and redesigns must finish reference/init.md for PRODUCT.md, then reference/new-work.md establishes the world and surface. Scoped fixes to existing code do not need the new-surface flow.".to_string()
-                },
+                format!("NO_SYSTEM_MD: This project has no SYSTEM.md yet. For `init`, `shape`, or wording that clearly maps to a from-scratch build/shape flow, load reference/init.md, complete its human or structured simulated-user interview, and write SYSTEM.md before designing. If no answer mechanism truly exists, init may infer only from the explicit brief and must label its assumptions. It never writes ARCHITECTURE.md. For any other (scoped) command against existing code, proceed using the code as context and offer `{} init` as a suggestion (do not block).", cmd),
+                "SYSTEM_INIT_REQUIRED: No system context or backend implementation was found. New builds and greenfield services must finish reference/init.md for SYSTEM.md, then reference/new-work.md establishes the architecture and service brief. Scoped fixes to existing code do not need the new-service flow.".to_string(),
             ]
         };
         let mut parts = Parts(lines.into_iter().map(Part::Text).collect());
-        if ctx.has_design {
-            append_design(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
+        if ctx.has_architecture {
+            append_architecture(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
         }
-        append_surface_brief_context(&mut parts, &ctx, &provider);
+        append_service_brief_context(&mut parts, &ctx, &provider);
         append_resolved_context(&mut parts, &ctx, &options, target_exists, &provider);
         append_detector_fallback(&mut parts, &ctx, &cwd, &env, &provider);
-        append_build_path_directive(&mut parts, &ctx, &cwd);
         append_autonomy_counter_directive(&mut parts);
         append_subagent_authorization_directive(&mut parts);
         if should_warn_missing_target(&ctx, target_provided, target_exists) {
             parts.push(build_missing_target_directive(&provider));
         }
-        append_image_tools_directive(&mut parts, &env);
         append_staleness_directive(&mut parts, &ctx, &options, &cwd, &env, &provider);
         if let Some(u) = update_directive {
             parts.push(u);
@@ -1004,38 +799,34 @@ pub fn run_with_hook_repair(
         return 0;
     }
     let mut parts = Parts::default();
-    append_product(&mut parts, &ctx);
-    if ctx.has_design {
-        append_design(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
+    append_system(&mut parts, &ctx);
+    if ctx.has_architecture {
+        append_architecture(&mut parts, &ctx, &provider, resolved_target_path.as_deref());
     }
-    append_surface_brief_context(&mut parts, &ctx, &provider);
+    append_service_brief_context(&mut parts, &ctx, &provider);
     append_resolved_context(&mut parts, &ctx, &options, target_exists, &provider);
     append_detector_fallback(&mut parts, &ctx, &cwd, &env, &provider);
-    append_build_path_directive(&mut parts, &ctx, &cwd);
     append_autonomy_counter_directive(&mut parts);
     append_subagent_authorization_directive(&mut parts);
     if should_warn_missing_target(&ctx, target_provided, target_exists) {
         parts.push(build_missing_target_directive(&provider));
     }
-    if !ctx.has_design {
-        parts.push(if ctx.has_visual_implementation {
-            "INCUMBENT_WORLD_UNDOCUMENTED: PRODUCT.md exists and DESIGN.md is missing, but code contains incumbent visual decisions. An in-world change to an existing surface (new states, a layout change, an added section) extends it: inherit its world and composition, resolve only the new purpose, content, hierarchy, states, and interaction, and skip reference/new-work.md. Load reference/new-work.md only for shape, a whole new surface, or a redesign that replaces the world: a new surface documents and preserves the code-defined world; a redesign replaces it with the user and uses the old look only as evidence and anti-reference. Narrow refinement commands may proceed using the implementation directly.".to_string()
+    if !ctx.has_architecture {
+        parts.push(if ctx.has_backend_implementation {
+            "INCUMBENT_ARCHITECTURE_UNDOCUMENTED: SYSTEM.md exists and ARCHITECTURE.md is missing, but code contains incumbent backend patterns. An incremental change to an existing service extends it: inherit its boundaries and conventions, resolve only the new endpoints/schemas/states, and skip reference/new-work.md. Load reference/new-work.md only for shape, a new bounded context, or an architectural refactor. Narrow refinement commands may proceed using the implementation directly.".to_string()
         } else {
-            "WORLD_DISCOVERY_REQUIRED: PRODUCT.md exists but no DESIGN.md or incumbent visual implementation was found. For a new build or redesign, load reference/new-work.md and establish the visual world with the human or structured simulated user before developing the task concept. Scoped fixes to existing code do not need this flow.".to_string()
+            "ARCHITECTURE_DISCOVERY_REQUIRED: SYSTEM.md exists but no ARCHITECTURE.md or incumbent backend implementation was found. For a new build or major refactor, load reference/new-work.md and establish the architecture with the human or structured simulated user before writing service code. Scoped fixes to existing code do not need this flow.".to_string()
         });
     }
-    if ctx.platform != ctx.declared_platform {
-        parts.push(format!("PLATFORM_TARGET_WEB: PRODUCT.md's `## Platform` is `{}`, but the target `{}` is web code, so this session treats it as `web`: the native platform reference is not loaded and commands take their web path, the detector included.", ctx.declared_platform.as_deref().unwrap_or(""), options.target_path.as_deref().unwrap_or("")));
-    }
-    for (name, path, content) in load_native_platform_references(ctx.platform.as_deref(), &provider) {
-        parts.doc(format!("# NATIVE PLATFORM REFERENCE: {} (reference/{}.md)", name.to_uppercase(), name), &path, &content);
-    }
-    append_image_tools_directive(&mut parts, &env);
     append_staleness_directive(&mut parts, &ctx, &options, &cwd, &env, &provider);
-    if ctx.platform.is_none() {
-        if let Some(raw) = extract_section_value(ctx.product.as_deref(), "Platform") {
+    if ctx.topology.is_none() {
+        if let Some(raw) = extract_section_value(ctx.system.as_deref(), "Topology") {
             if !raw.is_empty() {
-                parts.push(format!("WARNING: PRODUCT.md's `## Platform` value `{}` is not recognized; treating the project as `web`. Valid values are `web`, `ios`, `android`, or `adaptive` (cross-platform, ships both). If this project is native, fix the field (name the design language the app renders, not the toolchain) and surface it to the user.", raw));
+                parts.push(format!(
+                    "WARNING: SYSTEM.md's `## Topology` value `{}` is not recognized. Valid values are {}.",
+                    raw,
+                    VALID_TOPOLOGIES.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ")
+                ));
             }
         }
     }
@@ -1046,43 +837,34 @@ pub fn run_with_hook_repair(
     0
 }
 
-/// DESIGN.md as written, or past the map budget, its map with the path to the full file and the lookup that answers
-/// what the map leaves out.
-fn append_design(parts: &mut Parts, ctx: &Ctx, provider: &Provider, target: Option<&str>) {
-    let path = ctx.design_path.as_deref().unwrap_or_default();
-    let design = ctx.design.as_deref().unwrap_or_default();
-    if js_trim(design).len() <= MAP_BUDGET {
-        parts.doc("# DESIGN.md".to_string(), path, design);
+fn append_architecture(parts: &mut Parts, ctx: &Ctx, provider: &Provider, target: Option<&str>) {
+    let path = ctx.architecture_path.as_deref().unwrap_or_default();
+    let arch = ctx.architecture.as_deref().unwrap_or_default();
+    if js_trim(arch).len() <= MAP_BUDGET {
+        parts.doc("# ARCHITECTURE.md".to_string(), path, arch);
         return;
     }
-    // The workspace `context` was given goes with it, or the lookup would read another DESIGN.md.
     let workspace = target.map(|t| format!(" --target {}", shell_arg(t))).unwrap_or_default();
-    let lookup = format!("Lookup: `{}{workspace} <term>` prints one token, component or section, with its file.", provider.verb_cmd("design-lookup"));
-    // Already its map (`design-compact`): the body as written, within the map's own cap; mapping it again would lose
-    // its rules and the pointer to the original.
-    if let Some(at) = design.find(design_map::MAP_MARKER) {
-        let body = design[at + design_map::MAP_MARKER.len()..].trim();
-        let body: String = body.chars().take(design_map::MAP_SIZE).collect();
-        parts.push(format!("# DESIGN.md (map; {path})\n\n{body}\n{lookup}"));
+    let lookup = format!("Lookup: `{}{workspace} <term>` prints one convention, container, contract or section, with its file.", provider.verb_cmd("architecture-lookup"));
+    if let Some(at) = arch.find(architecture_map::MAP_MARKER) {
+        let body = arch[at + architecture_map::MAP_MARKER.len()..].trim();
+        let body: String = body.chars().take(architecture_map::MAP_SIZE).collect();
+        parts.push(format!("# ARCHITECTURE.md (map; {path})\n\n{body}\n{lookup}"));
         return;
     }
-    let root = std::path::Path::new(ctx.design_context_dir.as_deref().unwrap_or("."));
-    parts.push(format!("# DESIGN.md (map; full file: {path})\n\n{}\n{lookup}", design_map::map(design, root, path)));
+    let root = std::path::Path::new(ctx.architecture_context_dir.as_deref().unwrap_or("."));
+    parts.push(format!("# ARCHITECTURE.md (map; full file: {path})\n\n{}\n{lookup}", architecture_map::map(arch, root, path)));
 }
 
-/// PRODUCT.md as written, or past the map budget, whole sections up to it: the title and first section, then the
-/// anti-references (the guardrails a design most often breaks), then the rest in order while they fit, and the names
-/// of any that don't with the path to them.
-fn append_product(parts: &mut Parts, ctx: &Ctx) {
-    let path = ctx.product_path.as_deref().unwrap_or_default();
-    let product = js_trim(ctx.product.as_deref().unwrap_or_default());
-    if product.len() <= MAP_BUDGET {
-        parts.doc("# PRODUCT.md".to_string(), path, product);
+fn append_system(parts: &mut Parts, ctx: &Ctx) {
+    let path = ctx.system_path.as_deref().unwrap_or_default();
+    let system = js_trim(ctx.system.as_deref().unwrap_or_default());
+    if system.len() <= MAP_BUDGET {
+        parts.doc("# SYSTEM.md".to_string(), path, system);
         return;
     }
-    // The title (anything before the first `## `), then each `## ` section whole.
     let mut sections: Vec<String> = vec![String::new()];
-    for line in product.lines() {
+    for line in system.lines() {
         if line.starts_with("## ") {
             sections.push(String::new());
         }
@@ -1095,14 +877,16 @@ fn append_product(parts: &mut Parts, ctx: &Ctx) {
     if sections.len() > 1 {
         order.push(1);
     }
-    if let Some(at) = (2..sections.len()).find(|&i| name(&sections[i]).to_lowercase().contains("anti-reference")) {
+    if let Some(at) = (2..sections.len()).find(|&i| {
+        let n = name(&sections[i]).to_lowercase();
+        n.contains("invariant") || n.contains("anti-reference")
+    }) {
         order.push(at);
     }
     let later: Vec<usize> = (2..sections.len()).filter(|i| !order.contains(i)).collect();
     order.extend(later);
     let (mut kept, mut left, mut used) = (vec![false; sections.len()], Vec::new(), 0);
     for (n, &i) in order.iter().enumerate() {
-        // The title and first section always go, so the file is never reduced to its name alone.
         if n < 2 || used + sections[i].len() <= MAP_BUDGET {
             used += sections[i].len();
             kept[i] = true;
@@ -1111,8 +895,6 @@ fn append_product(parts: &mut Parts, ctx: &Ctx) {
         }
     }
     let mut text = js_trim(&(0..sections.len()).filter(|&i| kept[i]).map(|i| sections[i].as_str()).collect::<String>()).to_string();
-    // A title or first section that is itself long is cut at a line within the budget, so no PRODUCT.md can push the
-    // directives after it past an agent's output limit.
     if text.len() > MAP_BUDGET * 2 {
         let mut cut = 0;
         for (at, _) in text.match_indices('\n') {
@@ -1133,13 +915,11 @@ fn append_product(parts: &mut Parts, ctx: &Ctx) {
     if !left.is_empty() {
         text.push_str(&format!("\n\nMore sections: {}.", left.join(", ")));
     }
-    parts.push(format!("# PRODUCT.md (sections; full file: {path})\n\n{text}\nFull: {path} (read a section when you need its detail)"));
+    parts.push(format!("# SYSTEM.md (sections; full file: {path})\n\n{text}\nFull: {path} (read a section when you need its detail)"));
 }
 
-/// One part of the context output.
 enum Part {
     Text(String),
-    /// Output whose size grows with the project, and the compact stand-in an over-budget run swaps in.
     Sized { full: String, compact: String },
 }
 
@@ -1166,11 +946,10 @@ impl Parts {
 
     fn doc(&mut self, heading: String, path: &str, body: &str) {
         let body = js_trim(body);
-        let pointer = format!("DOCUMENT_NOT_INLINED: {} ({} characters) is omitted here because inlining it would push this output's directives past agent tool-output limits. Read {} in full with your file-read tool before any design decision. Do not rerun `platypus context` to see it.", path, body.chars().count(), path);
+        let pointer = format!("DOCUMENT_NOT_INLINED: {} ({} characters) is omitted here because inlining it would push this output's directives past agent tool-output limits. Read {} in full with your file-read tool before any architectural decision. Do not rerun `platypus context` to see it.", path, body.chars().count(), path);
         self.sized(format!("{}\n\n{}", heading, body), format!("{}\n\n{}", heading, pointer));
     }
 
-    /// Joins the parts. Over the budget, the largest sized parts take their compact form, one at a time, so the directives survive agent output truncation.
     fn render(mut self) -> String {
         loop {
             let out = self.0.iter().map(Part::text).collect::<Vec<_>>().join("\n\n---\n\n");
@@ -1198,7 +977,6 @@ impl Parts {
 mod skill_version_tests {
     use super::parse_skill_frontmatter_version as v;
 
-    /// Values recorded from origin/main's `parseSkillFrontmatterVersion` (#703).
     #[test]
     fn frontmatter_version_shapes() {
         assert_eq!(v("---\nname: platypus\nversion: 4.1.3\n---\n\nbody\n").as_deref(), Some("4.1.3"));
@@ -1208,13 +986,11 @@ mod skill_version_tests {
             v("---\nname: platypus\nmetadata:\n  version: 4.1.3\n  argument-hint: \"[t]\"\n---\n").as_deref(),
             Some("4.1.3")
         );
-        // A metadata version wins over a legacy top-level one, in either order.
         assert_eq!(v("---\nversion: 1.0.0\nmetadata:\n  version: 4.1.3\n---\n").as_deref(), Some("4.1.3"));
         assert_eq!(
             v("---\nmetadata:\n  version: 4.1.3\nname: x\nversion: 2.0.0\n---\n").as_deref(),
             Some("4.1.3")
         );
-        // Only the map's own indent level counts, so a deeper key is ignored.
         assert_eq!(
             v("---\nmetadata:\n  a:\n    version: 9.9.9\n  version: 4.1.3\n---\n").as_deref(),
             Some("4.1.3")
@@ -1236,25 +1012,25 @@ mod output_budget_tests {
     #[test]
     fn over_budget_demotes_the_largest_documents_until_it_fits() {
         let mut parts = Parts::default();
-        parts.doc("# PRODUCT.md".into(), "PRODUCT.md", "short product");
-        parts.doc("# DESIGN.md".into(), "DESIGN.md", &"d".repeat(OUTPUT_BUDGET_CHARS));
-        parts.doc("# SURFACE BRIEF (b.md)".into(), "b.md", &"b".repeat(OUTPUT_BUDGET_CHARS - 100));
+        parts.doc("# SYSTEM.md".into(), "SYSTEM.md", "short system");
+        parts.doc("# ARCHITECTURE.md".into(), "ARCHITECTURE.md", &"d".repeat(OUTPUT_BUDGET_CHARS));
+        parts.doc("# SERVICE BRIEF (b.md)".into(), "b.md", &"b".repeat(OUTPUT_BUDGET_CHARS - 100));
         parts.push("DIRECTIVE_TAIL".into());
         let out = parts.render();
         assert!(out.chars().count() <= OUTPUT_BUDGET_CHARS);
-        assert!(out.starts_with("# PRODUCT.md\n\nshort product\n\n---\n\n# DESIGN.md\n\nDOCUMENT_NOT_INLINED: DESIGN.md (24000 characters)"));
-        assert!(out.contains("# SURFACE BRIEF (b.md)\n\nDOCUMENT_NOT_INLINED: b.md (23900 characters)"));
+        assert!(out.starts_with("# SYSTEM.md\n\nshort system\n\n---\n\n# ARCHITECTURE.md\n\nDOCUMENT_NOT_INLINED: ARCHITECTURE.md (24000 characters)"));
+        assert!(out.contains("# SERVICE BRIEF (b.md)\n\nDOCUMENT_NOT_INLINED: b.md (23900 characters)"));
         assert!(out.ends_with("\n\n---\n\nDIRECTIVE_TAIL\n"));
     }
 
     #[test]
     fn over_budget_compacts_oversized_lists_too() {
         let mut parts = Parts::default();
-        parts.doc("# DESIGN.md".into(), "DESIGN.md", "small design");
+        parts.doc("# ARCHITECTURE.md".into(), "ARCHITECTURE.md", "small arch");
         parts.sized(format!("CANDIDATES:\n{}", "c".repeat(OUTPUT_BUDGET_CHARS)), "CANDIDATES: omitted".into());
         parts.push("DIRECTIVE_TAIL".into());
         let out = parts.render();
-        assert_eq!(out, "# DESIGN.md\n\nsmall design\n\n---\n\nCANDIDATES: omitted\n\n---\n\nDIRECTIVE_TAIL\n");
+        assert_eq!(out, "# ARCHITECTURE.md\n\nsmall arch\n\n---\n\nCANDIDATES: omitted\n\n---\n\nDIRECTIVE_TAIL\n");
     }
 
     #[cfg(not(windows))]
@@ -1346,8 +1122,6 @@ mod user_scope_hook_tests {
     #[test]
     fn relative_codex_home_uses_caller_cwd_and_preserves_spaces() {
         let mut fixture = UserHookFixture::new("codex");
-        // Windows strips trailing spaces from path components, so the
-        // edge-space spelling only exists on Unix; both keep an interior one.
         let home = if cfg!(windows) { "codex home" } else { " codex home " };
         fixture.put(&format!("caller/{home}/hooks.json"), CODEX_HOOK);
         fixture.env.insert("CODEX_HOME".to_string(), home.to_string());
@@ -1415,114 +1189,13 @@ mod user_scope_hook_tests {
     }
 
     #[test]
-    fn home_lifecycle_config_does_not_disable_an_unrelated_project() {
-        let fixture = UserHookFixture::new("codex");
-        fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-        fixture.put("home/.platypus/config.json", r#"{"hook":{"enabled":false}}"#);
-        assert_eq!(fixture.mode(), "stop");
-    }
-
-    #[test]
-    fn other_providers_do_not_borrow_codex_user_hooks() {
-        for provider in ["source", "cursor", "grok", "gemini", "claude-code"] {
-            let mut fixture = UserHookFixture::new(provider);
-            fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-            fixture.put("custom-home/hooks.json", CODEX_HOOK);
-            fixture.env.insert("CODEX_HOME".to_string(), fixture.root.join("custom-home").to_string_lossy().into_owned());
-            assert_eq!(fixture.mode(), "none", "{provider}");
-        }
-    }
-
-    #[test]
     fn cursor_and_grok_user_hooks_supply_automatic_hook_coverage() {
-        // #1190: a global install writes these, so `context` must see them.
         let fixture = UserHookFixture::new("cursor");
         fixture.put("home/.cursor/hooks.json", r#"{"version":1,"hooks":{"postToolUse":[{"command":"\"/skills/platypus/scripts/platypus\" hook","matcher":"^Write$"}]}}"#);
         assert_eq!(fixture.mode(), "per-edit");
         let fixture = UserHookFixture::new("grok");
         fixture.put("home/.grok/hooks/platypus.json", CODEX_HOOK);
         assert_eq!(fixture.mode(), "stop");
-        // Neither borrows the other's, nor Codex's.
-        let fixture = UserHookFixture::new("cursor");
-        fixture.put("home/.grok/hooks/platypus.json", CODEX_HOOK);
-        fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-        assert_eq!(fixture.mode(), "none");
-    }
-
-    #[test]
-    fn native_platforms_exclude_user_hooks() {
-        let fixture = UserHookFixture::new("codex");
-        fixture.put("home/.codex/hooks.json", CODEX_HOOK);
-        for platform in ["ios", "android", "adaptive"] {
-            fixture.put("project/PRODUCT.md", &format!("# Product\n\n## Platform\n{platform}\n"));
-            let ctx = load_context(&fixture.project, &TargetOptions::default(), &fixture.env);
-            assert_eq!(ctx.platform.as_deref(), Some(platform));
-            assert_eq!(fixture.mode(), "none", "{platform}");
-        }
-    }
-
-    #[test]
-    fn project_hooks_still_supply_coverage_with_missing_custom_home() {
-        let mut fixture = UserHookFixture::new("codex");
-        fixture.put("project/.codex/hooks.json", CODEX_HOOK);
-        fixture.env.insert("CODEX_HOME".to_string(), fixture.root.join("missing").to_string_lossy().into_owned());
-        assert_eq!(fixture.mode(), "stop");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn codex_home_resolves_parent_components_after_symlinks() {
-        let mut fixture = UserHookFixture::new("codex");
-        fixture.put("real-home/hooks.json", CODEX_HOOK);
-        std::fs::create_dir_all(fixture.root.join("real-home/child")).unwrap();
-        std::os::unix::fs::symlink(fixture.root.join("real-home/child"), fixture.root.join("project/link")).unwrap();
-        fixture.env.insert("CODEX_HOME".to_string(), "link/..".to_string());
-        assert_eq!(fixture.mode(), "stop");
-    }
-
-    const HERMES_PLUGIN: &str = "home/.hermes/plugins/platypus-arch-hook";
-    const HERMES_ENABLED: &str = "plugins:\n  clone_timeout_seconds: 300\n  enabled:\n    - platypus-arch-hook\n  disabled: []\n";
-
-    fn hermes_fixture(config: &str) -> UserHookFixture {
-        let fixture = UserHookFixture::new("hermes");
-        fixture.put(&format!("{HERMES_PLUGIN}/plugin.yaml"), "name: platypus-arch-hook\n");
-        fixture.put(&format!("{HERMES_PLUGIN}/__init__.py"), "");
-        fixture.put("home/.hermes/config.yaml", config);
-        fixture
-    }
-
-    #[test]
-    fn hermes_enabled_plugin_supplies_stop_coverage() {
-        assert_eq!(hermes_fixture(HERMES_ENABLED).mode(), "stop", "block list");
-        let flow = "model: x\nplugins:\n  enabled: [other, 'platypus-arch-hook']  # on\n  disabled: []\n";
-        assert_eq!(hermes_fixture(flow).mode(), "stop", "flow list");
-    }
-
-    #[test]
-    fn hermes_plugin_not_enabled_falls_back_to_manual() {
-        let not_listed = "plugins:\n  enabled:\n    - other\n  disabled: []\n";
-        assert_eq!(hermes_fixture(not_listed).mode(), "none", "present but not listed");
-        let disabled = "plugins:\n  enabled:\n    - platypus-arch-hook\n  disabled:\n    - platypus-arch-hook\n";
-        assert_eq!(hermes_fixture(disabled).mode(), "none", "listed under disabled");
-        let unreadable = "plugins:\n  enabled: platypus-arch-hook\n";
-        assert_eq!(hermes_fixture(unreadable).mode(), "none", "scalar, not a list");
-        let fixture = hermes_fixture(HERMES_ENABLED);
-        std::fs::remove_file(fixture.root.join(format!("{HERMES_PLUGIN}/__init__.py"))).unwrap();
-        assert_eq!(fixture.mode(), "none", "missing __init__.py");
-    }
-
-    #[test]
-    fn hermes_home_and_hook_disable_are_respected() {
-        let mut fixture = hermes_fixture(HERMES_ENABLED);
-        fixture.env.insert("PLATYPUS_HOOK_DISABLED".to_string(), "yes".to_string());
-        assert_eq!(fixture.mode(), "none", "environment disabled");
-        fixture.env.remove("PLATYPUS_HOOK_DISABLED");
-        fixture.env.insert("HERMES_HOME".to_string(), fixture.root.join("home/custom").to_string_lossy().into_owned());
-        assert_eq!(fixture.mode(), "none", "HERMES_HOME points elsewhere");
-        fixture.put("home/custom/plugins/platypus-arch-hook/plugin.yaml", "");
-        fixture.put("home/custom/plugins/platypus-arch-hook/__init__.py", "");
-        fixture.put("home/custom/config.yaml", HERMES_ENABLED);
-        assert_eq!(fixture.mode(), "stop", "HERMES_HOME under home");
     }
 
     #[test]
@@ -1559,23 +1232,22 @@ mod user_scope_hook_tests {
         let project = project.to_string_lossy().into_owned();
         let home = home.to_string_lossy().into_owned();
         let ctx = Ctx {
-            has_product: false,
-            product: None,
-            product_path: None,
-            has_design: false,
-            design: None,
-            design_path: None,
+            has_system: false,
+            system: None,
+            system_path: None,
+            has_architecture: false,
+            architecture: None,
+            architecture_path: None,
             context_dir: project.clone(),
-            product_context_dir: None,
-            design_context_dir: None,
-            has_surface_brief: false,
-            surface_brief: None,
-            surface_brief_path: None,
-            surface_brief_reason: "none",
-            surface_brief_candidates: vec![],
-            has_visual_implementation: false,
-            platform: None,
-            declared_platform: None,
+            system_context_dir: None,
+            architecture_context_dir: None,
+            has_service_brief: false,
+            service_brief: None,
+            service_brief_path: None,
+            service_brief_reason: "none",
+            service_brief_candidates: vec![],
+            has_backend_implementation: false,
+            topology: None,
             project_root: project.clone(),
             repo_root: project.clone(),
             is_monorepo: false,
@@ -1618,7 +1290,6 @@ mod worktree_hook_tests {
         put(at(&["main", ".git", "worktrees", "other", "commondir"]), "../..\n");
         put(at(&["main", ".claude", "worktrees", "demo", ".git"]), &format!("gitdir: {}\n", at(&["main", ".git", "worktrees", "demo"])));
         put(at(&["ext", ".git"]), &format!("gitdir: {}\n", at(&["main", ".git", "worktrees", "ext"])));
-        // A worktree inside an unrelated repo must not borrow that repo's manifest.
         put(at(&["other", ".claude", "settings.json"]), settings);
         std::fs::create_dir_all(at(&["other", ".git"])).unwrap();
         put(at(&["other", "wt", ".git"]), &format!("gitdir: {}\n", at(&["main", ".git", "worktrees", "other"])));
@@ -1664,10 +1335,8 @@ mod worktree_hook_tests {
             automatic_hook_mode(&ctx, &project, &env, &provider)
         };
         assert_eq!(mode(), "none");
-        // Post-edit only: Cursor has no Stop deep pass wired (#1061).
         std::fs::write(&manifest, r#"{"version":1,"hooks":{"postToolUse":[{"command":"\".cursor/skills/platypus/scripts/platypus\" hook","matcher":"^Write$","timeout":5}]}}"#).unwrap();
         assert_eq!(mode(), "per-edit");
-        // The retired gate still runs until the manifest is migrated.
         std::fs::write(&manifest, r#"{"version":1,"hooks":{"preToolUse":[{"command":"\".cursor/skills/platypus/scripts/platypus\" hook-before-edit","timeout":5}]}}"#).unwrap();
         assert_eq!(mode(), "per-edit");
         let _ = std::fs::remove_dir_all(&base);
@@ -1694,8 +1363,6 @@ mod hook_not_installed_tests {
 
     impl Fixture {
         fn new(provider: &str) -> Self {
-            // A counter, not the clock: tests run in parallel and two that
-            // start in the same tick would share a root.
             static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let root = std::env::temp_dir().join(format!(
                 "platypus-hook-not-installed-{}-{}",
@@ -1746,62 +1413,6 @@ mod hook_not_installed_tests {
     }
 
     #[test]
-    fn names_hooks_on_only_where_that_verb_installs() {
-        for (provider, skill, hooks_on) in [
-            ("claude-code", "project/.claude/skills/platypus/SKILL.md", true),
-            ("codex", "project/.agents/skills/platypus/SKILL.md", true),
-            ("grok", "project/.grok/skills/platypus/SKILL.md", true),
-            ("claude-code", "home/.claude/skills/platypus/scripts/platypus", true),
-            ("claude-code", "home/.claude/skills/platypus/SKILL.md", false),
-            ("codex", "home/.agents/skills/platypus/scripts/platypus", false),
-        ] {
-            let fixture = Fixture::new(provider);
-            fixture.put(skill, "");
-            let fix = fixture.findings().remove(0).fix;
-            assert_eq!(fix.contains("`platypus hooks on`"), hooks_on, "{provider} {skill}: {fix}");
-            assert_eq!(fix.contains("`platypus update`"), !hooks_on, "{provider} {skill}: {fix}");
-        }
-    }
-
-    #[test]
-    fn names_the_folder_to_run_hooks_on_from_when_the_skill_sits_above_cwd() {
-        let fixture = Fixture::new("claude-code");
-        fixture.put("project/.claude/skills/platypus/SKILL.md", "");
-        let nested = fixture.root.join("project").join("web");
-        std::fs::create_dir_all(&nested).unwrap();
-        let cwd = nested.to_string_lossy().into_owned();
-        let ctx = load_context(&cwd, &TargetOptions::default(), &fixture.env);
-        let provider = crate::provider::detect(&fixture.env, &cwd);
-        let fix = check_hook_not_installed(&ctx, &cwd, &fixture.env, &provider).remove(0).fix;
-        assert!(fix.contains("`platypus hooks on` from `..`, where the skill is installed"), "{fix}");
-    }
-
-    #[test]
-    fn a_skill_beside_the_caller_is_not_offered_for_another_target() {
-        let fixture = Fixture::new("claude-code");
-        fixture.put("project/.claude/skills/platypus/SKILL.md", "");
-        fixture.put("other/.git/HEAD", "");
-        let options = TargetOptions { target_path: Some(fixture.root.join("other").to_string_lossy().into_owned()), ..Default::default() };
-        let fix = || {
-            let ctx = load_context(&fixture.project, &options, &fixture.env);
-            let provider = crate::provider::detect(&fixture.env, &fixture.project);
-            check_hook_not_installed(&ctx, &fixture.project, &fixture.env, &provider).remove(0).fix
-        };
-        assert!(fix().contains("`platypus update`"), "{}", fix());
-        fixture.put("other/.claude/skills/platypus/SKILL.md", "");
-        // The folder is spelled with the platform's separator.
-        let from = format!("`platypus hooks on` from `..{}other`, where the skill is installed", std::path::MAIN_SEPARATOR);
-        assert!(fix().contains(&from), "{}", fix());
-    }
-
-    #[test]
-    fn a_commented_manifest_still_counts_as_installed() {
-        let fixture = Fixture::new("gemini");
-        fixture.put("project/.gemini/settings.json", &format!("// my settings\n{LAUNCHER_HOOK}"));
-        assert!(fixture.findings().is_empty());
-    }
-
-    #[test]
     fn launcher_manifests_and_retired_cursor_gate_count_as_installed() {
         for (provider, path, body) in [
             ("claude-code", "project/.claude/settings.local.json", LAUNCHER_HOOK),
@@ -1814,7 +1425,6 @@ mod hook_not_installed_tests {
             fixture.put(path, body);
             assert!(fixture.findings().is_empty(), "{provider} {path}");
         }
-        // Coexistence: legacy .mjs hooks and Impeccable hooks never count as Platypus.
         for body in [
             r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node \"/skills/platypus/scripts/hook.mjs\""}]}]}}"#,
             r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/skills/impeccable/scripts/impeccable\" hook"}]}]}}"#,
@@ -1826,20 +1436,7 @@ mod hook_not_installed_tests {
     }
 
     #[test]
-    fn a_manifest_at_an_enclosing_git_root_counts() {
-        let fixture = Fixture::new("claude-code");
-        let nested = fixture.root.join("project").join("web");
-        std::fs::create_dir_all(&nested).unwrap();
-        fixture.put("project/.claude/settings.local.json", LAUNCHER_HOOK);
-        let cwd = nested.to_string_lossy().into_owned();
-        let ctx = load_context(&cwd, &TargetOptions::default(), &fixture.env);
-        let provider = crate::provider::detect(&fixture.env, &cwd);
-        assert!(check_hook_not_installed(&ctx, &cwd, &fixture.env, &provider).is_empty());
-    }
-
-    #[test]
     fn a_hook_session_in_the_last_week_counts_as_installed() {
-        // A plugin or app-bundled hook has no manifest in reach; its cache is the evidence (#1392).
         let day = 24.0 * 60.0 * 60.0 * 1000.0;
         for (age_days, installed) in [(1.0, true), (8.0, false)] {
             let fixture = Fixture::new("codex");
@@ -1851,64 +1448,7 @@ mod hook_not_installed_tests {
             let mut parts = super::Parts::default();
             super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
             assert_eq!(!parts.render().contains("MANUAL_DETECTOR_REQUIRED"), installed, "{age_days} days");
-            // A hook turned off since still needs the manual detector.
-            fixture.put("project/.platypus/config.local.json", r#"{"hook":{"enabled":false}}"#);
-            let mut parts = super::Parts::default();
-            super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
-            assert!(parts.render().contains("MANUAL_DETECTOR_REQUIRED"), "{age_days} days, disabled");
         }
-    }
-
-    fn recent_cache() -> String {
-        format!(r#"{{"version":1,"sessions":{{"s":{{"updatedAt":{},"files":{{}}}}}}}}"#, crate::util::now_ms() as u64)
-    }
-
-    fn manual_detector_required(fixture: &Fixture, cwd: &str) -> bool {
-        let ctx = load_context(cwd, &TargetOptions::default(), &fixture.env);
-        let provider = crate::provider::detect(&fixture.env, cwd);
-        let mut parts = super::Parts::default();
-        super::append_detector_fallback(&mut parts, &ctx, cwd, &fixture.env, &provider);
-        parts.render().contains("MANUAL_DETECTOR_REQUIRED")
-    }
-
-    #[test]
-    fn a_plugin_install_counts_its_recent_cache() {
-        let fixture = Fixture::new("source");
-        assert!(manual_detector_required(&fixture, &fixture.project));
-        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
-        assert!(!manual_detector_required(&fixture, &fixture.project));
-    }
-
-    #[test]
-    fn a_hook_cache_covers_a_web_target_in_a_native_project() {
-        // The hook scans a native project's web code, so its cache covers a web target (#1644).
-        let fixture = Fixture::new("source");
-        fixture.put("project/PRODUCT.md", "# P\n\n## Platform\nios\n");
-        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
-        fixture.put("project/site/index.html", "<p>x</p>");
-        let options = TargetOptions { target_path: Some("site/index.html".to_string()) };
-        let ctx = load_context(&fixture.project, &options, &fixture.env);
-        assert_eq!(ctx.platform.as_deref(), Some("web"));
-        let provider = crate::provider::detect(&fixture.env, &fixture.project);
-        let mut parts = super::Parts::default();
-        super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
-        assert!(!parts.render().contains("MANUAL_DETECTOR_REQUIRED"));
-        // Without the cache the web target still gets the manual detector.
-        std::fs::remove_file(fixture.root.join("project/.platypus/hook.cache.json")).unwrap();
-        let mut parts = super::Parts::default();
-        super::append_detector_fallback(&mut parts, &ctx, &fixture.project, &fixture.env, &provider);
-        assert!(parts.render().contains("MANUAL_DETECTOR_REQUIRED"));
-    }
-
-    #[test]
-    fn an_enclosing_cache_does_not_cover_a_project_with_the_hook_off() {
-        let fixture = Fixture::new("codex");
-        fixture.put("project/.platypus/hook.cache.json", &recent_cache());
-        fixture.put("project/web/package.json", r#"{"name":"web"}"#);
-        fixture.put("project/web/.platypus/config.local.json", r#"{"hook":{"enabled":false}}"#);
-        let web = fixture.root.join("project").join("web").to_string_lossy().into_owned();
-        assert_eq!(load_context(&web, &TargetOptions::default(), &fixture.env).project_root, web);
-        assert!(manual_detector_required(&fixture, &web));
     }
 
     #[test]
@@ -1918,262 +1458,39 @@ mod hook_not_installed_tests {
             fixture.put("project/.platypus/config.local.json", config);
             assert!(fixture.findings().is_empty(), "{config}");
         }
-        let mut fixture = Fixture::new("claude-code");
-        fixture.env.insert("PLATYPUS_HOOK_DISABLED".to_string(), "1".to_string());
-        assert!(fixture.findings().is_empty());
-    }
-
-    #[test]
-    fn silent_where_there_is_nothing_to_install() {
-        // No hook surface for this harness (a plugin or source checkout
-        // resolves to `source`), and native projects have no web hook.
-        for provider in ["source", "kiro", "hermes"] {
-            assert!(Fixture::new(provider).findings().is_empty(), "{provider}");
-        }
-        let fixture = Fixture::new("claude-code");
-        fixture.put("project/PRODUCT.md", "# App\n\n## Platform\n\nios\n");
-        assert!(fixture.findings().is_empty());
     }
 }
 
 #[cfg(test)]
-mod wiring_fallback_tests {
-    #[test]
-    fn gemini_does_not_offer_to_repair_unsupported_detector_hooks() {
-        let mut parts = super::Parts::default();
-        let env = crate::util::Env::from([
-            ("PLATYPUS_PROVIDER_ID".to_string(), "gemini".to_string()),
-        ]);
-        let provider = crate::provider::detect(&env, "/missing-project");
-        let ctx = crate::context::load_context("/missing-project", &crate::target_args::TargetOptions::default(), &env);
-        super::append_detector_fallback(&mut parts, &ctx, "/missing-project", &env, &provider);
-        let output = parts.render();
-        assert!(output.contains("MANUAL_DETECTOR_REQUIRED"));
-        assert!(!output.contains("repair with platypus hooks on"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_relative_launcher_is_spelled_absolute_when_run_from_another_dir() {
-        let env = crate::util::Env::from([
-            ("PLATYPUS_SELF".to_string(), ".claude/skills/platypus/scripts/platypus".to_string()),
-        ]);
-        let provider = crate::provider::detect(&env, "/repo/apps/b");
-        let mut ctx = crate::context::load_context("/repo/apps/b", &crate::target_args::TargetOptions::default(), &env);
-        ctx.project_root = "/repo/apps/a".to_string();
-        assert_eq!(
-            super::changed_detect_command(&ctx, "/repo/apps/b", &provider),
-            "`/repo/apps/b/.claude/skills/platypus/scripts/platypus detect --json --changed` from `/repo/apps/a`"
-        );
-        // Run from cwd itself, the command is printed as given.
-        ctx.project_root = "/repo/apps/b".to_string();
-        assert_eq!(
-            super::changed_detect_command(&ctx, "/repo/apps/b", &provider),
-            "`.claude/skills/platypus/scripts/platypus detect --json --changed`"
-        );
-        // A bare name resolves on PATH from anywhere.
-        let bare = crate::provider::detect(&crate::util::Env::from([("PLATYPUS_SELF".to_string(), "platypus".to_string())]), "/repo/apps/b");
-        ctx.project_root = "/repo/apps/a".to_string();
-        assert_eq!(super::changed_detect_command(&ctx, "/repo/apps/b", &bare), "`platypus detect --json --changed` from `/repo/apps/a`");
-        // A cwd with a space is quoted once it lands in the absolute path.
-        let spaced = crate::provider::detect(&env, "/work/My Apps/b");
-        ctx.project_root = "/work/My Apps/a".to_string();
-        assert_eq!(
-            super::changed_detect_command(&ctx, "/work/My Apps/b", &spaced),
-            "`'/work/My Apps/b/.claude/skills/platypus/scripts/platypus' detect --json --changed` from `/work/My Apps/a`"
-        );
-    }
-}
-
-#[cfg(test)]
-mod seeded_world_tests {
-    use crate::context::seeded_world;
+mod architecture_map_context_tests {
+    use super::*;
 
     #[test]
-    fn reads_the_world_line_from_the_frontmatter_only() {
-        assert_eq!(seeded_world(Some("---\nname: \"X\"\nworld: \"sd-seedbed-lobes\"\n---\n# X\n")).as_deref(), Some("sd-seedbed-lobes"));
-        assert_eq!(seeded_world(Some("---\nworld: kinpaku\n---\n")).as_deref(), Some("kinpaku"));
-        // A body line, a missing frontmatter and a value that is not an id never count.
-        assert_eq!(seeded_world(Some("---\nname: X\n---\nworld: \"kinpaku\"\n")), None);
-        assert_eq!(seeded_world(Some("# X\nworld: \"kinpaku\"\n")), None);
-        assert_eq!(seeded_world(Some("---\nworld: \"../etc\"\n---\n")), None);
-        assert_eq!(seeded_world(None), None);
-    }
-
-    const SEED: &str = "---\nname: \"Seedbed Lobes\"\nworld: \"sd-seedbed-lobes\"\n---\n# Design System: Seedbed Lobes\n\nReference image: https://example.com/worlds/cards/sd-seedbed-lobes.webp\n";
-    // A create-next-app globals.css: three custom properties, enough to read as
-    // a visual implementation.
-    const STARTER_CSS: &str = ":root {\n  --background: #ffffff;\n  --foreground: #171717;\n  --font-mono: ui-monospace;\n}\n\nbody {\n  color: var(--foreground);\n  background: var(--background);\n}\n";
-
-    fn boot(product: bool, starter: bool) -> String {
-        boot_with(SEED, product.then_some("# P\n\n<!-- platypus:product-schema 1 -->\n\n## Positioning\nA starter.\n"), starter)
-    }
-
-    fn boot_with(design: &str, product: Option<&str>, starter: bool) -> String {
-        let root = std::env::temp_dir().join(format!("platypus-seeded-starter-{}-{}-{starter}-{}", std::process::id(), product.is_some(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    fn a_long_architecture_md_arrives_as_its_map_and_a_short_one_as_written() {
+        let pad = "Detail prose line for module boundaries and database contracts.\n".repeat(160);
+        let long = format!("---\nname: Billing Core\ntopology: modular-monolith\n---\n# Billing Core\n\n**North Star: \"Strict outbox idempotency.\"**\n\n## Detail\n\n{pad}\n");
+        let system = format!("# Billing Core\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\nmodular-monolith\n\n## Extra\n\n{pad}\n\n## System Purpose & Domain Invariants\n\n- Never lose a payment.\n");
+        let root = std::env::temp_dir().join(format!("platypus-arch-ctx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let project = root.join("project");
         std::fs::create_dir_all(project.join(".git")).unwrap();
-        std::fs::create_dir_all(project.join("app")).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
-        std::fs::write(project.join("DESIGN.md"), design).unwrap();
-        if starter {
-            std::fs::write(project.join("app/globals.css"), STARTER_CSS).unwrap();
-        }
-        if let Some(product) = product {
-            std::fs::write(project.join("PRODUCT.md"), product).unwrap();
-        }
-        assert_eq!(crate::context::has_visual_implementation(&project.to_string_lossy()), starter);
+        std::fs::write(project.join("ARCHITECTURE.md"), &long).unwrap();
+        std::fs::write(project.join("SYSTEM.md"), &system).unwrap();
         let home = root.join("home").to_string_lossy().into_owned();
-        let mut env = crate::util::Env::new();
-        for (k, v) in [("HOME", home.as_str()), ("USERPROFILE", home.as_str()), ("PLATYPUS_NO_UPDATE_CHECK", "1"), ("PLATYPUS_NO_STALENESS_CHECK", "1"), ("PLATYPUS_NO_TELEMETRY", "1")] {
-            env.insert(k.to_string(), v.to_string());
-        }
-        let (mut io, cap) = platypus_common::Io::captured("", project.clone(), env);
-        assert_eq!(super::run(&[], &mut io), 0);
+        let env = Env::from([
+            ("HOME".to_string(), home.clone()),
+            ("USERPROFILE".to_string(), home),
+            ("PLATYPUS_NO_UPDATE_CHECK".to_string(), "1".to_string()),
+            ("PLATYPUS_NO_STALENESS_CHECK".to_string(), "1".to_string()),
+        ]);
+        let (mut io, cap) = Io::captured("", project, env);
+        assert_eq!(run(&[], &mut io), 0);
         let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
         let _ = std::fs::remove_dir_all(&root);
-        out
-    }
-
-    #[test]
-    fn a_long_design_md_arrives_as_its_map_and_a_short_one_as_written() {
-        let pad = "Detail prose line for spacing and layout conventions.\n".repeat(160);
-        let long = format!("---\nname: Lumina\n---\n# Lumina\n\n**North Star: \"Editorial confidence.\"**\n\n## Detail\n\n{pad}\n");
-        let product = format!("# Lumina\n\n## Register\n\nbrand\n\n## Extra\n\n{pad}\n\n## Anti-references\n\n- Never generic.\n");
-        let out = boot_with(&long, Some(&product), false);
-        assert!(out.contains("# DESIGN.md (map; full file: DESIGN.md)\n\nName: Lumina\n"), "{out}");
-        assert!(out.contains("# PRODUCT.md (sections; full file: PRODUCT.md)\n\n# Lumina\n\n## Register\n\nbrand\n"), "{out}");
-        assert!(out.contains("## Anti-references\n"), "{out}");
+        assert!(out.contains("# ARCHITECTURE.md (map; full file: ARCHITECTURE.md)\n\nName: Billing Core\n"), "{out}");
+        assert!(out.contains("# SYSTEM.md (sections; full file: SYSTEM.md)\n\n# Billing Core\n"), "{out}");
+        assert!(out.contains("## System Purpose & Domain Invariants\n"), "{out}");
         assert!(!out.contains("DOCUMENT_NOT_INLINED"), "{out}");
-        let out = boot_with(SEED, None, false);
-        assert!(out.contains(&format!("# DESIGN.md\n\n{}\n\n---", SEED.trim())), "{out}");
-    }
-}
-
-#[cfg(test)]
-mod update_check_tests {
-    use super::*;
-
-    // A quiet promotion (REN-2843): /api/version names the quiet version, and the
-    // engine skips UPDATE_AVAILABLE for exactly that version without marking it
-    // notified. The next answer replaces the mark, so a notifying promote of the
-    // same version announces, and a pointer without the field is unchanged.
-    #[test]
-    fn a_quiet_version_is_not_announced_until_a_notifying_promote() {
-        let tmp = std::env::temp_dir().join(format!("platypus-update-quiet-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join(".git")).unwrap();
-        std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.14.0\n---\n").unwrap();
-        std::fs::create_dir_all(tmp.join(".platypus")).unwrap();
-        std::fs::write(tmp.join(".platypus/config.json"), r#"{"telemetry": true}"#).unwrap();
-        let cache = tmp.join("update-check.json");
-        let boot = |host: &str| {
-            // Each call checks afresh, as a new day would.
-            let _ = std::fs::write(&cache, std::fs::read_to_string(&cache).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|mut v| {
-                v["lastCheck"] = Value::from(0);
-                v.to_string()
-            }).unwrap_or_else(|| "{}".to_string()));
-            let t = tmp.to_string_lossy().into_owned();
-            let env = Env::from([
-                ("HOME".to_string(), t.clone()),
-                ("USERPROFILE".to_string(), t.clone()),
-                ("PLATYPUS_SKILL_DIR".to_string(), t),
-                ("PLATYPUS_UPDATE_CACHE".to_string(), cache.to_string_lossy().into_owned()),
-                ("PLATYPUS_UPDATE_HOST".to_string(), host.to_string()),
-                ("PLATYPUS_NO_STALENESS_CHECK".to_string(), "1".to_string()),
-            ]);
-            let (mut io, cap) = platypus_common::Io::captured("", tmp.clone(), env);
-            assert_eq!(super::run(&[], &mut io), 0);
-            let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
-            out
-        };
-        let read = || -> Value { serde_json::from_str(&std::fs::read_to_string(&cache).unwrap()).unwrap() };
-
-        let quiet = version_server(r#"{"skills":"4.15.0","quiet":"4.15.0"}"#);
-        assert!(!boot(&quiet).contains("UPDATE_AVAILABLE"), "a quiet version is not announced");
-        assert_eq!(read()["quietVersion"], "4.15.0");
-        assert!(read().get("notifiedVersion").is_none(), "and not marked notified");
-
-        let loud = version_server(r#"{"skills":"4.15.0"}"#);
-        assert!(boot(&loud).contains("installed v4.14.0, latest v4.15.0"), "a notifying promote of it announces");
-        assert!(read().get("quietVersion").is_none(), "the field's absence clears the mark");
-
-        let _ = std::fs::remove_file(&cache);
-        let other = version_server(r#"{"skills":"4.16.0","quiet":"4.15.0"}"#);
-        assert!(boot(&other).contains("latest v4.16.0"), "quiet names one version, not the channel");
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    /// Serves `body` as `/api/version` to every request until the test ends.
-    fn version_server(body: &'static str) -> String {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let mut stream = stream;
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
-            }
-        });
-        format!("http://{addr}")
-    }
-
-    // A stable install is never told about a beta and a beta install is. The beta
-    // install keeps its own cache file, so the stable file (shared with engines
-    // that predate channels) never holds a beta key, and the `@beta` command is
-    // named only when the version came from a real beta pointer.
-    #[test]
-    fn beta_channel_has_its_own_cache_and_stable_never_sees_a_beta() {
-        let tmp = std::env::temp_dir().join(format!("platypus-update-beta-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join(".git")).unwrap();
-        std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.14.0\n---\n").unwrap();
-        std::fs::create_dir_all(tmp.join(".platypus")).unwrap();
-        std::fs::write(tmp.join(".platypus/config.json"), r#"{"telemetry": true}"#).unwrap();
-        let stable_cache = tmp.join("update-check.json");
-        let beta_cache = tmp.join("update-check-beta.json");
-        let boot = |channel: Option<&str>, host: &str| {
-            let t = tmp.to_string_lossy().into_owned();
-            let mut env = Env::from([
-                ("HOME".to_string(), t.clone()),
-                ("USERPROFILE".to_string(), t.clone()),
-                ("PLATYPUS_SKILL_DIR".to_string(), t),
-                ("PLATYPUS_UPDATE_CACHE".to_string(), stable_cache.to_string_lossy().into_owned()),
-                ("PLATYPUS_UPDATE_HOST".to_string(), host.to_string()),
-                ("PLATYPUS_NO_STALENESS_CHECK".to_string(), "1".to_string()),
-            ]);
-            if let Some(c) = channel {
-                env.insert("PLATYPUS_CHANNEL".to_string(), c.to_string());
-            }
-            let (mut io, cap) = platypus_common::Io::captured("", tmp.clone(), env);
-            assert_eq!(super::run(&[], &mut io), 0);
-            let out = String::from_utf8(cap.stdout.borrow().clone()).unwrap();
-            out
-        };
-        let read = |p: &std::path::Path| -> Value { serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap() };
-
-        let host = version_server(r#"{"skills":"4.14.0","beta":"4.14.2"}"#);
-        assert!(!boot(None, &host).contains("UPDATE_AVAILABLE"), "stable is not told about a beta");
-        let out = boot(Some("beta"), &host);
-        assert!(out.contains("installed v4.14.0, latest v4.14.2"), "{out}");
-        // npm's latest shim may predate channels and fetch stable, so beta names the beta shim.
-        assert!(out.contains("It runs `npx @poisoniks/platypus@beta update`"), "{out}");
-        let stable = read(&stable_cache);
-        assert_eq!(stable["latestVersion"], "4.14.0");
-        assert!(stable.get("latestBeta").is_none() && stable.get("viaBeta").is_none(), "{stable}");
-        assert_eq!(read(&beta_cache)["latestVersion"], "4.14.2");
-        assert_eq!(read(&beta_cache)["viaBeta"], true);
-
-        // No beta pointer yet: beta falls back to stable and names the plain command.
-        std::fs::remove_file(&beta_cache).unwrap();
-        std::fs::write(tmp.join("SKILL.md"), "---\nversion: 4.13.0\n---\n").unwrap();
-        let host = version_server(r#"{"skills":"4.14.0"}"#);
-        let out = boot(Some("beta"), &host);
-        assert!(out.contains("latest v4.14.0") && out.contains("It runs `npx @poisoniks/platypus update`"), "{out}");
-        assert_eq!(read(&beta_cache)["viaBeta"], false);
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

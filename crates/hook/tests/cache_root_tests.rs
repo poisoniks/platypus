@@ -90,8 +90,8 @@ fn edit_event(cwd: &str, file: &str, session: &str) -> String {
     .to_string()
 }
 
-const GRADIENT_CSS: &str = ".title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }\n";
-const CLEAN_CSS: &str = ".card { color: #333; }\n";
+const GRADIENT_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst title = css`.title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }`;\n";
+const CLEAN_SQL: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n";
 
 #[test]
 fn state_relocates_and_slug_normalizes() {
@@ -198,9 +198,10 @@ fn run_hook_persists_and_dedupes_through_the_redirect() {
     let _g = EnvGuard::set(&[("PLATYPUS_CACHE_ROOT", Some(&root.path()))]);
     let cwd = project.path();
     let r = rt(&cwd);
-    let css = project.write("src/a.css", GRADIENT_CSS);
+    project.write("SYSTEM.md", "# S\n\ntopology: monolith\n");
+    let ts = project.write("src/a.ts", GRADIENT_TS);
 
-    let one = hook::run_hook(&r, &edit_event(&cwd, &css, "s1"));
+    let one = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     assert!(one.stdout.contains("gradient-text"), "{}", one.stdout);
     // State lands under the redirect root; the project stays footprint-free.
     assert!(std::path::Path::new(&get_cache_path(&cwd)).exists());
@@ -208,13 +209,13 @@ fn run_hook_persists_and_dedupes_through_the_redirect() {
 
     // The remembered finding dedupes the second identical edit silently
     // (each finding is reported at most once per session).
-    let two = hook::run_hook(&r, &edit_event(&cwd, &css, "s1"));
+    let two = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     assert_eq!(two.stdout, "", "{}", two.stdout);
     assert_eq!(two.audit.get("skipped").and_then(|v| v.as_str()), Some("already-reported"));
 
     // A clean edit still persists its editCount bump: the redirected cache
     // file is the opt-in marker even though `.platypus/` never appears.
-    let clean = project.write("src/b.css", CLEAN_CSS);
+    let clean = project.write("db/schema.sql", CLEAN_SQL);
     let before = std::fs::read_to_string(get_cache_path(&cwd)).unwrap();
     let three = hook::run_hook(&r, &edit_event(&cwd, &clean, "s1"));
     assert_eq!(three.audit.get("kind").and_then(|v| v.as_str()), Some("clean"));
@@ -230,9 +231,9 @@ fn no_footprint_noop_gate_holds_under_redirect() {
     let _g = EnvGuard::set(&[("PLATYPUS_CACHE_ROOT", Some(&root.path()))]);
     let cwd = project.path();
     let r = rt(&cwd);
-    // A clean UI edit in a project with no Platypus footprint must be a
+    // A clean contract edit in a project with no Platypus footprint must be a
     // no-op on disk (issues #344, #305), redirect or not.
-    let clean = project.write("src/b.css", CLEAN_CSS);
+    let clean = project.write("db/schema.sql", CLEAN_SQL);
     let res = hook::run_hook(&r, &edit_event(&cwd, &clean, "s1"));
     assert_eq!(res.audit.get("kind").and_then(|v| v.as_str()), Some("clean"));
     assert!(!std::path::Path::new(&get_cache_path(&cwd)).exists());

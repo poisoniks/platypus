@@ -28,15 +28,17 @@ fn settle(tree: &[(&str, &str)], options: ListingOptions) -> (Outcome, usize) {
 const TREE: &[(&str, &str)] = &[
     (
         "package.json",
-        r#"{"dependencies":{"react":"19.0.0"},"scripts":{"dev":"vite"}}"#,
+        r#"{"dependencies":{"express":"5.0.0","pino":"9.0.0"},"scripts":{"dev":"node src/index.js"}}"#,
     ),
     ("README.md", "```\nnpm install\nnpm run dev\n```\n"),
     (
         ".github/workflows/ci.yml",
         "on: [push]\njobs:\n  test:\n    steps:\n      - run: npm test\n",
     ),
-    ("index.html", "<!doctype html><p>Hi</p>"),
-    ("src/app.css", ".a { transition: opacity 1s; }\n"),
+    (
+        "src/index.js",
+        "const app = require('express')();\nconsole.log('boot');\n",
+    ),
     ("node_modules/left-pad/index.js", "module.exports = 1;\n"),
 ];
 
@@ -48,7 +50,8 @@ fn a_host_loop_settles_and_never_fetches_ignored_files() {
     assert!(passes > 1);
     assert_eq!(out.items.get("ci-runs-tests"), Some(&State::Checked));
     assert_eq!(out.items.get("readme-runs"), Some(&State::Checked));
-    assert_eq!(out.items.get("reduced-motion"), Some(&State::Failing));
+    assert_eq!(out.items.get("structured-logging"), Some(&State::Checked));
+    assert_eq!(out.items.get("health-endpoints"), Some(&State::Failing));
     assert_eq!(out.items.get("secrets-out-of-repo"), Some(&State::Checked));
     let first = scan_listing(
         &TREE
@@ -82,10 +85,10 @@ fn a_capped_listing_fails_nothing_on_absence() {
     );
     assert_eq!(out.items.get("ci-runs-tests"), Some(&State::Checked));
     for id in [
-        "reduced-motion",
+        "health-endpoints",
+        "error-tracking",
         "readme-runs",
         "secrets-out-of-repo",
-        "app-icons",
     ] {
         assert_eq!(out.items.get(id), None, "{id}: {:?}", out.items);
     }
@@ -138,13 +141,13 @@ fn secrets_off_reads_nothing_whole_and_claims_no_secrets_item() {
 }
 
 #[test]
-fn streaming_scan_keeps_facts_instead_of_ui_file_text() {
+fn streaming_scan_keeps_facts_instead_of_source_file_text() {
     let text = format!(
-        ".x {{ transition: opacity 1s; }}\n{}",
-        ".x { color: #123456; }\n".repeat(40)
+        "import pino from 'pino';\n{}",
+        "console.log('line');\n".repeat(40)
     );
     let files: Vec<(String, u64)> = (0..64)
-        .map(|i| (format!("src/styles/{i}.css"), text.len() as u64))
+        .map(|i| (format!("src/routes/{i}.ts"), text.len() as u64))
         .collect();
     let contents: BTreeMap<String, String> = files
         .iter()
@@ -169,7 +172,7 @@ fn streaming_scan_keeps_facts_instead_of_ui_file_text() {
         }
     }
     let out = final_out.expect("streaming listing settles");
-    assert!(out.items.contains_key("design-tokens"));
+    assert!(out.items.contains_key("structured-logging"));
     assert!(scan.held_bytes() < contents.values().map(String::len).sum::<usize>() / 2);
 }
 
@@ -188,14 +191,14 @@ fn streaming_scan_does_not_request_oversized_content_files() {
 }
 
 #[test]
-fn many_pages_are_asked_for_together_not_one_a_pass() {
-    // Catches: a check that stops at the first page it hasn't read, so a host
-    // fetches one page a pass (pristine's own tree took 149 passes).
-    let pages: Vec<(String, String)> = (0..40)
-        .map(|i| (format!("test/fixtures/p{i:02}/index.html"), format!("<!doctype html><p>{i}</p>")))
+fn many_route_files_are_asked_for_together_not_one_a_pass() {
+    // Catches: a check that stops at the first source file it hasn't read, so a
+    // host fetches one file a pass.
+    let routes: Vec<(String, String)> = (0..40)
+        .map(|i| (format!("src/routes/r{i:02}.ts"), format!("export const r{i} = {i};\n")))
         .collect();
     let mut tree: Vec<(&str, &str)> = TREE.to_vec();
-    tree.extend(pages.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    tree.extend(routes.iter().map(|(p, t)| (p.as_str(), t.as_str())));
     let (_, passes) = settle(&tree, ListingOptions { capped: false, secrets: false });
     assert!(passes <= 4, "settled in {passes} passes");
 }

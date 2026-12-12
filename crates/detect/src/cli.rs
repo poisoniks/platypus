@@ -87,7 +87,7 @@ Exit status:
 Project config:
   Respects .platypus/config.json and .platypus/config.local.json detector
   settings: detector.ignoreRules, detector.ignoreFiles, detector.ignoreValues,
-  and detector.designSystem.enabled.
+  and detector.architecture.enabled.
 
 Inline ignores:
   In-file comments waive a finding where it lives and travel with the file:

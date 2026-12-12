@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "stdout": "Platypus doctor: <WS>\n\nNo drift found. Every artifact matches what this version reads.\nApplied:\n  Stamped SYSTEM.md as system-schema 1.\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    },
+    {
+      "stdout": "Platypus doctor: <WS>\n\nNo drift found. Every artifact matches what this version reads.\nApplied nothing.\n",
+      "stderr": "",
+      "exit": 0,
+      "signal": null
+    }
+  ],
+  "files": {
+    "SYSTEM.md": "# Unstamped\n\n<!-- platypus:system-schema 1 -->\n\n## Topology\n\nmodular-monolith\n\n## Stack\nHas a canonical section but no stamp.\n"
+  }
+}

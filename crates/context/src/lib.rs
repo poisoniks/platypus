@@ -1,5 +1,5 @@
-//! Context and utility verbs: context, doctor, pin, surface-brief,
-//! critique-storage, design-compact, design-lookup, signals, serve-question.
+//! Context and utility verbs: context, doctor, pin, service-brief,
+//! critique-storage, architecture-compact, architecture-lookup, signals, serve-question.
 //! Each verb is `run(args, io) -> exit code`.
 
 pub mod jsp;
@@ -12,7 +12,7 @@ pub mod hook_wiring;
 pub mod hermes;
 pub mod target_args;
 pub mod target_slug;
-pub mod surface_briefs;
+pub mod service_briefs;
 pub mod artifact_schema;
 pub mod context;
 pub mod staleness;
@@ -23,21 +23,21 @@ pub mod pin;
 pub use context_cli::run as run_context;
 pub use pin::run as run_pin;
 pub mod critique_storage;
-pub mod surface_brief_cli;
+pub mod service_brief_cli;
 pub use critique_storage::run as run_critique_storage;
 pub use critique_storage::run_audit as run_audit_storage;
-pub use surface_brief_cli::run as run_surface_brief;
+pub use service_brief_cli::run as run_service_brief;
 pub mod signals;
 pub use signals::run as run_signals;
-pub mod design_parser;
-pub mod design_map;
-pub mod design_compact;
-pub mod design_lookup;
+pub mod architecture_parser;
+pub mod architecture_map;
+pub mod architecture_compact;
+pub mod architecture_lookup;
 pub mod staleness_deep;
 pub mod doctor;
 pub use doctor::run as run_doctor;
-pub use design_compact::run as run_design_compact;
-pub use design_lookup::run as run_design_lookup;
+pub use architecture_compact::run as run_architecture_compact;
+pub use architecture_lookup::run as run_architecture_lookup;
 pub mod channel;
 pub mod question_page;
 pub mod serve_question;

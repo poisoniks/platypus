@@ -1,13 +1,15 @@
 {
-  "buildPath": "fast",
   "theme": "dark",
   "detector": {
+    "designSystem": {
+      "enabled": true
+    },
     "ignoreRules": [
       "gradient-text",
       "not-a-real-rule"
     ],
     "ignoreFiles": [
-      "src/vendor/missing.css"
+      "src/vendor/missing.ts"
     ],
     "mode": "strict"
   }

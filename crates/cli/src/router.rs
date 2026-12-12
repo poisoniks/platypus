@@ -81,7 +81,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         // skill scripts
         "context" => platypus_hook::run_context(rest, io),
         "pin" => platypus_context::run_pin(rest, io),
-        "surface-brief" => platypus_context::run_surface_brief(rest, io),
+        "service-brief" => platypus_context::run_service_brief(rest, io),
         "critique-storage" => {
             platypus_context::critique_storage::run_with_saved(rest, io, &mut |_| {})
         }
@@ -90,8 +90,8 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         }
         "signals" | "context-signals" => platypus_context::run_signals(rest, io),
         "doctor" => platypus_context::run_doctor(rest, io),
-        "design-compact" => platypus_context::run_design_compact(rest, io),
-        "design-lookup" => platypus_context::run_design_lookup(rest, io),
+        "architecture-compact" => platypus_context::run_architecture_compact(rest, io),
+        "architecture-lookup" => platypus_context::run_architecture_lookup(rest, io),
         "serve-question" => platypus_context::run_serve_question(rest, io),
         "hook" => platypus_hook::run_hook_with_pack(rest, io, pack.rule_pack),
         "hook-before-edit" => {
@@ -172,14 +172,14 @@ const KNOWN_VERBS: &[&str] = &[
     "check",
     "context",
     "pin",
-    "surface-brief",
+    "service-brief",
     "critique-storage",
     "audit-storage",
     "signals",
     "context-signals",
     "doctor",
-    "design-compact",
-    "design-lookup",
+    "architecture-compact",
+    "architecture-lookup",
     "serve-question",
     "hooks",
     "hook-admin",

@@ -228,59 +228,21 @@ fn stop_event(cwd: &str, session: &str) -> String {
     json!({ "session_id": session, "cwd": cwd, "hook_event_name": "Stop", "stop_hook_active": false }).to_string()
 }
 
-const GRADIENT_CSS: &str = ".title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }\n";
-const SIDE_TAB_CSS: &str = ".card { border-left: 4px solid #6366f1; border-radius: 8px; }\n";
+const GRADIENT_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst title = css`.title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }`;\n";
+const SIDE_TAB_TS: &str = "const css = (s: TemplateStringsArray) => s;\nconst card = css`.card { border-left: 4px solid #6366f1; border-radius: 8px; }`;\n";
+const CLEAN_SQL: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n";
 
-fn monorepo_design_fixture(root_design: bool) -> Tmp {
+fn monorepo_architecture_fixture(root_arch: bool) -> Tmp {
     let t = Tmp::new();
-    t.write("package.json", r#"{"workspaces":["apps/*"]}"#);
-    t.write("apps/a/package.json", "{}");
-    t.write("apps/b/package.json", "{}");
-    t.write("apps/a/DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    if root_design {
-        t.write("DESIGN.md", "---\ncolors:\n  primary: '#224466'\n---\n");
+    t.write("package.json", r#"{"workspaces":["services/*"]}"#);
+    t.write("services/a/package.json", "{}");
+    t.write("services/b/package.json", "{}");
+    t.write("services/a/ARCHITECTURE.md", "---\nname: Service A\ntopology: modular-monolith\n---\n");
+    if root_arch {
+        t.write("ARCHITECTURE.md", "---\nname: Platform\ntopology: microservices\n---\n");
     }
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all"},"detector":{"advisoryRules":"include"}}"#);
     t
-}
-
-// Run identical cases through all three hook entry points. The probe that is
-// allowed by the repo palette must still fail against app A's own palette.
-fn check_monorepo_design_hook(mode: &str) {
-    for (root_design, app, color, expected) in [
-        (false, "a", "#ff00aa", true),
-        (false, "b", "#ff00aa", false),
-        (true, "a", "#224466", true),
-        (true, "b", "#ff00aa", true),
-        (true, "b", "#224466", false),
-    ] {
-        let t = monorepo_design_fixture(root_design);
-        let cwd = t.path();
-        let source = format!(".probe {{ color: {color}; }}\n");
-        let file = t.write(&format!("apps/{app}/src/probe.css"), &source);
-        let r = rt(&cwd);
-        let out = match mode {
-            "post" => hook::run_hook(&r, &edit_event(&cwd, &file, "s1")).stdout,
-            "before" => {
-                // A proposed new file must resolve its owning app too.
-                std::fs::remove_file(&file).unwrap();
-                hbe(&r, &cursor(&cwd, "Write", json!({
-                    "file_path": file, "content": source,
-                }))).0
-            }
-            "stop" => {
-                let mut cache = read_cache(&cwd);
-                touch_file(&mut cache, "s1", &file);
-                persist_cache(&r, &cwd, &cache);
-                hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout
-            }
-            _ => unreachable!(),
-        };
-        assert_eq!(out.contains("design-system-color"), expected,
-            "{mode}: root_design={root_design}, app={app}, color={color}: {out}");
-        assert!(!t.exists(&format!("apps/{app}/.platypus/hook.cache.json")),
-            "design resolution must not relocate hook state");
-    }
 }
 
 /// A Cursor `postToolUse` envelope as Cursor 3.21 builds it for an agent
@@ -302,10 +264,11 @@ fn cursor_post_tool_use(cwd: &str, file: &str, content: &str) -> String {
 fn cursor_post_tool_use_feeds_findings_back_as_additional_context() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
 
-    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, SIDE_TAB_CSS));
+    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, SIDE_TAB_TS));
 
     let out: Value = serde_json::from_str(&res.stdout).unwrap_or_else(|_| panic!("{}", res.stdout));
     let keys: Vec<&String> = out.as_object().unwrap().keys().collect();
@@ -320,14 +283,15 @@ fn cursor_post_tool_use_feeds_findings_back_as_additional_context() {
 fn cursor_additional_context_stays_under_cursors_cap() {
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxChars":50000,"maxFindings":1000}}}"#);
-    let css: String = (0..400)
-        .map(|i| format!(".c{i} {{ border-left: 4px solid #{:06x}; border-radius: 8px; background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }}\n", 0x630000 + i))
+    let ts: String = (0..400)
+        .map(|i| format!("const c{i} = css`.c{i} {{ border-left: 4px solid #{:06x}; border-radius: 8px; background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }}`;\n", 0x630000 + i))
         .collect();
-    let file = t.write("src/many.css", &css);
+    let file = t.write("src/many.ts", &ts);
     let r = rt(&cwd);
 
-    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, &css));
+    let res = hook::run_hook(&r, &cursor_post_tool_use(&cwd, &file, &ts));
 
     let out: Value = serde_json::from_str(&res.stdout).unwrap();
     let text = out["additional_context"].as_str().unwrap();
@@ -339,66 +303,52 @@ fn cursor_additional_context_stays_under_cursors_cap() {
 }
 
 #[test]
-fn monorepo_design_post_edit() { check_monorepo_design_hook("post"); }
-
-#[test]
-fn monorepo_design_before_edit() { check_monorepo_design_hook("before"); }
-
-#[test]
-fn monorepo_design_stop() { check_monorepo_design_hook("stop"); }
-
-#[test]
-fn monorepo_design_document_locations_and_sidecars() {
-    for location in ["DESIGN.md", "docs/DESIGN.md", ".agents/context/DESIGN.md"] {
-        let t = monorepo_design_fixture(true);
+fn monorepo_architecture_document_locations_and_sidecars() {
+    for location in ["ARCHITECTURE.md", "docs/ARCHITECTURE.md", ".agents/context/ARCHITECTURE.md"] {
+        let t = monorepo_architecture_fixture(false);
         let cwd = t.path();
-        let file = t.write("apps/b/src/probe.css", ".probe {}\n");
-        let md = t.write(&format!("apps/b/{location}"),
-            "---\ntypography:\n  body:\n    fontFamily: Georgia\nrounded:\n  md: 8px\ncolors:\n  primary: '#abcdef'\n---\n");
-        let sidecar = t.write("apps/b/.platypus/design.json", "{}");
-        let scan = design_system_options_for_file(&rt(&cwd), &read_config(&cwd), &cwd, &file);
-        let ds = scan.design_system.as_ref().unwrap();
-        assert_eq!(ds.source_path.as_deref(), Some(md.as_str()));
-        assert_eq!(ds.sidecar_path.as_deref(), Some(sidecar.as_str()));
-        let findings = detector_detect_text(
-            ".probe { color: #ff0000; font-family: Verdana; border-radius: 19px; }", &file, &scan);
-        for rule in ["design-system-color", "design-system-font", "design-system-radius"] {
-            assert!(findings.iter().any(|f| f.antipattern == rule), "{location}: {rule}");
-        }
-        let allowed = detector_detect_text(
-            ".probe { color: #abcdef; font-family: Georgia; border-radius: 8px; }", &file, &scan);
-        assert!(allowed.iter().all(|f| !f.antipattern.starts_with("design-system-")));
+        let file = t.write("services/b/src/handler.ts", "export const x = 1;\n");
+        t.write(&format!("services/b/{location}"), "---\nname: Service B\n---\n");
+        let sidecar = t.write("services/b/.platypus/architecture.json", "{}");
+        std::fs::File::options().write(true).open(&sidecar).unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
+        let scan = architecture_options_for_file(&rt(&cwd), &read_config(&cwd), &cwd, &file);
+        assert!(scan.md_newer_than_json(), "{location}");
     }
 }
 
 #[test]
-fn monorepo_design_local_document_and_disabled_config_do_not_inherit() {
-    let t = monorepo_design_fixture(true);
+fn monorepo_architecture_local_document_and_disabled_config_do_not_inherit() {
+    let t = monorepo_architecture_fixture(true);
+    let root_sidecar = t.write(".platypus/architecture.json", "{}");
+    std::fs::File::options().write(true).open(&root_sidecar).unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
     let cwd = t.path();
-    let file = t.write("apps/a/src/probe.css", ".probe {}\n");
-    t.write("apps/a/DESIGN.md", "# App-specific prose, with no machine-readable tokens\n");
+    let file = t.write("services/a/src/handler.ts", "export const x = 1;\n");
+    t.write("services/a/ARCHITECTURE.md", "# App-specific prose\n");
+    let app_sidecar = t.write("services/a/.platypus/architecture.json", "{}");
+    std::fs::File::options().write(true).open(&app_sidecar).unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
     let r = rt(&cwd);
     let mut config = read_config(&cwd);
-    assert!(design_system_options_for_file(&r, &config, &cwd, &file).design_system.is_none());
-    config.design_system_enabled = false;
-    let sibling = t.write("apps/b/src/probe.css", ".probe {}\n");
-    assert!(design_system_options_for_file(&r, &config, &cwd, &sibling).design_system.is_none());
+    assert!(!architecture_options_for_file(&r, &config, &cwd, &file).md_newer_than_json());
+    config.architecture_enabled = false;
+    let sibling = t.write("services/b/src/handler.ts", "export const y = 1;\n");
+    assert!(!architecture_options_for_file(&r, &config, &cwd, &sibling).md_newer_than_json());
 }
 
 #[test]
-fn monorepo_design_batch_notes_follow_the_displayed_file() {
-    for mode in ["post-fresh", "post-clean", "stop"] {
+fn monorepo_architecture_batch_notes_follow_the_displayed_file() {
+    for mode in ["post", "stop"] {
         for stale_app in ["a", "b"] {
-            let t = monorepo_design_fixture(true);
+            let t = monorepo_architecture_fixture(true);
             let cwd = t.path();
-            let source = if mode == "post-clean" { ".probe { color: #112233; }" }
-                else { ".probe { color: #ff00aa; }" };
-            let a = t.write("apps/a/src/probe.css", source);
-            let b = t.write("apps/b/src/probe.css", ".probe { color: #224466; }");
+            let a = t.write("services/a/src/handler.ts", SIDE_TAB_TS);
+            let b = t.write("services/b/src/handler.ts", "export const x = 1;\n");
             let r = rt(&cwd);
-            let sidecar = t.write(if stale_app == "a" { "apps/a/.platypus/design.json" }
-                else { ".platypus/design.json" }, "{}");
-            std::fs::File::options().write(true).open(sidecar).unwrap()
+            let sidecar = t.write(if stale_app == "a" { "services/a/.platypus/architecture.json" }
+                else { ".platypus/architecture.json" }, "{}");
+            std::fs::File::options().write(true).open(&sidecar).unwrap()
                 .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
             let out = if mode == "stop" {
                 let mut cache = read_cache(&cwd);
@@ -412,8 +362,8 @@ fn monorepo_design_batch_notes_follow_the_displayed_file() {
                         "*** Begin Patch\n*** Update File: {a}\n*** Update File: {b}\n*** End Patch")}});
                 hook::run_hook(&r, &event.to_string()).stdout
             };
-            assert!(out.contains("apps/a/src/probe.css"), "{mode}: {out}");
-            assert_eq!(out.contains("DESIGN.md is newer"), stale_app == "a", "{mode}: {out}");
+            assert!(out.contains("services/a/src/handler.ts"), "{mode}: {out}");
+            assert_eq!(out.contains("ARCHITECTURE.md is newer"), stale_app == "a", "{mode}: {out}");
         }
     }
 }
@@ -433,7 +383,7 @@ fn stop_baseline_import_only_edit_does_not_blame_existing_font() {
     let cwd = t.path();
     t.write("package.json", "{}");
     // A plain .ts scans only in a project that uses Platypus (#1237).
-    t.write("PRODUCT.md", "# Product\n");
+    t.write("SYSTEM.md", "# System\n");
     // This is the actual working-tree preimage, not HEAD (which might differ).
     let before = "import dead from 'dead';\nconst report = `<style>body { font-family: Fraunces; }</style>`;\n";
     let after = before.replacen("import dead from 'dead';\n", "", 1);
@@ -454,12 +404,13 @@ fn stop_baseline_reports_new_findings_and_keeps_first_preimage() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# System\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
-    let second = format!("/* later */\n{SIDE_TAB_CSS}");
-    t.write("card.css", &second);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, &second));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
+    let second = format!("/* later */\n{SIDE_TAB_TS}");
+    t.write("src/card.ts", &second);
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &second));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(stop.stdout.contains("[side-tab]"));
     assert!(!stop.stdout.contains("[attribution unknown]"), "{}", stop.stdout);
@@ -471,12 +422,13 @@ fn stop_does_not_repeat_findings_after_an_edit_above_them() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# System\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
     assert!(!hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
     // A line inserted above moves the finding; it is the same finding.
-    t.write("card.css", &format!("/* later */\n{SIDE_TAB_CSS}"));
+    t.write("src/card.ts", &format!("/* later */\n{SIDE_TAB_TS}"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
 }
 
@@ -485,9 +437,10 @@ fn a_per_edit_pass_keeps_what_stop_already_reported() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# System\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", ".card {}\n", ".card {}\n", SIDE_TAB_CSS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", "export const x = 1;\n", "export const x = 1;\n", SIDE_TAB_TS));
     assert!(!hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
     hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s1")).stdout.is_empty());
@@ -499,9 +452,10 @@ fn stop_baseline_missing_or_mismatched_preimage_reports_without_attribution_unkn
         let t = Tmp::new();
         let cwd = t.path();
         t.write("package.json", "{}");
-        let file = t.write("card.css", SIDE_TAB_CSS);
+        t.write("SYSTEM.md", "# System\n");
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
         let r = rt(&cwd);
-        let event = original.map(|before| edit_with_original(&cwd, &file, "s1", before, ".card {}", SIDE_TAB_CSS))
+        let event = original.map(|before| edit_with_original(&cwd, &file, "s1", before, "export const x = 1;", SIDE_TAB_TS))
             .unwrap_or_else(|| edit_event(&cwd, &file, "s1"));
         hook::run_hook(&r, &event);
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
@@ -516,12 +470,13 @@ fn stop_baseline_existing_debt_fixed_then_reintroduced_is_new() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let clean = ".card {}\n";
-    let file = t.write("card.css", clean);
+    t.write("SYSTEM.md", "# System\n");
+    let clean = "export const x = 1;\n";
+    let file = t.write("src/card.ts", clean);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, clean));
-    t.write("card.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", clean, clean, SIDE_TAB_CSS));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, clean));
+    t.write("src/card.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", clean, clean, SIDE_TAB_TS));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(0));
@@ -533,30 +488,16 @@ fn stop_baseline_late_preimage_does_not_suppress_unbaselined_debt() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# System\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
     hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
-    let second = format!("/* later */\n{SIDE_TAB_CSS}");
-    t.write("card.css", &second);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, &second));
+    let second = format!("/* later */\n{SIDE_TAB_TS}");
+    t.write("src/card.ts", &second);
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &second));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
     assert_eq!(stop.audit["preExistingFindings"], json!(0));
-}
-
-#[test]
-fn stop_skips_unedited_indirect_companion_stylesheet() {
-    let t = Tmp::new();
-    let cwd = t.path();
-    t.write("package.json", "{}");
-    t.write("src/styles.css", SIDE_TAB_CSS);
-    let before = "import './styles.css';\nexport const Card = () => <div>Before</div>;\n";
-    let after = before.replace("Before", "After");
-    let file = t.write("src/Card.tsx", &after);
-    let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", before, "Before", "After"));
-    let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
-    assert!(stop.stdout.is_empty(), "unedited companion stylesheet must not fire at Stop: {}", stop.stdout);
 }
 
 #[test]
@@ -564,11 +505,12 @@ fn stop_baseline_extra_identical_occurrence_is_not_suppressed() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# System\n");
     // The text detector deduplicates identical snippets within two lines.
-    let after = format!("{SIDE_TAB_CSS}\n\n\n{SIDE_TAB_CSS}");
-    let file = t.write("card.css", &after);
+    let after = format!("{SIDE_TAB_TS}\n\n\n{SIDE_TAB_TS}");
+    let file = t.write("src/card.ts", &after);
     let r = rt(&cwd);
-    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, &after));
+    hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, &after));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(stop.audit["preExistingFindings"], json!(1));
     assert_eq!(stop.audit["newFindings"], json!(1));
@@ -580,11 +522,12 @@ fn stop_baseline_write_create_is_new_and_missing_update_preimage_still_reports()
         let t = Tmp::new();
         let cwd = t.path();
         t.write("package.json", "{}");
-        let file = t.write("card.css", SIDE_TAB_CSS);
+        t.write("SYSTEM.md", "# System\n");
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
         let r = rt(&cwd);
         let event = json!({"cwd": cwd, "session_id": "s1", "tool_name": "Write",
-            "tool_input": {"file_path": file, "content": SIDE_TAB_CSS},
-            "tool_response": {"type": kind, "filePath": file, "content": SIDE_TAB_CSS, "originalFile": null}}).to_string();
+            "tool_input": {"file_path": file, "content": SIDE_TAB_TS},
+            "tool_response": {"type": kind, "filePath": file, "content": SIDE_TAB_TS, "originalFile": null}}).to_string();
         hook::run_hook(&r, &event);
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
         assert!(stop.stdout.contains("[side-tab]"), "{kind}: {}", stop.stdout);
@@ -599,16 +542,17 @@ fn stop_output_respects_small_budget_and_stale_sidecar_notice() {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("package.json", "{}");
+        t.write("SYSTEM.md", "# System\n");
         t.write(".platypus/config.json", &json!({"hook":{"limits":{"maxChars":budget}}}).to_string());
-        let file = t.write("card.css", SIDE_TAB_CSS);
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
         let r = rt(&cwd);
         hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
         if stale {
-            t.write("DESIGN.md", "---\nname: Test\n---\n");
-            let sidecar = t.write(".platypus/design.json", "{}");
+            t.write("ARCHITECTURE.md", "---\nname: Test\n---\n");
+            let sidecar = t.write(".platypus/architecture.json", "{}");
             std::fs::File::options().write(true).open(sidecar).unwrap()
                 .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
-            assert!(design_system_options(&read_config(&cwd), &cwd).md_newer_than_json());
+            assert!(architecture_options(&read_config(&cwd), &cwd).md_newer_than_json());
         }
         let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
         let output: Value = serde_json::from_str(&stop.stdout).unwrap();
@@ -617,9 +561,9 @@ fn stop_output_respects_small_budget_and_stale_sidecar_notice() {
         assert!(!text.contains("may predate this session"), "{text}");
         assert!(!text.contains("[attribution unknown]"), "{text}");
         assert!(text.contains("[side-tab]"), "{text}");
-        assert!(text.contains("card.css"), "{text}");
+        assert!(text.contains("card.ts"), "{text}");
         if stale {
-            assert_eq!(text.contains("DESIGN.md is newer"), true, "{text}");
+            assert_eq!(text.contains("ARCHITECTURE.md is newer"), true, "{text}");
             let cache: Value = serde_json::from_str(&t.read(".platypus/hook.cache.json")).unwrap();
             assert_eq!(cache["sessions"]["s1"]["designNoteShown"], json!(true));
         }
@@ -631,10 +575,11 @@ fn stop_small_grouped_output_keeps_finding_without_attribution_banner() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# System\n");
     t.write(".platypus/config.json", r#"{"hook":{"limits":{"maxChars":500}}}"#);
     let r = rt(&cwd);
-    for path in ["one/card.css", "two/card.css"] {
-        let file = t.write(path, SIDE_TAB_CSS);
+    for path in ["one/card.ts", "two/card.ts"] {
+        let file = t.write(path, SIDE_TAB_TS);
         hook::run_hook(&r, &edit_event(&cwd, &file, "s1"));
     }
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
@@ -664,9 +609,9 @@ fn stop_baseline_uses_dirty_worktree_not_git_head() {
     git(&["init", "--quiet"]);
     git(&["add", "card.css", "package.json"]);
     git(&["commit", "--quiet", "-m", "clean baseline"]);
-    // The user introduced this debt before the agent session; HEAD is clean.
-    let before = format!("/* unrelated */\n{SIDE_TAB_CSS}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let before = format!("/* unrelated */\n{SIDE_TAB_TS}");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
     hook::run_hook(&r, &edit_with_original(&cwd, &file, "s1", &before, "/* unrelated */\n", ""));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
@@ -680,16 +625,17 @@ fn stop_baseline_untrusted_shapes_do_not_suppress_findings() {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("package.json", "{}");
-        let file = t.write("card.css", SIDE_TAB_CSS);
-        let mut event: Value = serde_json::from_str(&edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, SIDE_TAB_CSS)).unwrap();
+        t.write("SYSTEM.md", "# S\n");
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
+        let mut event: Value = serde_json::from_str(&edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, SIDE_TAB_TS)).unwrap();
         match variant {
             "modified" => event["tool_response"]["userModified"] = json!(true),
-            "wrong-path" => event["tool_response"]["filePath"] = json!("another.css"),
+            "wrong-path" => event["tool_response"]["filePath"] = json!("another.ts"),
             "no-session" => event["session_id"] = Value::Null,
             "oversized" => event["tool_response"]["originalFile"] = json!("x".repeat(512 * 1024 + 1)),
             "ambiguous" => {
-                let repeated = SIDE_TAB_CSS.repeat(2);
-                t.write("card.css", &repeated);
+                let repeated = SIDE_TAB_TS.repeat(2);
+                t.write("src/card.ts", &repeated);
                 event["tool_response"]["originalFile"] = json!(repeated);
             }
             _ => {},
@@ -709,9 +655,10 @@ fn stop_baseline_scan_suppression_discards_exemptions() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let file = t.write("card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let r = rt(&cwd);
-    let event = edit_with_original(&cwd, &file, "s1", SIDE_TAB_CSS, SIDE_TAB_CSS, SIDE_TAB_CSS);
+    let event = edit_with_original(&cwd, &file, "s1", SIDE_TAB_TS, SIDE_TAB_TS, SIDE_TAB_TS);
     for _ in 0..=EDIT_COUNT_THRESHOLD {
         hook::run_hook(&r, &event);
     }
@@ -842,7 +789,7 @@ fn read_config_merges_shared_then_local_and_legacy_keys() {
     assert_eq!(read_config(&cwd), HookConfig::default());
     t.write(
         ".platypus/config.json",
-        r#"{"hook":{"enabled":true,"quiet":true,"auditLog":" log.ndjson ","perEditRules":"all","ignoreRules":["a"],"limits":{"maxFindings":2,"maxChars":100,"maxFileBytes":-1}},"detector":{"ignoreRules":["b"],"ignoreFiles":["x/**"],"extensions":[".blade.php",{"ext":"heex","engine":"text"}],"advisoryRules":"include","designSystem":{"enabled":false}}}"#,
+        r#"{"hook":{"enabled":true,"quiet":true,"auditLog":" log.ndjson ","perEditRules":"all","ignoreRules":["a"],"limits":{"maxFindings":2,"maxChars":100,"maxFileBytes":-1}},"detector":{"ignoreRules":["b"],"ignoreFiles":["x/**"],"extensions":[".blade.php",{"ext":"heex","engine":"text"}],"advisoryRules":"include","architecture":{"enabled":false}}}"#,
     );
     t.write(
         ".platypus/config.local.json",
@@ -856,7 +803,7 @@ fn read_config_merges_shared_then_local_and_legacy_keys() {
     assert_eq!(c.ignore_rules, vec!["a", "b", "c"]);
     assert_eq!(c.ignore_files, vec!["x/**"]);
     assert_eq!(c.advisory_rules, "include");
-    assert!(!c.design_system_enabled);
+    assert!(!c.architecture_enabled);
     assert_eq!(c.limits.max_findings, 2.0);
     assert_eq!(c.limits.max_chars, 100.0);
     assert_eq!(
@@ -1120,9 +1067,9 @@ fn render_template_caps_and_footers() {
     let many: Vec<Finding> = (0..12)
         .map(|i| f("side-tab", (i + 1) as f64, &format!("R{i}"), "d", "s"))
         .collect();
-    let text = render_template(&r, &many, "/x/Card.tsx", &c, &opts("/x"));
+    let text = render_template(&r, &many, "/x/service.ts", &c, &opts("/x"));
     assert!(text.starts_with(
-        "[platypus@1] Design hook findings requiring review in Card.tsx (12 issue(s)):"
+        "[platypus@1] Architecture hook findings requiring review in service.ts (12 issue(s)):"
     ));
     assert!(text.contains("... and 7 more (see /platypus audit)."));
     assert_eq!(text.lines().filter(|l| l.starts_with("- L")).count(), 5);
@@ -1310,7 +1257,7 @@ fn render_template_clamps_inside_budget_and_keeps_policy() {
         },
     ];
     let text = render_grouped_template(&r, &groups, &HookConfig::default(), &opts("/x"));
-    assert!(text.starts_with("[platypus@1] Design hook findings requiring review across 2 files (7 issue(s)):\na.css (4 issue(s)):\n"));
+    assert!(text.starts_with("[platypus@1] Architecture hook findings requiring review across 2 files (7 issue(s)):\na.css (4 issue(s)):\n"));
     assert!(text.contains("b.css (3 issue(s)):\n- L1 [gradient-text] G. d\n- ... 2 more in b.css (see /platypus audit)."));
     let pending = render_pending_ack(
         &r,
@@ -1320,8 +1267,8 @@ fn render_template_clamps_inside_budget_and_keeps_policy() {
     );
     assert!(pending
         .contains("Still has 4 finding(s) flagged earlier this session (a:1, b:2, c:3, +1 more)."));
-    assert!(render_clean_ack(&r, "/x/a.css", "/x")
-        .ends_with("keep following the project design system and the platypus skill guidance."));
+    assert!(render_clean_ack(&r, "/x/schema.sql", "/x")
+        .ends_with("keep following SYSTEM.md, ARCHITECTURE.md, and the platypus skill guidance."));
 }
 
 // ── events / targets ──────────────────────────────────────────────────────
@@ -1396,43 +1343,30 @@ fn harness_detection_and_github_normalization() {
 }
 
 #[test]
-fn expand_scan_targets_follows_styles() {
+fn expand_scan_targets_normalizes_without_style_co_scan() {
     let t = Tmp::new();
     let cwd = t.path();
     let r = rt(&cwd);
-    let app = t.write(
-        "src/App.jsx",
-        "import './theme.scss';\nimport styles from \"./App.module.less\";\nexport default 1;\n",
+    let svc = t.write(
+        "src/service.ts",
+        "export const ok = 1;\n",
     );
     t.write("src/styles.css", "a{}");
-    t.write("src/index.sass", "a{}");
-    t.write("src/theme.scss", "a{}");
-    t.write("src/App.module.less", "a{}");
-    let out = expand_scan_targets(&r, &[app.clone()], &cwd);
-    assert_eq!(out[0], app);
-    for name in [
-        "src/theme.scss",
-        "src/App.module.less",
-        "src/styles.css",
-        "src/index.sass",
-    ] {
-        assert!(out.contains(&jsp::join(&[&cwd, name])), "{name} in {out:?}");
-    }
-    let rel = expand_scan_targets(&r, &["src/App.jsx".into()], &cwd);
+    let out = expand_scan_targets(&r, &[svc.clone()], &cwd);
+    assert_eq!(out, vec![svc.clone()]);
+    let rel = expand_scan_targets(&r, &["src/service.ts".into()], &cwd);
     assert_eq!(
-        rel[0], app,
+        rel[0], svc,
         "relative primaries resolve against the project cwd"
     );
-    let trav = expand_scan_targets(&r, &[format!("{cwd}/src/../src/App.jsx")], &cwd);
+    let trav = expand_scan_targets(&r, &[format!("{cwd}/src/../src/service.ts")], &cwd);
     assert_eq!(
         trav.len(),
         1,
-        "traversal-looking primaries are not expanded"
+        "traversal-looking primaries stay single normalized path"
     );
-    let css = t.write("src/main.css", "a{}");
-    assert_eq!(expand_scan_targets(&r, &[css.clone()], &cwd), vec![css]);
     assert!(expand_scan_targets(&r, &[], &cwd).is_empty());
-    let capped: Vec<String> = (0..9).map(|i| format!("{cwd}/f{i}.css")).collect();
+    let capped: Vec<String> = (0..9).map(|i| format!("{cwd}/f{i}.ts")).collect();
     assert_eq!(
         normalize_scan_targets(&r, &capped, &cwd).len(),
         MAX_SCAN_TARGETS
@@ -1445,13 +1379,14 @@ fn expand_scan_targets_follows_styles() {
 fn run_hook_fresh_then_pending_then_stop() {
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", &format!("{GRADIENT_CSS}{SIDE_TAB_CSS}"));
-    let ev = edit_event(&cwd, &css, "s1");
+    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
+    let ev = edit_event(&cwd, &ts, "s1");
     let one = hook::run_hook(&r, &ev);
     assert!(one
         .stdout
-        .contains("Design hook findings requiring review in src/a.css (1 issue(s))"));
+        .contains("Architecture hook findings requiring review in src/a.ts (1 issue(s))"));
     assert!(
         one.stdout.contains("[gradient-text]"),
         "immediate tier only"
@@ -1485,8 +1420,8 @@ fn run_hook_fresh_then_pending_then_stop() {
     assert_eq!(again.stdout, "", "second Stop is clean: {}", again.stdout);
     assert_eq!(audit_str(&again.audit, "skipped"), Some("stop-clean"));
     // a session whose deep pass found everything is silent on the next Stop
-    let css2 = t.write("src/b.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_event(&cwd, &css2, "s2"));
+    let ts2 = t.write("src/b.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_event(&cwd, &ts2, "s2"));
     assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s2"))
         .stdout
         .contains("[side-tab]"));
@@ -1511,13 +1446,14 @@ fn run_hook_acks_and_quiet_modes() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let clean = t.write("src/Clean.tsx", "export const A = () => <p>hi</p>;\n");
+    let clean = t.write("db/schema.sql", CLEAN_SQL);
     let ev = edit_event(&cwd, &clean, "s1");
     let one = hook::run_hook(&r, &ev);
     assert!(one
         .stdout
-        .contains("No deterministic design-quality issues found"));
+        .contains("No deterministic architecture issues found"));
     assert!(
         !t.exists(".platypus"),
         "clean edit in a project without a footprint writes nothing"
@@ -1530,7 +1466,7 @@ fn run_hook_acks_and_quiet_modes() {
     assert!(two.stdout.is_empty());
     let ts = t.write("src/util.ts", "export const x = 1;\n");
     let three = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
-    assert_eq!(audit_str(&three.audit, "skipped"), Some("non-ui-ack"));
+    assert_eq!(audit_str(&three.audit, "skipped"), Some("plain-script-ack"));
     let ts_slop = t.write("src/slop.ts", "const s = `.t{background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent;}`;\n");
     let four = hook::run_hook(&r, &edit_event(&cwd, &ts_slop, "s1"));
     assert!(
@@ -1582,11 +1518,11 @@ fn run_hook_skips_unsafe_and_foreign_targets() {
         Some("extension")
     );
     assert_eq!(
-        audit_str(&go(&format!("{cwd}/src/nope.tsx")).audit, "skipped"),
+        audit_str(&go(&format!("{cwd}/src/nope.sql")).audit, "skipped"),
         Some("file-missing")
     );
     let scratch = Tmp::new();
-    let outside = scratch.write("landing.css", GRADIENT_CSS);
+    let outside = scratch.write("schema.sql", CLEAN_SQL);
     assert_eq!(
         audit_str(&go(&outside).audit, "skipped"),
         Some("outside-project")
@@ -1613,8 +1549,8 @@ fn run_hook_symlinked_cwd_and_umbrella_launch() {
     let r = rt(&root);
     t.write("realproj/package.json", "{}");
     let file = t.write(
-        "realproj/src/Card.tsx",
-        "export const A = () => <p>hi</p>;\n",
+        "realproj/db/schema.sql",
+        CLEAN_SQL,
     );
     let link = format!("{root}/proj-link");
     std::os::unix::fs::symlink(format!("{root}/realproj"), &link).unwrap();
@@ -1622,12 +1558,13 @@ fn run_hook_symlinked_cwd_and_umbrella_launch() {
     assert_ne!(audit_str(&res.audit, "skipped"), Some("outside-project"));
     assert!(res
         .stdout
-        .contains("No deterministic design-quality issues found"));
+        .contains("No deterministic architecture issues found"));
     // umbrella: cwd has no marker; the child project gets the cache
     t.write("app/package.json", "{}");
-    let css = t.write("app/src/a.css", GRADIENT_CSS);
-    let res = hook::run_hook(&r, &edit_event(&root, &css, "u1"));
-    assert!(res.stdout.contains("Design hook findings requiring review"));
+    t.write("app/SYSTEM.md", "# S\n");
+    let ts = t.write("app/src/a.ts", GRADIENT_TS);
+    let res = hook::run_hook(&r, &edit_event(&root, &ts, "u1"));
+    assert!(res.stdout.contains("Architecture hook findings requiring review"));
     assert_eq!(
         audit_str(&res.audit, "cwd"),
         Some(format!("{root}/app").as_str())
@@ -1643,7 +1580,7 @@ fn run_hook_scans_files_named_by_vscode_tool_inputs() {
     let cwd = t.path();
     std::fs::create_dir_all(t.0.join(".platypus")).unwrap();
     let r = rt_with(&cwd, env(&[("PLATYPUS_HOOK_HARNESS", "vscode")]));
-    let main = t.write("main.css", GRADIENT_CSS);
+    let main = t.write("src/main.ts", GRADIENT_TS);
     let patch = format!("*** Begin Patch\n*** Update File: {main}\n@@\n-a\n+b\n*** End Patch\n");
     let inputs = [
         json!(patch),
@@ -1674,13 +1611,13 @@ fn run_hook_oversized_files_and_suppression() {
     assert_eq!(audit_str(&res.audit, "skipped"), Some("too-large"));
     assert_eq!(res.audit["bytes"], json!(200 * 1024 + 6));
     let main = t.write(
-        "main.css",
-        &format!("/* {} */\n{GRADIENT_CSS}", "x".repeat(90 * 1024)),
+        "src/main.ts",
+        &format!("/* {} */\n{GRADIENT_TS}", "x".repeat(90 * 1024)),
     );
     let res = hook::run_hook(&r, &edit_event(&cwd, &main, "s1"));
     assert_eq!(res.audit["emitted"], json!(true));
     // the byte count never rides along on another file's audit line
-    let small = t.write("a.css", "a{}");
+    let small = t.write("db/schema.sql", CLEAN_SQL);
     let patch = json!({"session_id": "p", "cwd": cwd, "hook_event_name": "PostToolUse", "tool_name": "apply_patch",
         "tool_input": {"command": format!("*** Begin Patch\n*** Update File: {big}\n*** Update File: {small}\n*** End Patch")}})
     .to_string();
@@ -1698,12 +1635,13 @@ fn run_hook_oversized_files_and_suppression() {
     );
     // suppression: the 7th edit emits the notice once, later edits stay silent
     t.write(".platypus/config.json", "{}");
-    let css = t.write("src/b.css", GRADIENT_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let ts = t.write("src/b.ts", GRADIENT_TS);
     let mut outputs = Vec::new();
     for _ in 0..9 {
-        outputs.push(hook::run_hook(&r, &edit_event(&cwd, &css, "sup")));
+        outputs.push(hook::run_hook(&r, &edit_event(&cwd, &ts, "sup")));
     }
-    assert!(outputs[6].stdout.contains("Suppressing further design hints on src/b.css. More than 6 edits in this session reached. Run /platypus audit to revisit."));
+    assert!(outputs[6].stdout.contains("Suppressing further architecture hints on src/b.ts. More than 6 edits in this session reached. Run /platypus audit to revisit."));
     assert_eq!(outputs[6].audit["suppressed"], json!(true));
     assert!(outputs[7].stdout.is_empty());
     assert_eq!(outputs[8].audit["emitted"], json!(false));
@@ -1711,20 +1649,20 @@ fn run_hook_oversized_files_and_suppression() {
 }
 
 #[test]
-fn run_hook_co_located_styles_and_tiering_config() {
+fn run_hook_tiering_and_ignore_config() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
     let app = t.write(
-        "src/App.jsx",
-        "export default () => <div className=\"card\" />;\n",
+        "src/app.ts",
+        &format!("{SIDE_TAB_TS}{GRADIENT_TS}"),
     );
-    t.write("src/styles.css", &format!("{SIDE_TAB_CSS}{GRADIENT_CSS}"));
     let res = hook::run_hook(&r, &edit_event(&cwd, &app, "s1"));
     assert!(
         res.stdout
-            .contains("Design hook findings requiring review in src/styles.css (1 issue(s))"),
+            .contains("Architecture hook findings requiring review in src/app.ts (1 issue(s))"),
         "{}",
         res.stdout
     );
@@ -1732,11 +1670,6 @@ fn run_hook_co_located_styles_and_tiering_config() {
     assert_eq!(
         cache["sessions"]["s1"]["files"][&app]["editCount"],
         json!(1)
-    );
-    assert_eq!(
-        cache["sessions"]["s1"]["files"][jsp::join(&[&cwd, "src/styles.css"])]["editCount"],
-        json!(0),
-        "co-scanned styles do not bump"
     );
     // perEditRules: all restores the deferred tier per edit
     t.write(
@@ -1763,18 +1696,14 @@ fn run_hook_co_located_styles_and_tiering_config() {
         ".platypus/config.json",
         r#"{"detector":{"ignoreRules":["gradient-text"]}}"#,
     );
-    let res = hook::run_hook(&r, &edit_event(&cwd, &app, "s5"));
+    let sql = t.write("db/clean.sql", CLEAN_SQL);
+    let res = hook::run_hook(&r, &edit_event(&cwd, &sql, "s5"));
     assert!(
         res.stdout
-            .contains("No deterministic design-quality issues found"),
+            .contains("No deterministic architecture issues found"),
         "{}",
         res.stdout
     );
-    // native platform gate
-    t.write("PRODUCT.md", "# P\n\n## Platform\nios and android\n");
-    let res = hook::run_hook(&r, &edit_event(&cwd, &app, "s6"));
-    assert_eq!(audit_str(&res.audit, "skipped"), Some("native-platform"));
-    assert_eq!(audit_str(&res.audit, "platform"), Some("adaptive"));
 }
 
 #[test]
@@ -1834,17 +1763,18 @@ fn before_edit_skips_oversized_proposed_content() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let slop = ".t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n";
+    let slop = GRADIENT_TS;
     let (small_out, _) = hbe(
         &r,
-        &cursor(&cwd, "Write", json!({"file_path": "src/x.css", "content": slop})),
+        &cursor(&cwd, "Write", json!({"file_path": "src/x.ts", "content": slop})),
     );
     assert!(small_out.starts_with("{\"permission\":\"deny\""), "{small_out}");
     let big = format!("{slop}/*{}*/\n", "a".repeat(2 * 1024 * 1024));
     let (out, code) = hbe(
         &r,
-        &cursor(&cwd, "Write", json!({"file_path": "src/x.css", "content": big})),
+        &cursor(&cwd, "Write", json!({"file_path": "src/x.ts", "content": big})),
     );
     assert_eq!(code, 0);
     assert_eq!(out, "{\"permission\":\"allow\"}");
@@ -1855,12 +1785,13 @@ fn before_edit_denies_shell_and_edit_shapes() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let slop = ".t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n";
+    let slop = GRADIENT_TS;
     let deny = |stdin: &str, label: &str| {
         let (out, code) = hbe(&r, stdin);
         assert_eq!(code, 0);
-        assert!(out.starts_with("{\"permission\":\"deny\",\"user_message\":\"[platypus@1] Platypus design hook blocked this write before it landed. Design hook findings requiring review in"), "{label}: {out}");
+        assert!(out.starts_with("{\"permission\":\"deny\",\"user_message\":\"[platypus@1] Platypus architecture hook blocked this write before it landed. Architecture hook findings requiring review in"), "{label}: {out}");
         out
     };
     let allow = |stdin: &str, label: &str| {
@@ -1871,7 +1802,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
         &cursor(
             &cwd,
             "Shell",
-            json!({"command": format!("cat > src/x.css <<'EOF'\n{slop}EOF\n")}),
+            json!({"command": format!("cat > src/x.ts <<'EOF'\n{slop}EOF\n")}),
         ),
         "heredoc",
     );
@@ -1879,7 +1810,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
         &cursor(
             &cwd,
             "Shell",
-            json!({"command": format!("python3 - <<'PY'\nfrom pathlib import Path\nPath(\"src/y.css\").write_text(\"\"\"{slop}\"\"\")\nPY\n")}),
+            json!({"command": format!("python3 - <<'PY'\nfrom pathlib import Path\nPath(\"src/y.ts\").write_text(\"\"\"{slop}\"\"\")\nPY\n")}),
         ),
         "python heredoc",
     );
@@ -1887,7 +1818,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
         &cursor(
             &cwd,
             "Shell",
-            json!({"command": format!("cat >> src/z.css <<EOF\n{slop}EOF")}),
+            json!({"command": format!("cat >> src/z.ts <<EOF\n{slop}EOF")}),
         ),
         "append redirect",
     );
@@ -1895,25 +1826,25 @@ fn before_edit_denies_shell_and_edit_shapes() {
         &cursor(
             &cwd,
             "Shell",
-            json!({"command": format!("cat <<'EOF' | tee src/t.css\n{slop}EOF\n")}),
+            json!({"command": format!("cat <<'EOF' | tee src/t.ts\n{slop}EOF\n")}),
         ),
         "tee",
     );
-    t.write("src/src.css", slop);
+    t.write("src/src.ts", slop);
     deny(
         &cursor(
             &cwd,
             "Shell",
-            json!({"command": "cp -f src/src.css src/copy.css"}),
+            json!({"command": "cp -f src/src.ts src/copy.ts"}),
         ),
         "cp",
     );
-    let orig = t.write("src/e.css", ".card { color: #111; }\n");
+    let orig = t.write("src/e.ts", "export const x = 1;\n");
     deny(
         &cursor(
             &cwd,
             "StrReplace",
-            json!({"path": orig, "old_string": ".card {", "new_string": format!("{slop}.card {{")}),
+            json!({"path": orig, "old_string": "export const x = 1;", "new_string": format!("{slop}export const x = 1;")}),
         ),
         "edit projection",
     );
@@ -1930,11 +1861,11 @@ fn before_edit_denies_shell_and_edit_shapes() {
         "old string missing",
     );
     allow(
-        &cursor(&cwd, "Shell", json!({"command": "echo hi > src/q.css"})),
+        &cursor(&cwd, "Shell", json!({"command": "echo hi > src/q.ts"})),
         "redirect without content",
     );
     allow(
-        &cursor(&cwd, "Write", json!({"path": "src/new.css", "content": ""})),
+        &cursor(&cwd, "Write", json!({"path": "src/new.ts", "content": ""})),
         "empty content",
     );
     allow(
@@ -1955,7 +1886,7 @@ fn before_edit_denies_shell_and_edit_shapes() {
     let write = cursor(
         &cwd,
         "Write",
-        json!({"path": "src/new.css", "content": slop}),
+        json!({"path": "src/new.ts", "content": slop}),
     );
     let mut last = String::new();
     for _ in 0..7 {
@@ -1968,8 +1899,8 @@ fn before_edit_denies_shell_and_edit_shapes() {
     assert!(last.contains("This is the 7th repeated denial for the same file and finding signature, so Platypus is allowing this write to avoid a loop."));
     let cache = read_cache(&cwd);
     assert_eq!(
-        cache["sessions"]["cv1"]["files"][jsp::join(&[&cwd, "src/new.css"])]["cursorDenials"]
-            ["gradient-text:1"],
+        cache["sessions"]["cv1"]["files"][jsp::join(&[&cwd, "src/new.ts"])]["cursorDenials"]
+            ["gradient-text:2"],
         json!(7)
     );
     assert_eq!(cache["sessions"]["cv1"]["footerShown"], json!(true));
@@ -2040,7 +1971,7 @@ fn admin_ignore_value_scoping_and_idempotency() {
     assert!(out.contains("ignoreRules:  side-tab\n"));
     let (_, err, code) = admin_run(&r, &["ignore-value", "overused-font", "*"]);
     assert_eq!(code, 1);
-    assert_eq!(err, "Error: Wildcard value ignores must be scoped with --file <glob>, e.g. /platypus hooks ignore-value design-system-font-size \"*\" --file \"src/widget.js\". To suppress the rule project-wide use /platypus hooks ignore-rule overused-font --all-values.\n");
+    assert_eq!(err, "Error: Wildcard value ignores must be scoped with --file <glob>, e.g. /platypus hooks ignore-value no-raw-sql \"*\" --file \"src/db.ts\". To suppress the rule project-wide use /platypus hooks ignore-rule overused-font --all-values.\n");
     let (_, err, _) = admin_run(&r, &["ignore-value", "overused-font", "Inter", "--file="]);
     assert_eq!(err, "Error: --file requires a non-empty glob\n");
     let (_, err, _) = admin_run(&r, &["ignore-value", "overused-font", "Inter", "--shard"]);
@@ -2049,7 +1980,7 @@ fn admin_ignore_value_scoping_and_idempotency() {
     assert_eq!(code, 1);
     assert_eq!(err, "Unknown action: bogus\nValid: status, on, off, ignore-rule, ignore-file, ignore-value, reset\n");
     let (out, _, _) = admin_run(&r, &["reset"]);
-    assert_eq!(out, format!("Reset design hook config and cache (removed: {}, {}).\n", shared_config_rel(), local_config_rel()));
+    assert_eq!(out, format!("Reset architecture hook config and cache (removed: {}, {}).\n", shared_config_rel(), local_config_rel()));
     assert!(!t.exists(".platypus/config.json"));
 }
 
@@ -2097,7 +2028,7 @@ fn admin_on_off_preserve_sibling_hook_fields() {
     let (out, _, _) = admin_run(&r, &["off"]);
     assert_eq!(
         out,
-        format!("Design hook disabled for this project (wrote {}).\n", shared_config_rel())
+        format!("Architecture hook disabled for this project (wrote {}).\n", shared_config_rel())
     );
     let cfg: Value = serde_json::from_str(&t.read(".platypus/config.json")).unwrap();
     assert_eq!(cfg["hook"]["quiet"], json!(true));
@@ -2121,7 +2052,7 @@ fn admin_on_off_preserve_sibling_hook_fields() {
     std::fs::create_dir_all(t.0.join(".github/skills/platypus")).unwrap();
     let (out, _, _) = admin_run(&r, &["on"]);
     assert_eq!(out, format!(
-        "Design hook enabled for this project (wrote {}). Recorded local hook consent in {}. Installed or repaired hook manifests for: .github.\n",
+        "Architecture hook enabled for this project (wrote {}). Recorded local hook consent in {}. Installed or repaired hook manifests for: .github.\n",
         shared_config_rel(),
         local_config_rel()
     ));
@@ -2541,8 +2472,6 @@ fn admin_on_repairs_an_old_grok_manifest_to_the_installer_form() {
 
 // ── Grok Build + Codex (#646, #603, upstream 35ae0733/bfe634e2/3c442af7/c9e7cd8a) ──
 
-const MIXED_CSS: &str = ".title { background: linear-gradient(90deg, #f472b6, #a78bfa); -webkit-background-clip: text; color: transparent; }\n.card { border-left: 4px solid #6366f1; border-radius: 8px; }\n";
-
 #[test]
 fn grok_and_codex_harness_detection() {
     let r = rt("/p");
@@ -2579,13 +2508,14 @@ fn grok_and_codex_harness_detection() {
 fn grok_post_tool_use_scans_and_stop_reports_everything() {
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", MIXED_CSS);
+    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
     // Grok Build PostToolUse: camelCase fields must normalize into a scan,
     // not skip with no-file-path (#646).
     let post = json!({
         "hookEventName": "post_tool_use", "sessionId": "g1", "cwd": cwd,
-        "toolName": "str_replace", "toolInput": { "file_path": css },
+        "toolName": "str_replace", "toolInput": { "file_path": ts },
     })
     .to_string();
     let one = hook::run_hook(&r, &post);
@@ -2620,15 +2550,16 @@ fn grok_post_tool_use_scans_and_stop_reports_everything() {
 fn antigravity_harness_detection_and_lifecycle() {
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", MIXED_CSS);
+    let ts = t.write("src/a.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
 
     let post_val = json!({
         "hookEventName": "PostToolUse",
         "conversationId": "agy-1",
         "workspacePaths": [cwd],
         "cwd": cwd,
-        "toolCall": { "id": "t1", "name": "edit_file", "args": { "Path": css } },
+        "toolCall": { "id": "t1", "name": "edit_file", "args": { "Path": ts } },
     });
     let post_map = post_val.as_object().unwrap();
     assert_eq!(resolve_harness(&r, Some(post_map)), "antigravity");
@@ -2695,11 +2626,12 @@ fn antigravity_fresh_project_stop_reports_immediate_only_findings() {
     // Z_m: Antigravity ignores PostToolUse stdout, so its fresh findings are
     // never emitted there. In a project with no `.platypus/` and nothing
     // deferred the cache used to be dropped, and Stop saw no touched file.
-    for css in [GRADIENT_CSS, SIDE_TAB_CSS] {
+    for body in [GRADIENT_TS, SIDE_TAB_TS] {
         let t = Tmp::new();
         let cwd = t.path();
+        t.write("SYSTEM.md", "# S\n");
         let r = rt(&cwd);
-        let file = t.write("src/a.css", css);
+        let file = t.write("src/a.ts", body);
         assert!(!std::path::Path::new(&jsp::join(&[&cwd, ".platypus"])).exists());
         let post = hook::run_hook(&r, &agy_post(&cwd, &file, json!("c1")).to_string());
         assert_eq!(post.stdout, "{}");
@@ -2712,7 +2644,7 @@ fn antigravity_fresh_project_stop_reports_immediate_only_findings() {
         });
         assert!(is_stop_event(stop.as_object().unwrap()));
         let res = hook::run_stop_hook(&r, &stop.to_string());
-        let parsed: Value = serde_json::from_str(&res.stdout).unwrap_or_else(|_| panic!("{css}: {:?}", res.audit));
+        let parsed: Value = serde_json::from_str(&res.stdout).unwrap_or_else(|_| panic!("{body}: {:?}", res.audit));
         assert_eq!(parsed["decision"], "continue");
         let reason = parsed["reason"].as_str().unwrap();
         assert!(reason.contains("[gradient-text]") || reason.contains("[side-tab]"), "{reason}");
@@ -2727,7 +2659,8 @@ fn antigravity_root_comes_from_workspace_paths_not_the_process_cwd() {
     let t = Tmp::new();
     let project = t.path();
     t.write("package.json", "{}");
-    let file = t.write("src/a.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/a.ts", SIDE_TAB_TS);
     t.write(".agents/hooks.json", "{}");
     t.write("elsewhere/.gemini/config/hooks.json", "{}");
     for proc_dir in [jsp::join(&[&project, ".agents"]), jsp::join(&[&project, "elsewhere", ".gemini", "config"])] {
@@ -2754,7 +2687,8 @@ fn antigravity_same_tool_call_scans_once() {
     for call in [json!("agy-call-1"), Value::Null] {
         let t = Tmp::new();
         let cwd = t.path();
-        let file = t.write("src/card.css", SIDE_TAB_CSS);
+        t.write("SYSTEM.md", "# S\n");
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
         let e = claim_env(&t, &[]);
         let stdin = agy_post(&cwd, &file, call.clone()).to_string();
         let first = hook::run_hook(&rt_with(&cwd, e.clone()), &stdin);
@@ -2791,15 +2725,16 @@ fn stop_reports_a_given_finding_at_most_once_per_session() {
     // later Stops (even after a clean edit and reintroduction) stay silent.
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_event(&cwd, &css, "s1"));
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     let first = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert!(first.stdout.contains("[side-tab]"), "{}", first.stdout);
-    t.write("src/a.css", ".card { color: #333; }\n");
+    t.write("src/a.ts", "export const ok = 1;\n");
     let clean = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(audit_str(&clean.audit, "skipped"), Some("stop-clean"));
-    t.write("src/a.css", SIDE_TAB_CSS);
+    t.write("src/a.ts", SIDE_TAB_TS);
     let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s1"));
     assert_eq!(again.stdout, "", "same finding never repeats in one session: {}", again.stdout);
 }
@@ -2810,14 +2745,15 @@ fn stop_from_a_subfolder_finds_the_root_cache() {
     // subfolder, even one with its own `.platypus/`, must still find it.
     let t = Tmp::new();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let cwd = t.path();
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
     let docs = jsp::join(&[&cwd, "docs"]);
     t.write("docs/readme.txt", "x");
     let app = jsp::join(&[&cwd, "app"]);
     t.write("app/.platypus/live/roots.json", "{}");
     for (session, sub) in [("s1", &docs), ("s2", &app)] {
-        hook::run_hook(&rt(&cwd), &edit_event(&cwd, &css, session));
+        hook::run_hook(&rt(&cwd), &edit_event(&cwd, &ts, session));
         let res = hook::run_stop_hook(&rt(sub), &stop_event(sub, session));
         assert!(res.stdout.contains("[side-tab]"), "{session}: {}", res.stdout);
         assert_eq!(audit_str(&res.audit, "cwd"), Some(cwd.as_str()));
@@ -2838,9 +2774,10 @@ fn codex_stop_emits_decision_block() {
 
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_event(&cwd, &css, "s1"));
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
     let stop = json!({ "session_id": "s1", "cwd": cwd, "hook_event_name": "Stop", "turn_id": "t-9" }).to_string();
     let deep = hook::run_stop_hook(&r, &stop);
     let out: Value = serde_json::from_str(&deep.stdout).unwrap();
@@ -2865,11 +2802,12 @@ fn hermes_harness_shapes_each_pass() {
 
     let t = Tmp::new();
     let cwd = t.path();
+    t.write("SYSTEM.md", "# S\n");
     let r = rt_with(&cwd, env(&[("PLATYPUS_HOOK_HARNESS", "hermes")]));
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
     let edit = json!({
         "session_id": "h1", "cwd": cwd, "hook_event_name": "PostToolUse",
-        "tool_name": "Write", "tool_input": { "file_path": css },
+        "tool_name": "Write", "tool_input": { "file_path": ts },
     })
     .to_string();
     let quiet = hook::run_hook(&r, &edit);
@@ -2884,120 +2822,7 @@ fn hermes_harness_shapes_each_pass() {
     assert_eq!(hook::run_stop_hook(&r, &stop).stdout, "", "a repeat Stop stays silent");
 }
 
-// ── live-preview stand-down ───────────────────────────────────────────────
-//
-// A live variant session owns files carrying preview scaffolding
-// (`data-platypus-variants=` wrappers, `platypus-carbonize-start`
-// blocks). Every hook entry stands down on them: findings there are noise
-// and acting on them derails the session; live-complete verifies the file
-// once the accepted variant is permanent.
-
-#[test]
-fn run_hook_stands_down_on_live_preview_markers() {
-    let t = Tmp::new();
-    let cwd = t.path();
-    let r = rt(&cwd);
-    // Control: the same slop without markers is reported.
-    let plain = t.write("src/plain.css", GRADIENT_CSS);
-    let reported = hook::run_hook(&r, &edit_event(&cwd, &plain, "s1"));
-    assert!(reported.stdout.contains("[gradient-text]"), "{}", reported.stdout);
-    // A carbonize block in flight: skipped, nothing emitted.
-    let carbonized = t.write(
-        "src/carbonized.css",
-        &format!("/* platypus-carbonize-start ab12cd34 */\n{GRADIENT_CSS}/* platypus-carbonize-end ab12cd34 */\n"),
-    );
-    let skipped = hook::run_hook(&r, &edit_event(&cwd, &carbonized, "s1"));
-    assert_eq!(skipped.stdout, "", "no findings while live markers are in the file");
-    assert_eq!(skipped.audit["skipped"], json!("live-preview"));
-    // A published variants wrapper, same stand-down.
-    let wrapped = t.write(
-        "src/wrapped.html",
-        "<!-- platypus-variants-start ab12cd34 --><div data-platypus-variants=\"ab12cd34\" data-platypus-variant-count=\"3\"></div>\n",
-    );
-    let skipped = hook::run_hook(&r, &edit_event(&cwd, &wrapped, "s1"));
-    assert_eq!(skipped.stdout, "");
-    assert_eq!(skipped.audit["skipped"], json!("live-preview"));
-}
-
-#[test]
-fn before_edit_stands_down_on_live_preview_markers() {
-    let t = Tmp::new();
-    let cwd = t.path();
-    t.write("package.json", "{}");
-    let r = rt(&cwd);
-    let slop = ".t { background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent; }\n";
-    // Control: denied at normal size without markers.
-    let (out, _) = hbe(&r, &cursor(&cwd, "Write", json!({"file_path": "src/x.css", "content": slop})));
-    assert!(out.starts_with("{\"permission\":\"deny\""), "{out}");
-    // The very first variants write introduces the markers in the proposed
-    // content itself.
-    let proposed = format!("/* platypus-carbonize-start ab12cd34 */\n{slop}");
-    let (out, code) = hbe(&r, &cursor(&cwd, "Write", json!({"file_path": "src/x.css", "content": proposed})));
-    assert_eq!(code, 0);
-    assert_eq!(out, "{\"permission\":\"allow\"}");
-    // Later fragment edits touch a file that already carries them on disk:
-    // the proposed content alone looks like plain slop.
-    t.write("src/y.css", "/* platypus-carbonize-start ab12cd34 */\n.v { color: red; }\n");
-    let (out, code) = hbe(&r, &cursor(&cwd, "Write", json!({"file_path": "src/y.css", "content": slop})));
-    assert_eq!(code, 0);
-    assert_eq!(out, "{\"permission\":\"allow\"}");
-}
-
-#[test]
-fn run_hook_stands_down_for_the_whole_edit_when_the_primary_carries_live_markers() {
-    // The edited JSX carries the wrapper; the stylesheet it imports does not.
-    // Co-scanning would still speak up about the stylesheet mid-session, so
-    // the whole event stands down. The same files without markers prove the
-    // co-scan is otherwise live.
-    let t = Tmp::new();
-    let cwd = t.path();
-    let r = rt(&cwd);
-    t.write("src/styles.css", GRADIENT_CSS);
-    let plain = t.write("src/Plain.jsx", "import './styles.css';\nexport default function Plain() { return <h1 className=\"hero-title\">Hi</h1>; }\n");
-    let reported = hook::run_hook(&r, &edit_event(&cwd, &plain, "s1"));
-    assert!(reported.stdout.contains("[gradient-text]"), "co-scanned stylesheet is reported without markers: {}", reported.stdout);
-    let wrapped = t.write(
-        "src/App.jsx",
-        "import './styles.css';\n{/* platypus-variants-start ab12cd34 */}<div data-platypus-variants=\"ab12cd34\" data-platypus-variant-count=\"3\"></div>\n",
-    );
-    let skipped = hook::run_hook(&r, &edit_event(&cwd, &wrapped, "s2"));
-    assert_eq!(skipped.stdout, "", "nothing is emitted while the edited file is in a live session");
-    assert_eq!(skipped.audit["skipped"], json!("live-preview"));
-    let audited = audit_str(&skipped.audit, "file").unwrap_or("").replace('\\', "/");
-    assert!(audited.ends_with("src/App.jsx"), "the audit names the edited file, not the companion: {audited}");
-}
-
-#[test]
-fn run_hook_stands_down_before_the_edit_cap_can_suppress_a_live_file() {
-    // A file edited past the per-session cap would be skipped as
-    // "suppressed" (with the notice) before its content is read. A live
-    // wrap on such a file must stand down instead, every time.
-    let t = Tmp::new();
-    let cwd = t.path();
-    std::fs::create_dir_all(t.0.join(".platypus")).unwrap();
-    let r = rt(&cwd);
-    // Seven plain edits cross the cap: the 7th carries the notice.
-    let css = t.write("src/b.css", GRADIENT_CSS);
-    let mut outputs = Vec::new();
-    for _ in 0..7 {
-        outputs.push(hook::run_hook(&r, &edit_event(&cwd, &css, "cap")));
-    }
-    assert_eq!(outputs[6].audit["suppressed"], json!(true));
-    assert!(outputs[6].stdout.contains("Suppressing further design hints"));
-    // Now a live session carbonizes into that same file: stand down, never
-    // suppress.
-    t.write(
-        "src/b.css",
-        &format!("/* platypus-carbonize-start ab12cd34 */\n{GRADIENT_CSS}/* platypus-carbonize-end ab12cd34 */\n"),
-    );
-    for i in 0..3 {
-        let out = hook::run_hook(&r, &edit_event(&cwd, &css, "cap"));
-        assert_eq!(out.stdout, "", "edit {i}: nothing emitted");
-        assert_eq!(out.audit["skipped"], json!("live-preview"), "edit {i}");
-        assert!(out.audit.get("suppressed").is_none(), "edit {i}: {:?}", out.audit);
-        assert!(out.audit.get("editCount").is_none(), "edit {i}: the cap is not bumped for a live wrap");
-    }
-}
+// ── hook claim ────────────────────────────────────────────────────────────
 
 // ─── One scan per edit event (hook_claim) ────────────────────────────────────
 
@@ -3037,8 +2862,9 @@ fn concurrent_duplicate_invocations_of_one_event_scan_once() {
     ] {
         let t = Tmp::new();
         let cwd = t.path();
-        let file = t.write("src/card.css", SIDE_TAB_CSS);
-        let stdin = payload(&cwd, &file, SIDE_TAB_CSS);
+        t.write("SYSTEM.md", "# S\n");
+        let file = t.write("src/card.ts", GRADIENT_TS);
+        let stdin = payload(&cwd, &file, GRADIENT_TS);
         let e = claim_env(&t, &[]);
         let results: Vec<hook::RunResult> = std::thread::scope(|s| {
             let handles: Vec<_> = (0..4)
@@ -3062,8 +2888,9 @@ fn concurrent_duplicate_invocations_of_one_event_scan_once() {
 fn different_edit_events_each_scan() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
-    let other = t.write("src/other.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
+    let other = t.write("src/other.ts", SIDE_TAB_TS);
     let e = claim_env(&t, &[]);
     let first = hook::run_hook(&rt_with(&cwd, e.clone()), &claude_post_tool_use(&cwd, &file, "toolu_1"));
     let next_call = hook::run_hook(&rt_with(&cwd, e.clone()), &claude_post_tool_use(&cwd, &file, "toolu_2"));
@@ -3079,7 +2906,8 @@ fn different_edit_events_each_scan() {
 fn plugin_and_project_hooks_for_one_codex_event_scan_once() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let stdin = codex_post_tool_use(&cwd, &file, "call-7");
     let plugin = hook::run_hook(&rt_with(&cwd, claim_env(&t, &[("PLATYPUS_HOOK_HARNESS", "codex")])), &stdin);
     let project = hook::run_hook(&rt_with(&cwd, claim_env(&t, &[])), &stdin);
@@ -3093,7 +2921,8 @@ fn plugin_and_project_hooks_for_one_codex_event_scan_once() {
 fn events_without_a_tool_call_id_are_never_claimed() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let e = claim_env(&t, &[]);
     for _ in 0..2 {
         let res = hook::run_hook(&rt_with(&cwd, e.clone()), &edit_event(&cwd, &file, "s-noid"));
@@ -3106,7 +2935,8 @@ fn events_without_a_tool_call_id_are_never_claimed() {
 fn an_unusable_claim_dir_still_scans() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let blocker = t.write("claims-file", "not a dir");
     let mut e = env(&[]);
     e.insert("PLATYPUS_HOOK_CLAIM_DIR".into(), jsp::join(&[&blocker, "nested"]));
@@ -3138,7 +2968,8 @@ const OLD_CLAIM: &str = "0000000000000000000000000000000000000000000000000000000
 fn a_symlinked_claim_root_is_never_followed() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     t.write("victim/2024/keep.txt", "mine");
     t.write(&format!("victim/1/{OLD_CLAIM}"), "");
     let victim = jsp::join(&[&cwd, "victim"]);
@@ -3164,7 +2995,8 @@ fn a_group_or_world_writable_claim_root_is_not_used() {
     use std::os::unix::fs::PermissionsExt;
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let root = jsp::join(&[&cwd, "claims"]);
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -3182,7 +3014,8 @@ fn a_group_or_world_writable_claim_root_is_not_used() {
 fn the_sweep_removes_only_its_own_old_buckets_and_claims() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let root = jsp::join(&[&cwd, "claims"]);
     t.write(&format!("claims/2/{OLD_CLAIM}"), "");
     t.write(&format!("claims/1/{OLD_CLAIM}"), "");
@@ -3217,7 +3050,8 @@ fn the_sweep_removes_only_its_own_old_buckets_and_claims() {
 fn claims_default_to_the_users_home() {
     let t = Tmp::new();
     let cwd = t.path();
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    t.write("SYSTEM.md", "# S\n");
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     let home = jsp::join(&[&cwd, "home"]);
     std::fs::create_dir(&home).unwrap();
     let e = env(&[("HOME", &home), ("USERPROFILE", &home)]);
@@ -3235,7 +3069,8 @@ fn concurrent_first_edits_in_a_fresh_home_scan_once() {
     for round in 0..8 {
         let t = Tmp::new();
         let cwd = t.path();
-        let file = t.write("src/card.css", SIDE_TAB_CSS);
+        t.write("SYSTEM.md", "# S\n");
+        let file = t.write("src/card.ts", SIDE_TAB_TS);
         let home = jsp::join(&[&cwd, "home"]);
         std::fs::create_dir(&home).unwrap();
         let e = env(&[("HOME", &home), ("USERPROFILE", &home)]);
@@ -3275,9 +3110,10 @@ fn names_in(dir: &str) -> Vec<String> {
 fn umbrella(t: &Tmp, projects: &[(&str, &str)]) -> (String, Vec<String>) {
     let files = projects
         .iter()
-        .map(|(name, css)| {
+        .map(|(name, body)| {
             t.write(&format!("work/{name}/package.json"), "{}");
-            t.write(&format!("work/{name}/src/a.css"), css)
+            t.write(&format!("work/{name}/SYSTEM.md"), "# S\n");
+            t.write(&format!("work/{name}/src/a.ts"), body)
         })
         .collect();
     (jsp::join(&[&t.path(), "work"]), files)
@@ -3287,7 +3123,7 @@ fn umbrella(t: &Tmp, projects: &[(&str, &str)]) -> (String, Vec<String>) {
 fn stop_from_an_umbrella_cwd_finds_the_project_below_it() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     let edit = hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, &files[0], "p1"));
     let site = jsp::join(&[&work, "site"]);
     assert_eq!(audit_str(&edit.audit, "cwd"), Some(site.as_str()));
@@ -3311,13 +3147,13 @@ fn stop_from_an_umbrella_cwd_finds_the_project_below_it() {
 fn stop_reports_every_project_the_session_edited_within_the_caps() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_CSS), ("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
     }
     let stop = hook::run_stop_hook(&rt_with(&work, e.clone()), &stop_event(&work, "p1"));
-    assert!(stop.stdout.contains("app/src/a.css"), "{}", stop.stdout);
-    assert!(stop.stdout.contains("site/src/a.css"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("app/src/a.ts"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("site/src/a.ts"), "{}", stop.stdout);
     assert_eq!(stop.audit["roots"], 2);
     assert_eq!(stop.audit["freshFiles"], 2);
     assert!(!t.exists("work/.platypus"));
@@ -3327,7 +3163,7 @@ fn stop_reports_every_project_the_session_edited_within_the_caps() {
     // The lead project's caps bound the combined output.
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_CSS), ("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
     t.write("work/app/.platypus/config.json", r#"{"hook":{"limits":{"maxFindings":1}}}"#);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
@@ -3335,7 +3171,7 @@ fn stop_reports_every_project_the_session_edited_within_the_caps() {
     let stop = hook::run_stop_hook(&rt_with(&work, e.clone()), &stop_event(&work, "p1"));
     let finding_lines = stop.stdout.matches("[side-tab]").count();
     assert_eq!(finding_lines, 1, "{}", stop.stdout);
-    assert!(stop.stdout.contains("more in site/src/a.css"), "{}", stop.stdout);
+    assert!(stop.stdout.contains("more in site/src/a.ts"), "{}", stop.stdout);
     // Both projects remembered what this Stop saw: the next is silent.
     let again = hook::run_stop_hook(&rt_with(&work, e), &stop_event(&work, "p1"));
     assert_eq!(again.stdout, "", "{:?}", again.audit);
@@ -3345,7 +3181,7 @@ fn stop_reports_every_project_the_session_edited_within_the_caps() {
 fn a_disabled_or_native_project_drops_out_and_the_other_still_reports() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_CSS), ("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("app", SIDE_TAB_TS), ("site", SIDE_TAB_TS)]);
     for file in &files {
         hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, file, "p1"));
     }
@@ -3360,7 +3196,7 @@ fn a_disabled_or_native_project_drops_out_and_the_other_still_reports() {
 fn without_a_session_id_stop_walks_up_as_before_and_records_nothing() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     let edit = json!({ "cwd": work, "hook_event_name": "PostToolUse", "tool_name": "Edit",
         "tool_input": { "file_path": files[0] } }).to_string();
     hook::run_hook(&rt_with(&work, e.clone()), &edit);
@@ -3378,7 +3214,7 @@ fn without_a_session_id_stop_walks_up_as_before_and_records_nothing() {
 #[test]
 fn without_a_usable_home_stop_walks_up_as_before() {
     let t = Tmp::new();
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     hook::run_hook(&rt(&work), &edit_event(&work, &files[0], "p1"));
     let res = hook::run_stop_hook(&rt(&work), &stop_event(&work, "p1"));
     assert_eq!(audit_str(&res.audit, "skipped"), Some("no-touched-files"));
@@ -3391,7 +3227,7 @@ fn without_a_usable_home_stop_walks_up_as_before() {
 fn a_symlinked_index_root_is_never_followed() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     let victim = jsp::join(&[&t.path(), "victim"]);
     t.write(&format!("victim/{OLD_CLAIM}/{OLD_CLAIM}"), &work);
     t.write("home/.platypus/keep.txt", "");
@@ -3410,7 +3246,7 @@ fn a_group_or_world_writable_index_root_is_not_used() {
     use std::os::unix::fs::PermissionsExt;
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     let root = index_dir(&t);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -3437,7 +3273,7 @@ fn sha256(s: &str) -> String {
 fn a_record_that_does_not_hash_to_its_name_is_ignored() {
     let t = Tmp::new();
     let e = home_env(&t);
-    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_CSS)]);
+    let (work, files) = umbrella(&t, &[("site", SIDE_TAB_TS)]);
     hook::run_hook(&rt_with(&work, e.clone()), &edit_event(&work, &files[0], "p1"));
     let session_dir = jsp::join(&[&index_dir(&t), &sha256("p1")]);
     let site = jsp::join(&[&work, "site"]);
@@ -3774,7 +3610,7 @@ fn hooks_on_explains_unwired_account_and_never_uses_another_accounts_skill() {
     let account_text = account.to_string_lossy().into_owned();
     let r = rt_with(&cwd, env(&[("HOME", &home_text), ("USERPROFILE", &home_text), ("CLAUDE_CONFIG_DIR", &account_text)]));
     let (out, _, _) = admin_run(&r, &["on"]);
-    assert!(out.contains("No design harness is wired"), "{out}");
+    assert!(out.contains("No harness is wired"), "{out}");
     assert!(out.contains(&account_text), "{out}");
     assert!(!home.join(".claude/settings.json").exists());
     assert!(!account.join("settings.json").exists());
@@ -3794,7 +3630,7 @@ fn hooks_on_explains_missing_launcher_and_unwritable_account_settings() {
         let account_text = account.to_string_lossy().into_owned();
         let r = rt_with(&cwd, env(&[("HOME", &cwd), ("USERPROFILE", &cwd), ("CLAUDE_CONFIG_DIR", &account_text)]));
         let (out, _, _) = admin_run(&r, &["on"]);
-        assert!(out.contains("No design harness is wired"), "{out}");
+        assert!(out.contains("No harness is wired"), "{out}");
         if malformed {
             assert!(out.contains("not valid JSON"), "{out}");
             assert!(!out.contains("No installed provider skill folders found"), "{out}");
@@ -3824,15 +3660,15 @@ fn status_and_on_recognize_enabled_hermes_plugins() {
         let (status, _, _) = admin_run(&r, &["status"]);
         assert!(!status.contains("not wired in any harness"), "{status}");
         let (out, _, _) = admin_run(&r, &["on"]);
-        assert!(!out.contains("No design harness is wired"), "{out}");
-        assert!(out.contains("Hermes design hook plugin is already enabled"), "{out}");
+        assert!(!out.contains("No harness is wired"), "{out}");
+        assert!(out.contains("Hermes architecture hook plugin is already enabled"), "{out}");
         assert!(!out.contains("No installed provider skill folders"), "{out}");
         let disabled = "plugins:\n  enabled: []\n  disabled: [platypus-arch-hook]\n";
         t.write(&config, disabled);
         let (status, _, _) = admin_run(&r, &["status"]);
         assert!(status.contains("not wired in any harness"), "{status}");
         let (out, _, _) = admin_run(&r, &["on"]);
-        assert!(out.contains("No design harness is wired"), "{out}");
+        assert!(out.contains("No harness is wired"), "{out}");
         assert_eq!(t.read(&config), disabled);
     }
 }
@@ -3869,11 +3705,11 @@ fn ren_2921_stop_ignores_other_sessions_files_in_shared_checkout() {
     let t = Tmp::new();
     let cwd = t.path();
     let r = rt(&cwd);
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
-    t.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
+    t.write("ARCHITECTURE.md", "---\nname: Api\ntopology: monolith\n---\n");
     let transcript = t.write(".test-home/transcript.jsonl", "{}\n");
-    // Another session writes UI, pipeline, and test files in the same checkout.
-    t.write("src/other-session.css", SIDE_TAB_CSS);
+    // Another session writes backend, pipeline, and test files in the same checkout.
+    t.write("src/other-session.ts", SIDE_TAB_TS);
     t.write("src/pipeline/token-pairing.ts", "export const accent = '#ff00aa';\n");
     t.write("tests/hillclimb.test.ts", "export const swatch = '#ff00aa';\n");
     // This session edits nothing: Stop must stay completely silent.
@@ -3889,13 +3725,13 @@ fn ren_2921_stop_ignores_other_sessions_files_in_shared_checkout() {
     let codex_res = hook::run_stop_hook(&r, &codex_stop(&cwd, &uuid_v7(now_ms() - 60_000)));
     assert_eq!(codex_res.stdout, "", "{}", codex_res.stdout);
 
-    // When this session edits its own UI file, only THAT file reports, without
+    // When this session edits its own file, only THAT file reports, without
     // [attribution unknown].
-    let mine = t.write("src/mine.css", SIDE_TAB_CSS);
+    let mine = t.write("src/mine.ts", SIDE_TAB_TS);
     hook::run_hook(&r, &edit_event(&cwd, &mine, "captain-1"));
     let res2 = hook::run_stop_hook(&r, &stop_none);
-    assert!(res2.stdout.contains("src/mine.css"), "{}", res2.stdout);
-    assert!(!res2.stdout.contains("other-session.css"), "{}", res2.stdout);
+    assert!(res2.stdout.contains("src/mine.ts"), "{}", res2.stdout);
+    assert!(!res2.stdout.contains("other-session.ts"), "{}", res2.stdout);
     assert!(!res2.stdout.contains("token-pairing.ts"), "{}", res2.stdout);
     assert!(!res2.stdout.contains("hillclimb.test.ts"), "{}", res2.stdout);
     assert!(!res2.stdout.contains("[attribution unknown]"), "{}", res2.stdout);
@@ -3911,12 +3747,13 @@ fn ren_2921_finding_reported_at_most_once_per_session_even_after_cache_eviction(
     let cwd = t.path();
     let e = home_env(&t);
     let r = rt_with(&cwd, e.clone());
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
-    let css = t.write("src/card.css", &format!("{GRADIENT_CSS}{SIDE_TAB_CSS}"));
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
+    t.write("SYSTEM.md", "# S\n");
+    let ts = t.write("src/card.ts", &format!("{GRADIENT_TS}{SIDE_TAB_TS}"));
 
-    let first_edit = hook::run_hook(&r, &edit_event(&cwd, &css, "captain"));
+    let first_edit = hook::run_hook(&r, &edit_event(&cwd, &ts, "captain"));
     assert!(first_edit.stdout.contains("[gradient-text]"), "{}", first_edit.stdout);
-    let second_edit = hook::run_hook(&r, &edit_event(&cwd, &css, "captain"));
+    let second_edit = hook::run_hook(&r, &edit_event(&cwd, &ts, "captain"));
     assert_eq!(second_edit.stdout, "", "repeat edit stays silent: {}", second_edit.stdout);
 
     let first_stop = hook::run_stop_hook(&r, &stop_event(&cwd, "captain"));
@@ -3925,127 +3762,76 @@ fn ren_2921_finding_reported_at_most_once_per_session_even_after_cache_eviction(
 
     // 12 other sessions in the same shared checkout evict "captain" from
     // .platypus/hook.cache.json (CACHE_MAX_SESSIONS = 8).
-    let other_css = t.write("src/other.css", GRADIENT_CSS);
+    let other_ts = t.write("src/other.ts", GRADIENT_TS);
     for i in 0..12 {
-        hook::run_hook(&r, &edit_event(&cwd, &other_css, &format!("worker-{i}")));
+        hook::run_hook(&r, &edit_event(&cwd, &other_ts, &format!("worker-{i}")));
     }
     let cache: Value = serde_json::from_str(&t.read(".platypus/hook.cache.json")).unwrap();
     assert!(cache["sessions"].get("captain").is_none(), "evicted from shared cache");
 
     // Re-editing and stopping in "captain" must STILL not repeat either finding.
-    let after_evict_edit = hook::run_hook(&r, &edit_event(&cwd, &css, "captain"));
+    let after_evict_edit = hook::run_hook(&r, &edit_event(&cwd, &ts, "captain"));
     assert_eq!(after_evict_edit.stdout, "", "survives eviction: {}", after_evict_edit.stdout);
     let after_evict_stop = hook::run_stop_hook(&r, &stop_event(&cwd, "captain"));
     assert_eq!(after_evict_stop.stdout, "", "Stop survives eviction: {}", after_evict_stop.stdout);
 }
 
 #[test]
-fn ren_2921_design_system_skips_non_ui_files_and_keeps_ui_files() {
-    // REN-2921 (3): Design-system rules skip tests, scripts, fixtures, native
-    // packages, non-UI packages, and server/pipeline .ts with no rendered markup;
-    // real UI files still trigger design-system rules.
+fn backend_scope_skips_ui_and_sensitive_files_and_gates_plain_scripts() {
     let t = Tmp::new();
     let cwd = t.path();
     let r = rt(&cwd);
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
-    t.write(
-        "DESIGN.md",
-        "---\ncolors:\n  primary: '#112233'\ntypography:\n  body:\n    fontFamily: Georgia\n---\n",
-    );
-    let config = read_config(&cwd);
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
+    t.write("PRODUCT.md", "# P\n");
+    t.write("DESIGN.md", "# D\n");
 
-    // Non-UI files in a React project: all skipped for design-system rules.
-    let non_ui = [
-        ("src/pipeline/token-pairing.ts", "export const swatch = '#ff00aa';\n"),
-        ("tests/hillclimb.test.ts", "const html = `<div style=\"color: #ff00aa\">x</div>`;\n"),
-        ("src/components/Card.test.tsx", "export const T = () => <div style={{ color: '#ff00aa' }} />;\n"),
-        ("scripts/gen-tokens.ts", "export const html = `<span style=\"color: #ff00aa\">x</span>`;\n"),
-        ("tests/fixtures/bad.css", ".bad { color: #ff00aa; }\n"),
-        ("src/server/handler.ts", "export function handler(): Promise<Article> { return fetchArticle({ color: '#ff00aa' }); }\n"),
-        ("src/server/types.ts", "export type Row = Array<Table> | Map<string, Header>; export const bg = '#ff00aa';\n"),
-        ("src/server/generic.ts", "export const map: Record<string, Box> = { a: make<Card>('#ff00aa') };\n"),
-        ("vite.config.ts", "export default { theme: '#ff00aa' };\n"),
-    ];
-    for (rel, body) in non_ui {
-        let p = t.write(rel, body);
-        let scan = design_system_options_for_file_content(&r, &config, &cwd, &p, Some(body));
-        assert!(scan.design_system.is_none(), "expected design-system skip for {rel}");
+    // UI files stay completely out of scope, even when PRODUCT.md / DESIGN.md exist.
+    for rel in [
+        "src/Card.tsx",
+        "src/Box.jsx",
+        "src/styles.css",
+        "src/page.html",
+        "src/App.vue",
+        "src/App.svelte",
+        "src/Layout.astro",
+    ] {
+        let p = t.write(rel, SIDE_TAB_TS);
+        let out = hook::run_hook(&r, &edit_event(&cwd, &p, "ui-skip"));
+        assert_eq!(audit_str(&out.audit, "skipped"), Some("extension"), "{rel}: {:?}", out.audit);
     }
 
-    // Real UI files in the same project: design-system rules run.
-    let ui = [
-        ("src/components/Card.tsx", "export const Card = () => <div style={{ color: '#ff00aa' }} />;\n"),
-        ("src/styles/card.css", ".card { color: #ff00aa; }\n"),
-        ("src/components/Card.styles.ts", "export const Card = styled.div`color: #ff00aa;`;\n"),
-        ("src/components/Badge.styles.ts", "export const badgeCss = css<Props>`color: #ff00aa;`;\n"),
-        ("src/components/Nested.styles.ts", "export const nestedCss = css<{ active: boolean; onClick: () => void }>`color: #ff00aa;`;\n"),
-        ("src/components/Global.styles.ts", "export const Global = createGlobalStyle<Theme>`body { color: #ff00aa; }`;\n"),
-        ("src/components/Inject.styles.ts", "export const reset = injectGlobal`body { color: #ff00aa; }`;\n"),
-        ("src/render/badge.ts", "export const badge = () => `<span style=\"color: #ff00aa\">New</span>`;\n"),
-        ("src/components/BoxCard.js", "export const Card = () => <Box style={{ color: '#ff00aa' }} />;\n"),
-        ("src/components/ModalHeader.js", "export const H = () => <Modal.Header>Hi</Modal.Header>;\n"),
-        ("src/components/Action.js", "export const A = () => <Button onClick={() => go()} style={{ color: '#ff00aa' }} />;\n"),
-        ("src/components/Spread.js", "export const S = (p) => <Card {...p}>Hi</Card>;\n"),
-        ("src/components/Frag.js", "export const F = () => <>Hi</>;\n"),
-    ];
-    for (rel, body) in ui {
-        let p = t.write(rel, body);
-        let scan = design_system_options_for_file_content(&r, &config, &cwd, &p, Some(body));
-        assert!(scan.design_system.is_some(), "expected design-system active for {rel}");
+    // Real env secrets remain sensitive/blocked; env templates are allowed.
+    for rel in [".env", ".env.local", ".env.production"] {
+        let p = t.write(rel, "SECRET=1\n");
+        let out = hook::run_hook(&r, &edit_event(&cwd, &p, "env-skip"));
+        assert_eq!(audit_str(&out.audit, "skipped"), Some("sensitive"), "{rel}: {:?}", out.audit);
+    }
+    for rel in [
+        "db/001.sql",
+        "prisma/schema.prisma",
+        "schema.graphql",
+        "ops/Dockerfile",
+        "ops/Containerfile.prod",
+        "api/openapi.yaml",
+        "api/swagger.json",
+        ".env.example",
+    ] {
+        let p = t.write(rel, "SELECT 1;\n");
+        let out = hook::run_hook(&r, &edit_event(&cwd, &p, "contract-ok"));
+        assert_eq!(audit_str(&out.audit, "kind"), Some("clean"), "{rel}: {:?}", out.audit);
     }
 
-    // End-to-end hook run on a styles-only .ts file with typed `css<Props>\`...\``
-    // and on a plain `.js` React component using only custom uppercase JSX tags.
-    t.write(".platypus/config.json", r#"{"detector":{"advisoryRules":"include"}}"#);
-    let typed_css_file = t.write(
-        "src/components/Chip.styles.ts",
-        "import { css } from 'styled-components';\nexport const chipCss = css<{ active: boolean }>`\n  color: #ff00aa;\n`;\n",
+    // Plain backend scripts stay skipped with only PRODUCT.md / DESIGN.md, and
+    // activate once SYSTEM.md / ARCHITECTURE.md / .platypus/ exists.
+    let py = t.write("app/main.py", "def ok():\n    return 1\n");
+    assert_eq!(
+        audit_str(&hook::run_hook(&r, &edit_event(&cwd, &py, "py-skip")).audit, "skipped"),
+        Some("plain-script")
     );
-    let typed_out = hook::run_hook(&r, &edit_event(&cwd, &typed_css_file, "s-typed-css"));
-    assert!(
-        typed_out.stdout.contains("[design-system-color]"),
-        "typed css<Props> styles-only .ts should fire design-system-color: {}",
-        typed_out.stdout
-    );
-    let custom_jsx_file = t.write(
-        "src/components/CustomBox.js",
-        "export const CustomBox = () => <Box style={{ color: '#ff00aa' }} />;\n",
-    );
-    let custom_jsx_out = hook::run_hook(&r, &edit_event(&cwd, &custom_jsx_file, "s-custom-jsx"));
-    assert!(
-        custom_jsx_out.stdout.contains("[design-system-color]"),
-        "plain .js file with custom uppercase JSX component should fire design-system-color: {}",
-        custom_jsx_out.stdout
-    );
-
-    // Non-UI package (no UI framework dependency): plain .ts skipped even with HTML string.
-    let t_srv = Tmp::new();
-    let srv_cwd = t_srv.path();
-    let r_srv = rt(&srv_cwd);
-    t_srv.write("package.json", r#"{"dependencies":{"express":"4.19.0"}}"#);
-    t_srv.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    let srv_body = "export const tpl = `<div style=\"color: #ff00aa\">hi</div>`;\n";
-    let srv_file = t_srv.write("src/mail.ts", srv_body);
-    assert!(
-        design_system_options_for_file_content(&r_srv, &read_config(&srv_cwd), &srv_cwd, &srv_file, Some(srv_body))
-            .design_system
-            .is_none(),
-        "non-UI package skips plain .ts design-system checks"
-    );
-
-    // Native package (React Native): .tsx skipped via existing native detection.
-    let t_nat = Tmp::new();
-    let nat_cwd = t_nat.path();
-    let r_nat = rt(&nat_cwd);
-    t_nat.write("package.json", r#"{"dependencies":{"react":"19.0.0","react-native":"0.76.0"}}"#);
-    t_nat.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    let nat_body = "export const Screen = () => <View style={{ color: '#ff00aa' }} />;\n";
-    let nat_file = t_nat.write("src/Screen.tsx", nat_body);
-    assert!(
-        design_system_options_for_file_content(&r_nat, &read_config(&nat_cwd), &nat_cwd, &nat_file, Some(nat_body))
-            .design_system
-            .is_none(),
-        "native React Native package skips .tsx design-system checks"
+    t.write("SYSTEM.md", "# System\n");
+    assert_eq!(
+        audit_str(&hook::run_hook(&r, &edit_event(&cwd, &py, "py-ok")).audit, "skipped"),
+        Some("plain-script-ack")
     );
 }
 
@@ -4058,37 +3844,37 @@ fn ren_2921_sidecar_stale_nag_and_full_footer_fire_at_most_once_per_session() {
     let cwd = t.path();
     let e = home_env(&t);
     let r = rt_with(&cwd, e);
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t.write(".platypus/config.json", r#"{"detector":{"advisoryRules":"include"}}"#);
-    t.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    let sidecar = t.write(".platypus/design.json", "{}");
+    t.write("ARCHITECTURE.md", "---\nname: Billing\ntopology: monolith\n---\n");
+    let sidecar = t.write(".platypus/architecture.json", "{}");
     set_mtime(&sidecar, 1_600_000_000_000);
 
-    let a = t.write("src/a.css", ".a { color: #ff00aa; }\n");
+    let a = t.write("src/a.ts", GRADIENT_TS);
     let first = hook::run_hook(&r, &edit_event(&cwd, &a, "captain"));
-    assert!(first.stdout.contains("DESIGN.md is newer"), "first emit shows stale note: {}", first.stdout);
+    assert!(first.stdout.contains("ARCHITECTURE.md is newer"), "first emit shows stale note: {}", first.stdout);
     assert!(first.stdout.contains("ask before `ignore-file`/`ignore-rule`"), "first emit shows trimmed full footer: {}", first.stdout);
     assert!(directive_footer(&r, false).len() < 320, "trimmed full footer stays concise");
 
     // Evict "captain" from shared hook.cache.json with 12 other sessions.
-    let z = t.write("src/z.css", ".z { color: #ff00aa; }\n");
+    let z = t.write("src/z.ts", GRADIENT_TS);
     for i in 0..12 {
         hook::run_hook(&r, &edit_event(&cwd, &z, &format!("other-{i}")));
     }
 
     // Second distinct file in "captain": NO second sidecar nag, SHORT footer.
-    let b = t.write("src/b.css", ".b { color: #ee11bb; }\n");
+    let b = t.write("src/b.ts", GRADIENT_TS);
     let second = hook::run_hook(&r, &edit_event(&cwd, &b, "captain"));
-    assert!(second.stdout.contains("[design-system-color]"), "{}", second.stdout);
-    assert!(!second.stdout.contains("DESIGN.md is newer"), "sidecar nag must not repeat: {}", second.stdout);
+    assert!(second.stdout.contains("[gradient-text]"), "{}", second.stdout);
+    assert!(!second.stdout.contains("ARCHITECTURE.md is newer"), "sidecar nag must not repeat: {}", second.stdout);
     assert!(second.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "short footer survives eviction: {}", second.stdout);
 
     // Stop with a new deferred finding in "captain": still NO second sidecar nag, SHORT footer.
-    let c = t.write("src/c.css", SIDE_TAB_CSS);
+    let c = t.write("src/c.ts", SIDE_TAB_TS);
     hook::run_hook(&r, &edit_event(&cwd, &c, "captain"));
     let stop = hook::run_stop_hook(&r, &stop_event(&cwd, "captain"));
     assert!(stop.stdout.contains("[side-tab]"), "{}", stop.stdout);
-    assert!(!stop.stdout.contains("DESIGN.md is newer"), "Stop must not repeat sidecar nag: {}", stop.stdout);
+    assert!(!stop.stdout.contains("ARCHITECTURE.md is newer"), "Stop must not repeat sidecar nag: {}", stop.stdout);
     assert!(stop.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "{}", stop.stdout);
 
     // Editing a SECOND project in the same session also does NOT repeat the
@@ -4096,15 +3882,15 @@ fn ren_2921_sidecar_stale_nag_and_full_footer_fire_at_most_once_per_session() {
     let t2 = Tmp::new();
     let cwd2 = t2.path();
     let r2 = rt_with(&cwd2, home_env(&t));
-    t2.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
+    t2.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t2.write(".platypus/config.json", r#"{"detector":{"advisoryRules":"include"}}"#);
-    t2.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    let sidecar2 = t2.write(".platypus/design.json", "{}");
+    t2.write("ARCHITECTURE.md", "---\nname: Orders\ntopology: monolith\n---\n");
+    let sidecar2 = t2.write(".platypus/architecture.json", "{}");
     set_mtime(&sidecar2, 1_600_000_000_000);
-    let d = t2.write("src/d.css", ".d { color: #ff00aa; }\n");
+    let d = t2.write("src/d.ts", GRADIENT_TS);
     let cross = hook::run_hook(&r2, &edit_event(&cwd2, &d, "captain"));
-    assert!(cross.stdout.contains("[design-system-color]"), "{}", cross.stdout);
-    assert!(!cross.stdout.contains("DESIGN.md is newer"), "cross-project edit must not repeat sidecar nag: {}", cross.stdout);
+    assert!(cross.stdout.contains("[gradient-text]"), "{}", cross.stdout);
+    assert!(!cross.stdout.contains("ARCHITECTURE.md is newer"), "cross-project edit must not repeat sidecar nag: {}", cross.stdout);
     assert!(cross.stdout.contains("Fix real issues, suppress false positives via `ignore-value`, or note why left."), "cross-project edit keeps short footer: {}", cross.stdout);
 }
 
@@ -4143,21 +3929,18 @@ fn ren_2921_parallel_session_state_saves_do_not_lose_history() {
 
 #[test]
 fn ren_2921_parallel_edits_do_not_repeat_full_footer_or_sidecar_notice() {
-    // Concurrent PostToolUse edits in the same session atomically claim
-    // FooterShown and DesignNoteShown under the shared session-flags lock so
-    // only one parallel worker emits each once-per-session notice.
     let t = Tmp::new();
     let cwd = t.path();
     let e = home_env(&t);
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t.write(".platypus/config.json", r#"{"detector":{"advisoryRules":"include"}}"#);
-    t.write("DESIGN.md", "---\ncolors:\n  primary: '#112233'\n---\n");
-    let sidecar = t.write(".platypus/design.json", "{}");
+    t.write("ARCHITECTURE.md", "---\nname: Api\ntopology: monolith\n---\n");
+    let sidecar = t.write(".platypus/architecture.json", "{}");
     set_mtime(&sidecar, 1_600_000_000_000);
 
     let workers = 4usize;
     let files: Vec<String> = (0..workers)
-        .map(|i| t.write(&format!("src/p{i}.css"), &format!(".p{i} {{ color: #ff00aa; }}\n")))
+        .map(|i| t.write(&format!("src/p{i}.ts"), GRADIENT_TS))
         .collect();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers));
     let outputs: Vec<String> = std::thread::scope(|s| {
@@ -4180,9 +3963,9 @@ fn ren_2921_parallel_edits_do_not_repeat_full_footer_or_sidecar_notice() {
     });
 
     for (i, out) in outputs.iter().enumerate() {
-        assert!(out.contains("[design-system-color]"), "worker {i} should emit finding: {out}");
+        assert!(out.contains("[gradient-text]"), "worker {i} should emit finding: {out}");
     }
-    let stale_count = outputs.iter().filter(|o| o.contains("DESIGN.md is newer")).count();
+    let stale_count = outputs.iter().filter(|o| o.contains("ARCHITECTURE.md is newer")).count();
     let full_footer_count = outputs
         .iter()
         .filter(|o| o.contains("ask before `ignore-file`/`ignore-rule`"))
@@ -4243,12 +4026,14 @@ fn ren_2921_hooks_reset_clears_only_that_projects_session_state() {
     let r_b = rt_with(&cwd_b, e);
     let session = "reset-sess";
 
-    t_a.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
-    t_b.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
-    let grad_css = ".h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }\n";
-    let file_a = t_a.write("src/a.css", grad_css);
-    let def_a = t_a.write("src/def.css", SIDE_TAB_CSS);
-    let file_b = t_b.write("src/b.css", grad_css);
+    t_a.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
+    t_b.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
+    t_a.write("SYSTEM.md", "# S\n");
+    t_b.write("SYSTEM.md", "# S\n");
+    let grad_ts = "const css = (s: TemplateStringsArray) => s;\nconst h = css`.h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }`;\n";
+    let file_a = t_a.write("src/a.ts", grad_ts);
+    let def_a = t_a.write("src/def.ts", SIDE_TAB_TS);
+    let file_b = t_b.write("src/b.ts", grad_ts);
 
     // Edit in both projects in the same session.
     assert!(hook::run_hook(&r_a, &edit_event(&cwd_a, &file_a, session)).stdout.contains("[gradient-text]"));
@@ -4287,11 +4072,11 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     let cwd = t.path();
     let e = home_env(&t);
     let r = rt_with(&cwd, e);
-    t.write("package.json", r#"{"dependencies":{"react":"19.0.0"}}"#);
+    t.write("package.json", r#"{"dependencies":{"express":"5.0.0"}}"#);
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxFindings":1}}}"#);
-    let grad = ".h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }\n";
-    let both = format!("{grad}{SIDE_TAB_CSS}");
-    let f = t.write("src/hero.css", &both);
+    let grad = "const css = (s: TemplateStringsArray) => s;\nconst h = css`.h { background: linear-gradient(90deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }`;\n";
+    let both = format!("{grad}{SIDE_TAB_TS}");
+    let f = t.write("src/hero.ts", &both);
 
     let first = hook::run_hook(&r, &edit_event(&cwd, &f, "cap-sess"));
     assert!(first.stdout.contains("... and 1 more"), "second finding was hidden by maxFindings: {}", first.stdout);
@@ -4300,8 +4085,8 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     assert!(first_had_gradient ^ first_had_tab, "exactly one finding shown: {}", first.stdout);
 
     // Fix the shown finding, leaving only the previously hidden finding.
-    let remaining_content = if first_had_gradient { SIDE_TAB_CSS } else { grad };
-    t.write("src/hero.css", remaining_content);
+    let remaining_content = if first_had_gradient { SIDE_TAB_TS } else { grad };
+    t.write("src/hero.ts", remaining_content);
     let second = hook::run_hook(&r, &edit_event(&cwd, &f, "cap-sess"));
     if first_had_gradient {
         assert!(second.stdout.contains("[side-tab]"), "previously hidden finding now appears: {}", second.stdout);
@@ -4312,31 +4097,31 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     // Stop pass with maxFindings: 1 across two deferred-finding files:
     // Stop #1 shows file 1 only; fixing file 1 and stopping again reveals file 2.
     t.write(".platypus/config.json", r#"{"hook":{"limits":{"maxFindings":1}}}"#);
-    let d1 = t.write("src/d1.css", SIDE_TAB_CSS);
-    let d2 = t.write("src/d2.css", ".card2 { border-left: 4px solid #3b82f6; border-radius: 10px; padding: 16px; }\n");
+    let d1 = t.write("src/d1.ts", SIDE_TAB_TS);
+    let d2 = t.write("src/d2.ts", "const css = (s: TemplateStringsArray) => s;\nconst card2 = css`.card2 { border-left: 4px solid #3b82f6; border-radius: 10px; padding: 16px; }`;\n");
     hook::run_hook(&r, &edit_event(&cwd, &d1, "cap-stop"));
     hook::run_hook(&r, &edit_event(&cwd, &d2, "cap-stop"));
     let stop1 = hook::run_stop_hook(&r, &stop_event(&cwd, "cap-stop"));
-    assert!(stop1.stdout.contains("src/d1.css"), "stop1 shows d1: {}", stop1.stdout);
-    assert!(stop1.stdout.contains("1 more in src/d2.css"), "stop1 hides d2: {}", stop1.stdout);
+    assert!(stop1.stdout.contains("src/d1.ts"), "stop1 shows d1: {}", stop1.stdout);
+    assert!(stop1.stdout.contains("1 more in src/d2.ts"), "stop1 hides d2: {}", stop1.stdout);
 
     // Fix d1 and run Stop again: d2's finding was never shown, so it must now emit.
-    t.write("src/d1.css", ".card { padding: 16px; }\n");
+    t.write("src/d1.ts", "export const ok = 1;\n");
     hook::run_hook(&r, &edit_event(&cwd, &d1, "cap-stop"));
     let stop2 = hook::run_stop_hook(&r, &stop_event(&cwd, "cap-stop"));
-    assert!(stop2.stdout.contains("src/d2.css") && stop2.stdout.contains("[side-tab]"), "stop2 reveals previously hidden d2: {}", stop2.stdout);
+    assert!(stop2.stdout.contains("src/d2.ts") && stop2.stdout.contains("[side-tab]"), "stop2 reveals previously hidden d2: {}", stop2.stdout);
 
     // Tight maxChars (500) with maxFindings allowing all: findings dropped by
     // budget clamp must NOT be marked reported either.
     t.write(".platypus/config.json", r#"{"hook":{"perEditRules":"all","limits":{"maxFindings":5,"maxChars":500}}}"#);
-    let font = ".b { font-family: 'Inter', sans-serif; }\n";
-    let three = format!("{grad}{SIDE_TAB_CSS}{font}");
-    let c = t.write("src/clamp.css", &three);
+    let font = "const b = css`.b { font-family: 'Inter', sans-serif; }`;\n";
+    let three = format!("{grad}{SIDE_TAB_TS}{font}");
+    let c = t.write("src/clamp.ts", &three);
     let c1 = hook::run_hook(&r, &edit_event(&cwd, &c, "cap-chars"));
     assert!(c1.stdout.contains("... and more"), "budget clamp should drop at least one finding: {}", c1.stdout);
     let mut hidden_snippet = String::new();
     let mut hidden_rule = "";
-    for (rule, snippet) in [("[gradient-text]", grad), ("[side-tab]", SIDE_TAB_CSS), ("[overused-font]", font)] {
+    for (rule, snippet) in [("[gradient-text]", grad), ("[side-tab]", SIDE_TAB_TS), ("[overused-font]", font)] {
         if !c1.stdout.contains(rule) {
             hidden_rule = rule;
             hidden_snippet = snippet.to_string();
@@ -4345,7 +4130,7 @@ fn ren_2921_capped_findings_are_not_marked_reported_until_shown() {
     }
     assert!(!hidden_rule.is_empty(), "at least one rule was clamped out: {}", c1.stdout);
     // Keep ONLY the clamped-out finding in the file and re-edit: it must now emit.
-    t.write("src/clamp.css", &hidden_snippet);
+    t.write("src/clamp.ts", &hidden_snippet);
     let c2 = hook::run_hook(&r, &edit_event(&cwd, &c, "cap-chars"));
     assert!(c2.stdout.contains(hidden_rule), "maxChars-hidden finding {hidden_rule} now appears: {}", c2.stdout);
 }
@@ -4359,8 +4144,9 @@ fn concurrent_duplicate_stop_invocations_run_one_deep_pass() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let e = claim_env(&t, &[]);
-    let file = t.write("src/card.css", SIDE_TAB_CSS);
+    let file = t.write("src/card.ts", SIDE_TAB_TS);
     // The per-edit pass records the file; side-tab is deferred to Stop.
     hook::run_hook(&rt_with(&cwd, e.clone()), &edit_event(&cwd, &file, "s-stop"));
     let stdin = stop_event(&cwd, "s-stop");
@@ -4383,16 +4169,17 @@ fn a_later_turn_with_a_new_edit_still_runs_its_deep_pass() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# S\n");
     let e = claim_env(&t, &[]);
     let r = rt_with(&cwd, e);
-    let first = t.write("src/a.css", SIDE_TAB_CSS);
+    let first = t.write("src/a.ts", SIDE_TAB_TS);
     hook::run_hook(&r, &edit_event(&cwd, &first, "s-turns"));
-    assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s-turns")).stdout.contains("a.css"));
+    assert!(hook::run_stop_hook(&r, &stop_event(&cwd, "s-turns")).stdout.contains("a.ts"));
     // Same session, identical Stop payload (Claude sends no turn id), new edit.
-    let second = t.write("src/b.css", SIDE_TAB_CSS);
+    let second = t.write("src/b.ts", SIDE_TAB_TS);
     hook::run_hook(&r, &edit_event(&cwd, &second, "s-turns"));
     let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s-turns"));
-    assert!(again.stdout.contains("b.css"), "{} {:?}", again.stdout, again.audit);
+    assert!(again.stdout.contains("b.ts"), "{} {:?}", again.stdout, again.audit);
 }
 
 #[test]
@@ -4400,7 +4187,8 @@ fn concurrent_cache_saves_leave_one_whole_cache_and_no_staging_files() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
-    let files: Vec<String> = (0..8).map(|i| t.write(&format!("src/c{i}.css"), SIDE_TAB_CSS)).collect();
+    t.write("SYSTEM.md", "# S\n");
+    let files: Vec<String> = (0..8).map(|i| t.write(&format!("src/c{i}.ts"), SIDE_TAB_TS)).collect();
     std::thread::scope(|s| {
         for (i, f) in files.iter().enumerate() {
             let cwd = cwd.clone();
@@ -4416,18 +4204,19 @@ fn concurrent_cache_saves_leave_one_whole_cache_and_no_staging_files() {
 }
 
 #[test]
-fn a_turn_that_only_changed_design_md_runs_a_new_deep_pass() {
-    // The claim key carries the design system: changing DESIGN.md alone is a
+fn a_turn_that_only_changed_architecture_md_runs_a_new_deep_pass() {
+    // The claim key carries the architecture docs: changing ARCHITECTURE.md alone is a
     // new pass, not a copy of the previous Stop.
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# System\n");
     let r = rt_with(&cwd, claim_env(&t, &[]));
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_event(&cwd, &css, "s-design"));
-    hook::run_stop_hook(&r, &stop_event(&cwd, "s-design"));
-    t.write("DESIGN.md", "# Design\n");
-    let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s-design"));
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_event(&cwd, &ts, "s-arch"));
+    hook::run_stop_hook(&r, &stop_event(&cwd, "s-arch"));
+    t.write("ARCHITECTURE.md", "# Architecture\n");
+    let again = hook::run_stop_hook(&r, &stop_event(&cwd, "s-arch"));
     assert_ne!(audit_str(&again.audit, "skipped"), Some("duplicate-event"), "{:?}", again.audit);
 }
 
@@ -4438,42 +4227,40 @@ fn a_cache_save_keeps_the_file_mode_and_a_symlinked_cache() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    t.write("SYSTEM.md", "# System\n");
     let r = rt(&cwd);
-    let css = t.write("src/a.css", SIDE_TAB_CSS);
+    let ts = t.write("src/a.ts", SIDE_TAB_TS);
     // A cache kept elsewhere, linked in, readable only by its owner.
     let real = t.write("elsewhere/cache.json", "{}");
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
     std::fs::create_dir_all(t.0.join(".platypus")).unwrap();
     std::os::unix::fs::symlink(&real, t.0.join(".platypus/hook.cache.json")).unwrap();
-    hook::run_hook(&r, &edit_event(&cwd, &css, "s-mode"));
+    hook::run_hook(&r, &edit_event(&cwd, &ts, "s-mode"));
     assert!(std::fs::symlink_metadata(t.0.join(".platypus/hook.cache.json")).unwrap().file_type().is_symlink(), "the link stays");
     assert!(t.read("elsewhere/cache.json").contains("s-mode"), "the save went through the link");
     assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
 }
 
 #[test]
-fn a_turn_that_only_changed_an_inherited_design_md_runs_a_new_deep_pass() {
-    // The app has no DESIGN.md of its own, so the deep pass reads the repo
-    // root's; editing that file alone must not read as a copy of the last Stop.
+fn a_turn_that_only_changed_an_inherited_architecture_md_runs_a_new_deep_pass() {
     let t = Tmp::new();
-    // A monorepo: the app inherits the workspace root's DESIGN.md.
+    // A monorepo: the service inherits the workspace root's ARCHITECTURE.md.
     t.write("pnpm-workspace.yaml", "packages:\n  - app\n");
     t.write("package.json", "{}");
-    t.write("DESIGN.md", "# Design\n");
+    t.write("ARCHITECTURE.md", "# Architecture\n");
     t.write("app/package.json", "{}");
     let app = jsp::join(&[&t.path(), "app"]);
     let r = rt_with(&app, claim_env(&t, &[]));
-    let css = t.write("app/src/a.css", SIDE_TAB_CSS);
-    hook::run_hook(&r, &edit_event(&app, &css, "s-inherit"));
+    let ts = t.write("app/src/a.ts", SIDE_TAB_TS);
+    hook::run_hook(&r, &edit_event(&app, &ts, "s-inherit"));
     hook::run_stop_hook(&r, &stop_event(&app, "s-inherit"));
     std::thread::sleep(std::time::Duration::from_millis(20));
-    t.write("DESIGN.md", "# Design\n\nColors changed.\n");
+    t.write("ARCHITECTURE.md", "# Architecture\n\nBoundaries changed.\n");
     let again = hook::run_stop_hook(&r, &stop_event(&app, "s-inherit"));
     assert_ne!(audit_str(&again.audit, "skipped"), Some("duplicate-event"), "{:?}", again.audit);
 }
 
-// #1237: plain .ts/.js is mostly not UI (a server, a CLI, a config), so the
-// hook scans it only in a project that uses Platypus.
+// Plain scripts (.ts/.js/.py) are scanned only in a project that uses Platypus.
 const TS_SLOP: &str = "const s = `.t{background: linear-gradient(90deg,#f00,#00f); -webkit-background-clip: text; color: transparent;}`;\n";
 
 #[test]
@@ -4481,6 +4268,9 @@ fn plain_scripts_skip_in_a_project_without_platypus_context() {
     let t = Tmp::new();
     let cwd = t.path();
     t.write("package.json", "{}");
+    // Even if Impeccable's PRODUCT.md / DESIGN.md exist, Platypus stays opt-in.
+    t.write("PRODUCT.md", "# Product\n");
+    t.write("DESIGN.md", "# Design\n");
     let r = rt(&cwd);
     let ts = t.write("src/server.ts", TS_SLOP);
     let out = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
@@ -4488,18 +4278,18 @@ fn plain_scripts_skip_in_a_project_without_platypus_context() {
     assert!(out.stdout.is_empty());
     let js = t.write("bin/cli.js", TS_SLOP);
     assert_eq!(audit_str(&hook::run_hook(&r, &edit_event(&cwd, &js, "s1")).audit, "skipped"), Some("plain-script"));
-    // Component and style files are UI wherever they are.
+    // UI components remain out of scope for backend Platypus.
     let tsx = t.write("src/Card.tsx", TS_SLOP);
-    assert!(hook::run_hook(&r, &edit_event(&cwd, &tsx, "s1")).stdout.contains("[gradient-text]"));
+    assert_eq!(audit_str(&hook::run_hook(&r, &edit_event(&cwd, &tsx, "s1")).audit, "skipped"), Some("extension"));
 }
 
 #[test]
 fn plain_scripts_scan_once_the_project_uses_platypus() {
-    for marker in ["PRODUCT.md", "DESIGN.md", "docs/PRODUCT.md", ".agents/context/DESIGN.md", ".platypus/config.json"] {
+    for marker in ["SYSTEM.md", "ARCHITECTURE.md", "docs/SYSTEM.md", ".agents/context/ARCHITECTURE.md", ".platypus/config.json"] {
         let t = Tmp::new();
         let cwd = t.path();
         t.write("package.json", "{}");
-        t.write(marker, if marker.ends_with(".json") { "{}" } else { "# Product\n" });
+        t.write(marker, if marker.ends_with(".json") { "{}" } else { "# System\n" });
         let r = rt(&cwd);
         let ts = t.write("src/theme.ts", TS_SLOP);
         let out = hook::run_hook(&r, &edit_event(&cwd, &ts, "s1"));
@@ -4508,13 +4298,11 @@ fn plain_scripts_scan_once_the_project_uses_platypus() {
 }
 
 #[test]
-fn plain_scripts_scan_in_a_monorepo_app_that_inherits_design_context() {
-    // Review: the app has its own package.json and no local context; it
-    // inherits the workspace root's DESIGN.md, so its scripts are in scope.
+fn plain_scripts_scan_in_a_monorepo_app_that_inherits_architecture_context() {
     let t = Tmp::new();
     t.write("pnpm-workspace.yaml", "packages:\n  - app\n");
     t.write("package.json", "{}");
-    t.write("DESIGN.md", "# Design\n");
+    t.write("ARCHITECTURE.md", "# Architecture\n");
     t.write("app/package.json", "{}");
     let app = jsp::join(&[&t.path(), "app"]);
     let r = rt(&app);
@@ -4543,7 +4331,7 @@ fn the_before_edit_gate_lets_a_plain_script_through_outside_platypus_projects() 
     let r = rt(&cwd);
     let write = cursor(&cwd, "Write", json!({"file_path": "src/server.ts", "content": TS_SLOP}));
     assert_eq!(hbe(&r, &write).0, "{\"permission\":\"allow\"}");
-    t.write("DESIGN.md", "# Design\n");
+    t.write("ARCHITECTURE.md", "# Architecture\n");
     assert!(hbe(&r, &write).0.starts_with("{\"permission\":\"deny\""), "with Platypus context the gate scans it");
 }
 

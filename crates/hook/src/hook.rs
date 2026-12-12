@@ -138,7 +138,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
     let project_cwd =
         resolve_cache_cwd(rt, primary_files.first().map(String::as_str), &session_cwd);
     audit.insert("cwd".into(), Value::String(project_cwd.clone()));
-    let mut target_files = expand_scan_targets(rt, &primary_files, &project_cwd);
+    let target_files = expand_scan_targets(rt, &primary_files, &project_cwd);
     let session_value = session_id_of(&event);
     audit.insert(
         "session".into(),
@@ -170,24 +170,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             &audit,
             vec![
                 ("skipped", Value::from("config-disabled")),
-                ("durationMs", ms_since(started)),
-            ],
-        );
-    }
-
-    // Native source in a native project is left alone; its web code is
-    // scanned with the stylesheets it pulls in, as a web project's is (#1644).
-    let project = resolve_project_platform(rt, &project_cwd);
-    if project.is_native() {
-        let kept: Vec<String> = primary_files.iter().filter(|file| !project.skips(file)).cloned().collect();
-        target_files = if kept.is_empty() { Vec::new() } else { expand_scan_targets(rt, &kept, &project_cwd) };
-    }
-    if target_files.is_empty() {
-        return result(
-            &audit,
-            vec![
-                ("skipped", Value::from("native-platform")),
-                ("platform", Value::String(project.platform.unwrap_or_default())),
                 ("durationMs", ms_since(started)),
             ],
         );
@@ -230,7 +212,6 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
     let mut skipped_bytes: u64 = 0;
     let quiet_mode = truthy(rt.env("PLATYPUS_HOOK_QUIET")) || config.quiet;
     let mut last_skip = "no-scannable-file";
-    let mut live_preview_edit: Option<String> = None;
     let mut suppressed_hit = false;
     let mut cache_dirty = false;
     let mut deferred_total: usize = 0;
@@ -256,7 +237,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
                     .unwrap_or_else(|| ext.clone()),
             ),
         );
-        if !ALLOWED_EXTS.contains(&ext.as_str()) && configured.is_none() {
+        if !is_backend_target_path(file_path) && configured.is_none() {
             last_skip = "extension";
             continue;
         }
@@ -300,20 +281,8 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
                 };
             }
         };
-        if crate::hook_lib::has_live_preview_markers(&content) {
-            // A live variant session owns this file. When it is the edited
-            // (primary) file, the whole event stands down, co-scanned
-            // stylesheets included: a clean ack or a finding about the
-            // companion file is the same mid-session noise the stand-down
-            // exists to prevent.
-            if primary_files.contains(file_path) && live_preview_edit.is_none() {
-                live_preview_edit = Some(file_path.clone());
-            }
-            last_skip = "live-preview";
-            continue;
-        }
         let scan = scans.entry(file_path.clone()).or_insert_with(|| {
-            design_system_options_for_file_content(rt, &config, &project_cwd, file_path, Some(&content))
+            architecture_options_for_file_content(rt, &config, &project_cwd, file_path, Some(&content))
         });
         let is_primary = primary_files.contains(file_path);
         if is_primary {
@@ -406,22 +375,10 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             }
         }
     }
-    if let Some(file) = live_preview_edit {
-        audit.insert("file".into(), Value::String(file));
-        return result(
-            &audit,
-            vec![
-                ("emitted", Value::Bool(false)),
-                ("skipped", Value::from("live-preview")),
-                ("durationMs", ms_since(started)),
-            ],
-        );
-    }
-
     if !fresh_groups.is_empty() && harness != "antigravity" {
         let scan = &scans[&fresh_groups[0].file_path];
         let short = claim_footer_mode_short(rt, &mut cache, &mut session_state, &session_id);
-        let reserve = design_note_reserve(rt, scan, &mut cache, &session_state, &session_id);
+        let reserve = architecture_note_reserve(rt, scan, &mut cache, &session_state, &session_id);
         let rendered = render_grouped_template_with_shown(
             rt,
             &fresh_groups,
@@ -434,7 +391,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         );
         let note_before = session_state.design_note_shown;
         let footer_before = session_state.footer_shown;
-        let text = append_design_system_note_once(
+        let text = append_architecture_note_once(
             rt,
             &rendered.text,
             scan,
@@ -500,7 +457,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
         {
             let base = render_clean_ack(rt, c, &project_cwd);
             let scan = &scans[c];
-            clean_ack = Some(append_design_system_note_once(
+            clean_ack = Some(append_architecture_note_once(
                 rt,
                 &base,
                 scan,
@@ -598,7 +555,7 @@ pub fn run_hook(rt: &Runtime, stdin: &str) -> RunResult {
             &audit,
             vec![
                 ("emitted", Value::Bool(false)),
-                ("skipped", Value::from("non-ui-ack")),
+                ("skipped", Value::from("plain-script-ack")),
                 ("durationMs", ms_since(started)),
             ],
         );
@@ -831,7 +788,8 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
                 !has_path_traversal(f)
                     && !is_sensitive_path(f)
                     && !is_generated_path(f)
-                    && (ALLOWED_EXTS.contains(&ext.as_str()) || match_configured_extension(f, &root_config.extensions).is_some())
+                    && (is_backend_target_path(f) || match_configured_extension(f, &root_config.extensions).is_some())
+                    && !plain_script_out_of_scope(&ext, match_configured_extension(f, &root_config.extensions).is_some(), root, &rt.env)
                     && !is_ignored_file(&rt.proc_cwd, f, root, &root_config.ignore_files)
                     && exists(f)
                     && is_scan_target_inside_project(rt, f, root)
@@ -839,8 +797,8 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             .take(STOP_MAX_FILES)
             .cloned()
             .collect();
-        let design_inputs = stop_design_inputs(rt, root);
-        if crate::hook_claim::claim_stop(rt, &event, root, &touched_paths, &design_inputs) == crate::hook_claim::Claim::Duplicate {
+        let arch_inputs = stop_architecture_inputs(rt, root);
+        if crate::hook_claim::claim_stop(rt, &event, root, &touched_paths, &arch_inputs) == crate::hook_claim::Claim::Duplicate {
             // A duplicate says more than an empty root's skip, so it wins.
             first_skip = Some(result(
                 &root_audit,
@@ -863,7 +821,10 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
             }
             let ext = js::to_lower_case(&jsp::extname(file_path));
             let configured = match_configured_extension(file_path, &root_config.extensions);
-            if !ALLOWED_EXTS.contains(&ext.as_str()) && configured.is_none() {
+            if !is_backend_target_path(file_path) && configured.is_none() {
+                continue;
+            }
+            if plain_script_out_of_scope(&ext, configured.is_some(), root, &rt.env) {
                 continue;
             }
             if is_ignored_file(&rt.proc_cwd, file_path, root, &root_config.ignore_files) {
@@ -877,11 +838,8 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
                 Ok(b) => String::from_utf8_lossy(&b).into_owned(),
                 Err(_) => continue,
             };
-            if crate::hook_lib::has_live_preview_markers(&content) {
-                continue;
-            }
             let scan = scans.entry(file_path.clone()).or_insert_with(|| {
-                design_system_options_for_file_content(rt, &root_config, root, file_path, Some(&content))
+                architecture_options_for_file_content(rt, &root_config, root, file_path, Some(&content))
             });
             let findings = detector_detect_text(&content, file_path, scan);
             stop_baseline::reconcile(&mut root_cache, &session_id, file_path, &findings);
@@ -959,7 +917,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
     let config = passes[lead].config.clone();
     let scan = passes[lead].scans[&fresh_groups[0].file_path].clone();
     let short = claim_footer_mode_short(rt, &mut passes[lead].cache, &mut session_state, &session_id);
-    let reserve = design_note_reserve(rt, &scan, &mut passes[lead].cache, &session_state, &session_id);
+    let reserve = architecture_note_reserve(rt, &scan, &mut passes[lead].cache, &session_state, &session_id);
     let rendered = render_grouped_template_with_shown(
         rt,
         &fresh_groups,
@@ -971,7 +929,7 @@ pub fn run_stop_hook(rt: &Runtime, stdin: &str) -> RunResult {
         },
     );
     let note_before = session_state.design_note_shown;
-    let text = append_design_system_note_once(
+    let text = append_architecture_note_once(
         rt,
         &rendered.text,
         &scan,

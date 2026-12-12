@@ -1,42 +1,30 @@
-//! The foundations a project's own files can settle: one bounded walk of
-//! the root, then a check per item. Each check answers `Checked`,
+//! The foundations a backend project's own files can settle: one bounded walk
+//! of the root, then a check per item. Each check answers `Checked`,
 //! `Failing`, or nothing (not sent) when the files can't prove either way.
 //!
 //! Every file is reached through a [`Source`]: the CLI's reads a checkout
-//! (`platypus foundations`, a full `detect`), and [`ListingScan`] accepts a
-//! repository's tree listing and streamed blobs for hosts without a filesystem
-//! (a wasm32 Worker). [`scan_listing`] remains as a map-based convenience
-//! wrapper. Nothing here touches the filesystem, a process, a thread or the
-//! clock.
+//! (`platypus foundations`), and [`ListingScan`] accepts a repository's tree
+//! listing and streamed blobs for hosts without a filesystem. Nothing here
+//! touches the filesystem, a process, a thread or the clock.
 
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 mod listing;
 pub use listing::{scan_listing, ListingOptions, ListingScan, Outcome};
 
-/// Paths the walk lists before it stops.
 pub const MAX_FILES: usize = 20_000;
-/// Directory entries the walk looks at, files and directories alike.
 pub const MAX_ENTRIES: usize = 100_000;
-/// Whole text retained for structural files. Other files become facts.
 const MAX_WHOLE_BYTES: usize = 4 * 1024 * 1024;
-/// Maximum number of structural files whose text can be retained.
 const MAX_WHOLE_FILES: usize = 128;
-/// Bytes the secrets scan reads in all; past it, nothing is proven.
 const MAX_SECRET_BYTES: u64 = 256 * 1024 * 1024;
-/// Files read for their content.
 const MAX_READS: usize = 6_000;
-/// Bytes read from one file.
 pub const MAX_BYTES: u64 = 512 * 1024;
-/// Larger files are data or bundles, not source anyone wrote: never read.
 pub const MAX_FILE: u64 = 2 * 1024 * 1024;
 const GIANT_LINES: usize = 1_000;
-/// Tracked files read for key formats.
 const MAX_SECRET_READS: usize = 20_000;
 
 const SKIP_DIRS: &[&str] = &[
@@ -67,27 +55,16 @@ const SKIP_DIRS: &[&str] = &[
     "storybook-static",
     "public/build",
 ];
-/// Hidden directories the checks need; every other one is skipped.
 const HIDDEN_KEPT: &[&str] = &[
     ".github",
     ".circleci",
     ".gitlab",
-    ".storybook",
     ".renovaterc",
 ];
 
-/// Where the scan's files come from.
 pub trait Source {
-    /// The walk's files: relative, `/`-separated and sorted (build it with
-    /// [`walk`]), and whether a cap stopped the walk early.
     fn files(&self) -> (Vec<String>, bool);
-    /// The first [`MAX_BYTES`] of a regular file no larger than
-    /// [`MAX_FILE`]; `None` for anything else or a file that can't be read.
-    /// Any path may be asked for, listed or not.
     fn read(&self, path: &str) -> Option<Vec<u8>>;
-    /// Per-file facts computed from one bounded read. Sources that accept
-    /// streaming input can override this and return facts without retaining
-    /// the file text. The default implementation reads and summarizes once.
     fn file_facts(&self, path: &str) -> FactRead {
         let Some(bytes) = self.read(path) else {
             return FactRead::Unreadable;
@@ -97,8 +74,6 @@ pub trait Source {
         };
         FactRead::Present(FileFacts::from_text(path, &text))
     }
-    /// Read and summarize one tracked file for the secrets check. Listing
-    /// sources can answer from per-file secret facts and never return text.
     fn secret_read(&self, path: &str, left: u64) -> SecretRead {
         let Some(bytes) = self.read_whole(path, left.saturating_add(1)) else {
             return SecretRead::Skipped { read_bytes: 0 };
@@ -119,46 +94,28 @@ pub trait Source {
             facts: SecretFacts::from_text(path, &text),
         }
     }
-    /// Up to `limit` bytes of a regular file, for the secrets scan; `None`
-    /// for anything else or a file that can't be read. A source may stop
-    /// after the first 8,192 bytes once they hold a NUL byte.
     fn read_whole(&self, path: &str, limit: u64) -> Option<Vec<u8>>;
-    /// The files git tracks under the root, for the secrets scan.
     fn tracked(&self) -> Tracked;
-    /// The repository's top when the root is a folder inside it: a source
-    /// whose [`Source::files`] lists just the [`TOP_CONFIG`] files there
-    /// (and `.github/workflows/*`).
     fn top(&self) -> Option<Box<dyn Source + '_>> {
         None
     }
-    /// A file a check will ask for once the one before it arrives. A source
-    /// that fetches in passes notes it now, so both come in one pass. Never a
-    /// read, and not counted against the scan's reads; others ignore it.
     fn prefetch(&self, _path: &str) {}
 }
 
-/// The result of summarizing one file from a source.
 #[derive(Clone, Debug, Default)]
 pub enum FactRead {
-    /// The listing has not supplied this file yet.
     Missing,
-    /// The file was supplied but is binary, oversized, or unreadable.
     #[default]
     Unreadable,
-    /// The text was summarized and then dropped, except for bounded
-    /// structural files retained whole by [`FileFacts`].
     Present(FileFacts),
 }
 
-/// A redacted location discovered during the one-time secrets pass.
 #[derive(Clone, Debug)]
 pub struct SecretFact {
     line: usize,
     kind: &'static str,
 }
 
-/// Per-file secrets summary. It contains locations and kinds only, never a
-/// matched key or value.
 #[derive(Clone, Debug, Default)]
 pub struct SecretFacts {
     bytes: u64,
@@ -216,8 +173,6 @@ impl SecretFacts {
     }
 }
 
-/// Result of a bounded secrets read. `Missing` is used only by incremental
-/// listing sources and means the host should fetch the requested path.
 #[derive(Clone, Debug)]
 pub enum SecretRead {
     Missing,
@@ -226,16 +181,11 @@ pub enum SecretRead {
     Text { read_bytes: u64, facts: SecretFacts },
 }
 
-/// Small check-specific facts derived from one file. Structural files may
-/// retain whole text, up to 128 files and 4 MiB total per scan, for parsers
-/// that have no smaller equivalent representation; all other file text is
-/// dropped after these facts are computed.
 #[derive(Clone, Debug, Default)]
 pub struct FileFacts {
     whole: Option<Rc<str>>,
     bytes: usize,
     inline_ignore: bool,
-    php_page: bool,
     ci_test: bool,
     ci_trigger: bool,
     ci_unknown: bool,
@@ -245,27 +195,15 @@ pub struct FileFacts {
     package_renovate: bool,
     scripts: BTreeSet<String>,
     package_dependencies: BTreeSet<String>,
-    icon_links: Vec<(String, String)>,
-    manifest_icons: Vec<String>,
-    has_icons: bool,
-    error_boundary: bool,
-    catch_all: bool,
-    social_preview: bool,
     captures_errors: bool,
-    motion_guard: bool,
-    has_motion: bool,
-    design_vars: BTreeSet<String>,
-    design_uses: BTreeSet<String>,
-    design_theme: bool,
-    design_tailwind_colors: bool,
-    hardcoded_colors: usize,
+    has_health_endpoint: bool,
+    has_healthcheck_docker: bool,
+    has_structured_logger: bool,
+    has_unstructured_log: bool,
     giant_lines: Option<usize>,
     generated: bool,
     migration_seen: bool,
     migration_missing: bool,
-    rails_api_only: bool,
-    astro_src_dir: Option<String>,
-    astro_public_dir: Option<String>,
 }
 
 impl FileFacts {
@@ -273,8 +211,6 @@ impl FileFacts {
         let set_bytes = |values: &BTreeSet<String>| {
             values
                 .iter()
-                // String header, backing allocation, and an estimate for its
-                // share of the B-tree node that owns it.
                 .map(|value| value.capacity() + std::mem::size_of::<String>() + 32)
                 .sum::<usize>()
         };
@@ -283,22 +219,6 @@ impl FileFacts {
             + set_bytes(&self.deps)
             + set_bytes(&self.scripts)
             + set_bytes(&self.package_dependencies)
-            + set_bytes(&self.design_vars)
-            + set_bytes(&self.design_uses)
-            + self.icon_links.capacity() * std::mem::size_of::<(String, String)>()
-            + self
-                .icon_links
-                .iter()
-                .map(|(a, b)| a.capacity() + b.capacity())
-                .sum::<usize>()
-            + self.manifest_icons.capacity() * std::mem::size_of::<String>()
-            + self
-                .manifest_icons
-                .iter()
-                .map(String::capacity)
-                .sum::<usize>()
-            + self.astro_src_dir.as_ref().map_or(0, String::capacity)
-            + self.astro_public_dir.as_ref().map_or(0, String::capacity)
     }
 
     fn from_text(path: &str, text: &str) -> Self {
@@ -313,16 +233,8 @@ impl FileFacts {
             ..Self::default()
         };
 
-        if ext(path) == "php" {
-            static PAGE: OnceLock<Regex> = OnceLock::new();
-            facts.php_page = re(
-                &PAGE,
-                r"(?i)<!doctype html|(?:^|[^<])<(?:html|head|body)[\s>]",
-            )
-            .is_match(&evidence);
-        }
-
         let n = name(path);
+        let lower_name = n.to_ascii_lowercase();
         if n == "package.json" && path.matches('/').count() <= 2 {
             if let Ok(value) = serde_json::from_str::<Value>(text) {
                 for key in ["dependencies", "devDependencies", "peerDependencies"] {
@@ -362,91 +274,45 @@ impl FileFacts {
             }
         }
 
-        facts.has_icons = evidence.contains("icons");
-        facts.icon_links = extract_icon_links(&evidence);
-        // A page's `rel="manifest"` may link a file of any name, so any JSON
-        // object that could hold icons keeps their sources.
-        if text.trim_start().starts_with('{') && text.contains("icons") {
-            facts.manifest_icons = serde_json::from_str::<Value>(text)
-                .ok()
-                .and_then(|v| v.get("icons").and_then(Value::as_array).cloned())
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|i| i.get("src").and_then(Value::as_str).map(str::to_string))
-                .collect();
-        }
-        facts.error_boundary = text.contains("ErrorBoundary");
-        static CATCH_ALL: OnceLock<Regex> = OnceLock::new();
-        facts.catch_all = re(
-            &CATCH_ALL,
-            r#"path\s*[=:]\s*\{?\s*["'`](\*|/\*)["'`]|/:pathMatch\(\.\*\)\*|/:catchAll\(\.\*\)"#,
-        )
-        .is_match(text);
-        facts.social_preview = {
-            let t = evidence.as_str();
-            t.contains("og:image")
-                || t.contains("twitter:image")
-                || (t.contains("useSeoMeta") && t.contains("ogImage"))
-                || (t.contains("openGraph") && t.contains("images"))
-        };
         static CAPTURE: OnceLock<Regex> = OnceLock::new();
         let capture = re(
             &CAPTURE,
-            r#"\bcapture_exceptions["']?\s*[:=]\s*(?:true|True|\{)|\bposthog\??\.captureException\b|["'`]\$exception["'`]|\bsentry-cdn\.com/|\.ingest\.(?:[a-z]{2}\.)?sentry\.io\b|\b_rollbarConfig\b|\bDD_RUM\.init\b|\bdatadoghq-browser-agent\b|\bcdn\.logrocket\.(?:io|com)/|\bjs\.honeybadger\.io/|\bbugsnag(?:\.min)?\.js\b"#,
+            r#"\bSentry\.init\s*\(|\bsentry_sdk\.init\s*\(|\bcaptureException\s*\(|\bcapture_exception\s*\(|\bcapture_exceptions["']?\s*[:=]\s*(?:true|True|\{)|\.ingest\.(?:[a-z]{2}\.)?sentry\.io\b|\bnewrelic\.(?:agent|noticeError)\b|\bddtrace\b|\bDD_TRACE_ENABLED\b|\bNodeSDK\b|\bRollbar\s*\(|\bhoneybadger\.(?:configure|notify)\b|\bBugsnag\.start\b"#,
         );
         facts.captures_errors = capture.is_match(&evidence);
 
-        static MOTION: OnceLock<Regex> = OnceLock::new();
-        static GUARD: OnceLock<Regex> = OnceLock::new();
-        let motion = re(
-            &MOTION,
-            r#"@keyframes\b|\banimation\s*:|\btransition\s*:|\banimate-[\w\[]+|\.animate\s*\(|\b(?:in|out|transition):[a-z]|\btransition:[a-z]|<motion\."#,
-        );
-        let guard = re(
-            &GUARD,
-            r"prefers-reduced-motion|\bmotion-(safe|reduce):|\buseReducedMotion\b|\breducedMotion\b|\bMotionConfig\b",
-        );
-        facts.motion_guard = guard.is_match(&evidence);
-        facts.has_motion = motion
-            .find_iter(&evidence)
-            .any(|m| m.as_str() != "animate-none")
-            || tailwind_transition(&evidence);
-
-        static COLOR_VAR: OnceLock<Regex> = OnceLock::new();
-        static COLOR_USE: OnceLock<Regex> = OnceLock::new();
-        static HARD: OnceLock<Regex> = OnceLock::new();
-        static THEME: OnceLock<Regex> = OnceLock::new();
-        let color_var = re(
-            &COLOR_VAR,
-            r"(?i)--[\w-]+\s*:\s*(#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|oklab\(|lab\(|lch\(|color-mix\()",
-        );
-        let color_use = re(&COLOR_USE, r"\bvar\(\s*(--[\w-]+)\s*[,)]");
-        let hard = re(&HARD, r"(?i)#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|\brgba?\(\s*\d");
-        let theme = re(
-            &THEME,
-            r"\b(createTheme|extendTheme|createStitches|defineTokens|defineSemanticTokens|createGlobalTheme|createThemeContract)\s*\(",
-        );
-        for m in color_var.find_iter(&evidence) {
-            let property = m.as_str().split(':').next().unwrap_or("");
-            if !["--swiper-", "--tw-", "--bs-", "--mdc-"]
-                .iter()
-                .any(|p| property.starts_with(p))
-            {
-                facts.design_vars.insert(property.trim().to_string());
-            }
+        if lower_name == "dockerfile"
+            || lower_name.starts_with("dockerfile.")
+            || lower_name == "containerfile"
+            || lower_name.starts_with("containerfile.")
+        {
+            static DOCKER_HEALTH: OnceLock<Regex> = OnceLock::new();
+            facts.has_healthcheck_docker =
+                re(&DOCKER_HEALTH, r"(?im)^\s*HEALTHCHECK\b").is_match(&evidence);
         }
-        facts
-            .design_uses
-            .extend(color_use.captures_iter(&evidence).map(|c| c[1].to_string()));
-        facts.design_theme = theme.is_match(&evidence)
-            || (evidence.contains("@theme") && evidence.contains("--color-"));
-        facts.design_tailwind_colors =
-            name(path).starts_with("tailwind.config.") && evidence.contains("colors");
-        let stripped = color_var.replace_all(&evidence, "");
-        facts.hardcoded_colors = hard
-            .find_iter(&stripped)
-            .filter(|m| m.start() == 0 || stripped.as_bytes()[m.start() - 1] != b'&')
-            .count();
+
+        if BACKEND_CODE_EXTS.contains(&ext(path)) && !is_test_path(path) && !is_minified(path) {
+            static HEALTH_ROUTE: OnceLock<Regex> = OnceLock::new();
+            static STRUCT_LOG: OnceLock<Regex> = OnceLock::new();
+            static UNSTRUCT_JS: OnceLock<Regex> = OnceLock::new();
+            static UNSTRUCT_PY: OnceLock<Regex> = OnceLock::new();
+            facts.has_health_endpoint = re(
+                &HEALTH_ROUTE,
+                r#"(?i)["'`]/(?:api/)?(?:v\d+/)?(?:_?(?:healthz?|readyz?|livez?|health-?check|readiness|liveness))(?:[/?#"']|$)"#,
+            )
+            .is_match(&evidence);
+            facts.has_structured_logger = re(
+                &STRUCT_LOG,
+                r#"\bpino\s*\(|\bwinston\.createLogger\b|\bstructlog\.(?:configure|get_logger)\b|\bJsonFormatter\b|\bjsonlogger\b|\blogging\.config\.dictConfig\b"#,
+            )
+            .is_match(&evidence);
+            facts.has_unstructured_log = if ext(path) == "py" {
+                re(&UNSTRUCT_PY, r"(?-u:\b)print\s*\(").is_match(&evidence)
+            } else {
+                re(&UNSTRUCT_JS, r"\bconsole\.(?:log|warn|error|info|debug)\s*\(")
+                    .is_match(&evidence)
+            };
+        }
 
         facts.giant_lines = Some(text.lines().count());
         let head = text
@@ -459,15 +325,13 @@ impl FileFacts {
             || head.contains("do not edit")
             || head.contains("auto-generated")
             || head.contains("autogenerated");
-        static API_ONLY: OnceLock<Regex> = OnceLock::new();
-        facts.rails_api_only =
-            re(&API_ONLY, r"\bconfig\.api_only\s*=\s*true\b").is_match(&evidence);
+
         let lower_path = path.to_ascii_lowercase();
         if lower_path.ends_with(".up.sql") {
             facts.migration_seen = true;
         } else if matches!(
             ext(path),
-            "rb" | "php" | "js" | "ts" | "cjs" | "mjs" | "sql"
+            "rb" | "php" | "js" | "ts" | "cjs" | "mjs" | "sql" | "py"
         ) {
             facts.migration_seen = false;
         }
@@ -493,8 +357,23 @@ impl FileFacts {
                 &DOWN,
                 r"\b(exports\.down|function\s+down|async\s+down\s*\(|\bdown\s*[:=]\s*(async\s*)?(\(|function)|public\s+async\s+down\s*\()",
             );
-            facts.migration_seen = up.is_match(&text);
-            facts.migration_missing = facts.migration_seen && !down.is_match(&text);
+            facts.migration_seen = up.is_match(text);
+            facts.migration_missing = facts.migration_seen && !down.is_match(text);
+        } else if ext(path) == "py"
+            && (lower_path.contains("alembic/versions/") || lower_path.contains("migrations/versions/"))
+        {
+            static PY_UP: OnceLock<Regex> = OnceLock::new();
+            static PY_DOWN_HEADER: OnceLock<Regex> = OnceLock::new();
+            static PY_DOWN_STUB: OnceLock<Regex> = OnceLock::new();
+            let up = re(&PY_UP, r"(?m)^\s*def\s+upgrade\s*\(");
+            let down_header = re(&PY_DOWN_HEADER, r"(?m)^\s*def\s+downgrade\s*\(");
+            let down_stub = re(
+                &PY_DOWN_STUB,
+                r"(?ms)^\s*def\s+downgrade\s*\([^)]*\)[^:]*:\s*(?:#[^\n]*\n|\s)*(?:pass\b|raise\s+NotImplementedError\b)",
+            );
+            facts.migration_seen = up.is_match(&evidence);
+            facts.migration_missing = facts.migration_seen
+                && (!down_header.is_match(&evidence) || down_stub.is_match(&evidence));
         } else if ext(path) == "sql"
             && !lower_path.ends_with(".up.sql")
             && !lower_path.ends_with(".down.sql")
@@ -513,21 +392,6 @@ impl FileFacts {
                     .lines()
                     .map(str::trim)
                     .any(|l| !l.is_empty() && !l.starts_with("--"));
-            }
-        }
-
-        if n.starts_with("astro.config.") {
-            static DIR: OnceLock<Regex> = OnceLock::new();
-            let dir = re(
-                &DIR,
-                r#"\b(srcDir|publicDir)\s*:\s*['"`](?:\./)?([^'"`]+?)/?['"`]"#,
-            );
-            for capture in dir.captures_iter(text) {
-                if &capture[1] == "srcDir" {
-                    facts.astro_src_dir = Some(capture[2].to_string());
-                } else {
-                    facts.astro_public_dir = Some(capture[2].to_string());
-                }
             }
         }
 
@@ -562,8 +426,6 @@ impl FileFacts {
             facts.ci_unknown = unknown;
         }
 
-        // Already cut to MAX_BYTES above; a cut through a character decodes a
-        // few bytes longer, and the sample still stands, as the old read's did.
         if whole_candidate(path) {
             facts.whole = Some(Rc::from(text));
         }
@@ -581,45 +443,20 @@ fn whole_candidate(path: &str) -> bool {
         )
 }
 
-fn extract_icon_links(text: &str) -> Vec<(String, String)> {
-    static LINK: OnceLock<Regex> = OnceLock::new();
-    static REL: OnceLock<Regex> = OnceLock::new();
-    static HREF: OnceLock<Regex> = OnceLock::new();
-    re(&LINK, r"(?is)<link\b[^>]*>")
-        .find_iter(text)
-        .filter_map(|link| {
-            let tag = link.as_str();
-            let rel = re(&REL, r#"(?i)\brel\s*=\s*["']([^"']+)["']"#).captures(tag)?;
-            let href = re(&HREF, r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#).captures(tag)?;
-            Some((rel[1].to_ascii_lowercase(), href[1].to_string()))
-        })
-        .collect()
-}
-
-/// What git says it tracks.
 pub enum Tracked {
-    /// The root isn't in a git work tree: the walk stands in.
     NotRepo,
-    /// Git failed or ran past its deadline: nothing is proven.
     Failed,
-    /// The host skips the secrets scan: no item, nothing read for it.
     Unscanned,
-    /// Relative, `/`-separated paths. `complete` is false when the list
-    /// itself was capped: a found key still fails, a pass isn't claimed.
     Files { files: Vec<String>, complete: bool },
 }
 
-/// A directory entry the walk is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     File,
     Dir,
-    /// A symlink, a device, or an entry whose type can't be read: skipped.
     Other,
 }
 
-/// The CI and dependency-update config read at a repository's top when the
-/// root is a folder inside it, besides `.github/workflows/*`.
 pub const TOP_CONFIG: &[&str] = &[
     ".gitlab-ci.yml",
     ".circleci/config.yml",
@@ -637,13 +474,6 @@ pub const TOP_CONFIG: &[&str] = &[
     ".snyk",
 ];
 
-/// The bounded walk every source lists through: depth first in name order,
-/// skipping build output, dependencies and hidden folders, stopping at
-/// [`MAX_FILES`] files or [`MAX_ENTRIES`] entries. `list(dir, budget)`
-/// gives a folder's entries (`""` is the root) in name order, or `None`
-/// when it can't be read; past `budget` entries it may stop reading, since
-/// the walk stops there. Returns the files, sorted, and whether a cap
-/// stopped the walk.
 pub fn walk(
     mut list: impl FnMut(&str, usize) -> Option<Vec<(String, Kind)>>,
 ) -> (Vec<String>, bool) {
@@ -687,7 +517,6 @@ pub fn walk(
                 Kind::Other => {}
             }
         }
-        // Depth first, in name order.
         stack.extend(subdirs.into_iter().rev());
     }
     files.sort();
@@ -710,8 +539,6 @@ impl State {
     }
 }
 
-/// Where a key-shaped string sits in a tracked file. Shown on the terminal
-/// only: never uploaded, never in `--json`, and never the value itself.
 pub struct SecretHit {
     pub file: String,
     pub line: usize,
@@ -723,36 +550,27 @@ pub struct Report {
     pub items: BTreeMap<&'static str, State>,
     pub secrets: Vec<SecretHit>,
     pub giant_files: Vec<(String, usize)>,
-    /// No file at all under the root.
     pub empty: bool,
-    /// A UI file carries an inline detector ignore, which can hide a finding.
     pub inline_ignores: bool,
-    /// The walk or the reads hit a cap: some file went unseen.
     pub incomplete: bool,
 }
 
 struct Project<'a> {
     src: &'a dyn Source,
-    /// Relative, `/`-separated, sorted.
     files: Vec<String>,
     truncated: bool,
     reads: std::cell::Cell<usize>,
     read_capped: std::cell::Cell<bool>,
-    /// Files the source hasn't fetched yet, as distinct from ones it can't read.
     missing: std::cell::RefCell<std::collections::HashSet<String>>,
     facts: std::cell::RefCell<std::collections::HashMap<String, Option<Rc<FileFacts>>>>,
     whole_files: std::cell::Cell<usize>,
     whole_bytes: std::cell::Cell<usize>,
-    /// The root package.json's dependencies: they name the framework.
     root_deps: BTreeSet<String>,
-    /// Every manifest's, nested ones included: for SDK lookups.
     deps: BTreeSet<String>,
     scripts: BTreeSet<String>,
     has_package_json: bool,
     package_renovate: bool,
     has_manifest: bool,
-    /// A web view's file names, mapped back to the real ones.
-    alias: std::collections::HashMap<String, String>,
 }
 
 pub fn scan(src: &dyn Source) -> Report {
@@ -766,8 +584,6 @@ pub fn scan(src: &dyn Source) -> Report {
         return r;
     }
     p.load_manifests();
-    // A folder inside a repository: CI and dependency config live at the
-    // repository's top.
     let top = src.top();
     let top_config = top.as_deref().map(|t| Project::new(t, t.files().0, false));
     let mut put = |id: &'static str, s: Option<State>| {
@@ -793,58 +609,26 @@ pub fn scan(src: &dyn Source) -> Report {
         },
     );
     put("infrastructure-as-code", p.infrastructure_as_code());
-    // A subfolder without a README of its own isn't judged by the top's.
     put(
         "readme-runs",
         p.readme_runs()
             .filter(|_| top.is_none() || p.readme().is_some()),
     );
     put("reversible-migrations", p.reversible_migrations());
-    // The web app may sit in a folder of its own (an Astro srcDir, one app
-    // folder beside the config): judge its items there.
-    let view = p.web_view();
-    let w = view.as_ref().unwrap_or(&p);
-    if w.is_web() && w.recognised_layout() {
-        put("app-icons", Some(w.app_icons()));
-        put("not-found-page", w.not_found_page());
-        put("social-previews", Some(w.social_previews()));
-        // A web app in a folder of its own often isn't all that the site
-        // serves: legal pages and error capture may live beside it (a backend
-        // at the repository's top, its `legal/` texts). Either place lays them.
-        let either = |a: State, b: &dyn Fn() -> State| {
-            if a == State::Checked || (view.is_some() && b() == State::Checked) {
-                State::Checked
-            } else {
-                a
-            }
-        };
-        put(
-            "legal-pages",
-            Some(either(w.legal_pages(), &|| p.legal_pages())),
-        );
-        put(
-            "error-tracking",
-            Some(either(w.error_tracking(), &|| p.error_tracking())),
-        );
-    }
+    put("health-endpoints", p.health_endpoints());
+    put("structured-logging", p.structured_logging());
+    put("error-tracking", p.error_tracking());
     r.inline_ignores = p.inline_ignores_hint();
-    put("reduced-motion", p.reduced_motion());
-    put("design-tokens", p.design_tokens());
     let (giant, giant_state) = p.giant_files();
     put("no-giant-files", giant_state);
     r.giant_files = giant;
-    // Past a cap some file went unread: only states a found file proves
-    // stand then, never one that rests on not having found something.
     if p.read_capped.get() || p.truncated {
         const FOUND_PASS: &[&str] = &[
             "ci-runs-tests",
             "dependency-scanning",
             "infrastructure-as-code",
-            "design-tokens",
-            "app-icons",
-            "not-found-page",
-            "social-previews",
-            "legal-pages",
+            "health-endpoints",
+            "structured-logging",
             "error-tracking",
         ];
         const FOUND_FAIL: &[&str] = &[
@@ -857,8 +641,6 @@ pub fn scan(src: &dyn Source) -> Report {
             State::Failing => FOUND_FAIL.contains(id),
         });
     }
-    // Git's file list and its own budget: the walk's caps don't touch it,
-    // unless the walk stood in for git.
     let (secrets, secret_state, walked) = p.secrets();
     let incomplete = walked && (p.read_capped.get() || p.truncated);
     if let Some(s) = secret_state.filter(|s| !incomplete || *s == State::Failing) {
@@ -885,22 +667,9 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("valid pattern"))
 }
 
-const UI_EXTS: &[&str] = &[
-    "html", "htm", "css", "scss", "sass", "less", "jsx", "tsx", "vue", "svelte", "astro",
-];
-const STYLE_EXTS: &[&str] = &[
-    "css", "scss", "sass", "less", "html", "htm", "jsx", "tsx", "vue", "svelte", "astro", "js",
-    "ts", "mjs",
-];
-const PAGE_EXTS: &[&str] = &[
-    "html", "htm", "md", "mdx", "astro", "svelte", "vue", "tsx", "jsx", "ts", "js", "erb", "php",
-    "liquid", "njk", "hbs", "ejs", "pug", "haml", "slim", "twig", "jinja", "jinja2", "j2",
-];
-/// Server-side template formats: what makes a server framework a website,
-/// and so what every web check must also be able to read.
-const TEMPLATE_EXTS: &[&str] = &[
-    "erb", "php", "ejs", "pug", "haml", "slim", "twig", "njk", "jinja", "jinja2", "j2", "liquid",
-    "hbs",
+const BACKEND_CODE_EXTS: &[&str] = &["ts", "mts", "cts", "js", "mjs", "cjs", "py"];
+const BACKEND_TARGET_EXTS: &[&str] = &[
+    "ts", "mts", "cts", "js", "mjs", "cjs", "py", "sql", "prisma", "graphql", "gql",
 ];
 
 impl<'a> Project<'a> {
@@ -921,128 +690,17 @@ impl<'a> Project<'a> {
             has_package_json: false,
             package_renovate: false,
             has_manifest: false,
-            alias: Default::default(),
         }
     }
 
-    /// The web app's own view when it doesn't sit at the root in the
-    /// conventional layout: an Astro `srcDir`/`publicDir`, or the one
-    /// folder beside the root that holds a framework config. Paths in the
-    /// view are the conventional ones (`src/`, `public/`, the app root).
-    fn web_view(&self) -> Option<Project<'a>> {
-        const CONFIGS: &[&str] = &[
-            "astro.config.",
-            "next.config.",
-            "svelte.config.",
-            "nuxt.config.",
-            "vite.config.",
-            "gatsby-config.",
-            "remix.config.",
-            "react-router.config.",
-            "angular.json",
-        ];
-        let is_config = |f: &str| CONFIGS.iter().any(|c| name(f).starts_with(c));
-        let mut app = String::new();
-        if !self.files.iter().any(|f| !f.contains('/') && is_config(f)) {
-            let dirs: BTreeSet<&str> = self
-                .files
-                .iter()
-                .filter(|f| f.matches('/').count() == 1 && is_config(f))
-                .filter_map(|f| f.split('/').next())
-                .collect();
-            if dirs.len() == 1 {
-                app = format!("{}/", dirs.into_iter().next().unwrap_or_default());
-            }
-        }
-        // Astro names its source and public folders in its config.
-        let (mut src, mut public) = (None, None);
-        if let Some(cfg) = self.files.iter().find(|f| {
-            f.strip_prefix(app.as_str())
-                .is_some_and(|r| !r.contains('/') && r.starts_with("astro.config."))
-        }) {
-            if let Some(facts) = self.fact(cfg) {
-                src = facts.astro_src_dir.as_ref().map(|d| format!("{app}{d}/"));
-                public = facts
-                    .astro_public_dir
-                    .as_ref()
-                    .map(|d| format!("{app}{d}/"));
-            }
-        }
-        if app.is_empty() && src.is_none() && public.is_none() {
-            return None;
-        }
-        let mut alias = std::collections::HashMap::new();
-        // A folder the config moved away from isn't the app's any more.
-        let moved = |f: &str, dir: &Option<String>, conventional: &str| {
-            dir.is_some() && f.starts_with(&format!("{app}{conventional}"))
-        };
-        for f in &self.files {
-            let virt = if let Some(rest) = public.as_deref().and_then(|p| f.strip_prefix(p)) {
-                format!("public/{rest}")
-            } else if let Some(rest) = src.as_deref().and_then(|p| f.strip_prefix(p)) {
-                format!("src/{rest}")
-            } else if moved(f, &public, "public/") || moved(f, &src, "src/") {
-                continue;
-            } else if let Some(rest) = f.strip_prefix(app.as_str()) {
-                rest.to_string()
-            } else {
-                continue;
-            };
-            alias.entry(virt).or_insert_with(|| f.clone());
-        }
-        let mut files: Vec<String> = alias.keys().cloned().collect();
-        files.sort();
-        let mut root_deps = self.root_deps.clone();
-        if !app.is_empty() {
-            if let Some(facts) = self.fact(&format!("{app}package.json")) {
-                root_deps.extend(facts.package_dependencies.iter().cloned());
-            }
-        }
-        Some(Project {
-            src: self.src,
-            files,
-            truncated: self.truncated,
-            reads: Default::default(),
-            read_capped: Default::default(),
-            missing: Default::default(),
-            facts: Default::default(),
-            whole_files: Default::default(),
-            whole_bytes: Default::default(),
-            root_deps,
-            deps: self.deps.clone(),
-            scripts: self.scripts.clone(),
-            has_package_json: false,
-            package_renovate: false,
-            has_manifest: self.has_manifest,
-            alias,
-        })
-    }
-
-    /// A layout the web checks know where to look in. Anything else sends
-    /// nothing for them rather than a failure.
-    fn recognised_layout(&self) -> bool {
-        const PLACES: &[&str] = &[
-            "public/",
-            "static/",
-            "src/",
-            "app/",
-            "pages/",
-            "routes/",
-            "layouts/",
-            "_layouts/",
-            "templates/",
-            "views/",
-            "resources/views/",
-        ];
-        self.any(|f| PLACES.iter().any(|p| f.starts_with(p)) || f == "index.html")
-    }
-
-    /// Inline detector ignores in UI files. Unread files count as true, so a pass is never assumed.
     fn inline_ignores_hint(&self) -> bool {
-        let mut pages = self.files.iter().filter(|f| UI_EXTS.contains(&ext(f)));
-        while let Some(f) = pages.next() {
+        let mut files = self
+            .files
+            .iter()
+            .filter(|f| BACKEND_TARGET_EXTS.contains(&ext(f)));
+        while let Some(f) = files.next() {
             let Some(fact) = self.fact(f) else {
-                self.prefetch_after(f, pages);
+                self.prefetch_after(f, files);
                 return true;
             };
             if fact.inline_ignore {
@@ -1052,18 +710,13 @@ impl<'a> Project<'a> {
         false
     }
 
-    /// When `blocked` is only not fetched yet, the files a check would read
-    /// after it are asked for too, so a source that fetches in passes brings
-    /// them in one pass, not one a pass. Nothing is read, and the scan's
-    /// reads are left for the checks after this one; no more is asked for
-    /// than the scan has reads left to use.
     fn prefetch_after<'f>(&self, blocked: &str, rest: impl Iterator<Item = &'f String>) {
         if !self.missing.borrow().contains(blocked) {
             return;
         }
         let left = MAX_READS.saturating_sub(self.reads.get());
         for f in rest.filter(|f| !self.facts.borrow().contains_key(f.as_str())).take(left) {
-            self.src.prefetch(self.alias.get(f.as_str()).map_or(f.as_str(), String::as_str));
+            self.src.prefetch(f.as_str());
         }
     }
 
@@ -1075,7 +728,6 @@ impl<'a> Project<'a> {
         self.files.iter().any(|p| f(p))
     }
 
-    /// The small facts for a file, keeping only bounded structural text.
     fn fact(&self, rel: &str) -> Option<Rc<FileFacts>> {
         if let Some(hit) = self.facts.borrow().get(rel) {
             return hit.clone();
@@ -1085,10 +737,7 @@ impl<'a> Project<'a> {
             return None;
         }
         self.reads.set(self.reads.get() + 1);
-        let real = self.alias.get(rel).map_or(rel, String::as_str);
-        match self.src.file_facts(real) {
-            // Not fetched yet: noted as wanted once, and not asked for (or
-            // counted against MAX_READS) again this pass.
+        match self.src.file_facts(rel) {
             read @ (FactRead::Missing | FactRead::Unreadable) => {
                 if matches!(read, FactRead::Missing) {
                     self.missing.borrow_mut().insert(rel.to_string());
@@ -1116,8 +765,6 @@ impl<'a> Project<'a> {
         }
     }
 
-    /// A structural file's retained whole text, when it fits the scan's
-    /// count and byte limits.
     fn read(&self, rel: &str) -> Option<Rc<str>> {
         self.fact(rel)?.whole.clone()
     }
@@ -1163,7 +810,6 @@ impl<'a> Project<'a> {
                 self.package_renovate |= facts.package_renovate;
             }
         }
-        // Other ecosystems' dependency names, coarse: for SDK lookups only.
         for f in [
             "requirements.txt",
             "pyproject.toml",
@@ -1188,9 +834,6 @@ impl<'a> Project<'a> {
                 let n = name(f).to_ascii_lowercase();
                 let e = ext(&n);
                 let prose = matches!(e, "md" | "markdown" | "txt" | "text" | "rst");
-                // The papers any repository carries: `LICENSE`, `NOTICE.txt`.
-                // By whole name, so `license_check.py` stays source.
-                // `LICENSE-MIT`, `COPYING.LESSER` and `LICENSE.txt` too.
                 static PAPERS: OnceLock<Regex> = OnceLock::new();
                 let papers = re(
                     &PAPERS,
@@ -1204,30 +847,6 @@ impl<'a> Project<'a> {
             })
     }
 
-    fn has_templates(&self) -> bool {
-        self.any(|f| {
-            let e = ext(f);
-            let html = matches!(e, "html" | "htm");
-            let served = f.starts_with("public/") || f.starts_with("static/");
-            // In a served folder a PHP file is a page only when it writes
-            // one: `public/index.php` is also every API's front controller.
-            let php_page = || e == "php" && self.fact(f).is_some_and(|fact| fact.php_page);
-            !is_test_path(f)
-                && ((served && (html || php_page()))
-                    || ((html || TEMPLATE_EXTS.contains(&e))
-                        && (f.split('/').any(|p| p == "templates")
-                            || f.starts_with("app/views/")
-                            || f.starts_with("resources/views/")
-                            || f.starts_with("views/"))))
-        })
-    }
-
-    /// A root dependency: what the project at this root is built with.
-    fn dep(&self, name: &str) -> bool {
-        self.root_deps.contains(name)
-    }
-
-    /// A dependency of any package in the repo.
     fn any_dep(&self, name: &str) -> bool {
         self.deps.contains(name)
     }
@@ -1240,87 +859,32 @@ impl<'a> Project<'a> {
         self.deps.contains(&format!("{manifest}:{word}"))
     }
 
-    /// A web project at this root: an app framework or its config, an HTML
-    /// entry, markup templates, or UI files in page directories.
-    /// Nested apps in a monorepo are judged by running on their own folder.
-    fn is_web(&self) -> bool {
-        // A native app (React Native, Expo) is not a website.
-        if self.dep("react-native") || self.dep("expo") {
-            return false;
-        }
-        // Rails API applications may still carry scaffolded HTML views.
-        if self.other_dep("Gemfile", "rails")
-            && self
-                .fact("config/application.rb")
-                .is_some_and(|fact| fact.rails_api_only)
-        {
-            return false;
-        }
-        const APP_FRAMEWORKS: &[&str] = &[
-            "next",
-            "nuxt",
-            "@sveltejs/kit",
-            "astro",
-            "gatsby",
-            "@remix-run/react",
-            "@react-router/dev",
-            "@angular/core",
-            "@builder.io/qwik",
-            "ember-source",
+    fn has_backend_code(&self) -> bool {
+        self.any(|f| BACKEND_TARGET_EXTS.contains(&ext(f)) && !is_test_path(f))
+    }
+
+    fn is_container_file(f: &str) -> bool {
+        let lower = name(f).to_ascii_lowercase();
+        lower == "dockerfile"
+            || lower.starts_with("dockerfile.")
+            || lower == "containerfile"
+            || lower.starts_with("containerfile.")
+    }
+
+    fn has_backend_server_evidence(&self) -> bool {
+        const JS_SERVERS: &[&str] = &[
+            "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi", "elysia", "next",
+            "@apollo/server", "apollo-server", "graphql-yoga",
         ];
-        const CONFIGS: &[&str] = &[
-            "next.config.",
-            "nuxt.config.",
-            "svelte.config.",
-            "astro.config.",
-            "gatsby-config.",
-            "remix.config.",
-            "react-router.config.",
-            "vue.config.",
-            "angular.json",
+        const PY_SERVERS: &[&str] = &[
+            "fastapi", "flask", "django", "starlette", "aiohttp", "tornado", "litestar", "sanic",
         ];
-        // A Vite config alone may build a library; its HTML entry decides.
-        if APP_FRAMEWORKS.iter().any(|d| self.dep(d))
-            || self.any(|f| !f.contains('/') && CONFIGS.iter().any(|c| f.starts_with(c)))
-        {
-            return true;
-        }
-        if [
-            "index.html",
-            "public/index.html",
-            "src/index.html",
-            "static/index.html",
-        ]
-        .iter()
-        .any(|f| self.has(f))
-        {
-            return true;
-        }
-        if self.has_templates() || self.hugo() || self.jekyll() {
-            return true;
-        }
-        self.any(|f| {
-            ["pages/", "routes/", "src/pages/", "src/routes/"]
-                .iter()
-                .any(|d| f.starts_with(d))
-                && UI_EXTS.contains(&ext(f))
-        })
+        JS_SERVERS.iter().any(|d| self.any_dep(d))
+            || ["requirements.txt", "pyproject.toml", "Pipfile"].iter().any(|m| {
+                PY_SERVERS.iter().any(|p| self.other_dep(m, p))
+            })
+            || self.any(Self::is_container_file)
     }
-
-    fn hugo(&self) -> bool {
-        ["hugo.toml", "hugo.yaml", "hugo.json"]
-            .iter()
-            .any(|f| self.has(f))
-            || (self.has("config.toml")
-                && self.any(|f| f.starts_with("layouts/") || f.starts_with("themes/")))
-    }
-
-    fn jekyll(&self) -> bool {
-        self.has("_config.yml")
-            && (self.other_dep("Gemfile", "jekyll") || self.any(|f| f.starts_with("_layouts/")))
-    }
-
-    // --- checks ---------------------------------------------------------
 
     fn ci_runs_tests(&self) -> Option<State> {
         if self.notes_only() {
@@ -1377,15 +941,6 @@ impl<'a> Project<'a> {
         if self.notes_only() {
             return None;
         }
-        // Expo builds and ships through EAS, set up in `eas.json`. A bare
-        // React Native app has no one place for it, so nothing is claimed.
-        if self.dep("expo") || self.dep("react-native") {
-            return if self.has("eas.json") {
-                Some(State::Checked)
-            } else {
-                self.dep("expo").then_some(State::Failing)
-            };
-        }
         let named = [
             "wrangler.toml",
             "wrangler.jsonc",
@@ -1406,6 +961,7 @@ impl<'a> Project<'a> {
             "compose.yml",
             "compose.yaml",
             "Dockerfile",
+            "Containerfile",
             "Procfile",
             "Chart.yaml",
             "skaffold.yaml",
@@ -1419,6 +975,7 @@ impl<'a> Project<'a> {
             named.contains(&n)
                 || n.starts_with("sst.config.")
                 || n.starts_with("Dockerfile.")
+                || n.starts_with("Containerfile.")
                 || ext(f) == "tf"
                 || f.starts_with("k8s/")
                 || f.starts_with("kubernetes/")
@@ -1427,7 +984,6 @@ impl<'a> Project<'a> {
         if found {
             return Some(State::Checked);
         }
-        // Package projects without app evidence have nothing to deploy.
         let library = self
             .fact("package.json")
             .is_some_and(|facts| facts.package_library)
@@ -1436,7 +992,7 @@ impl<'a> Project<'a> {
             || self.has("setup.py")
             || self.has("setup.cfg")
             || self.any(|f| ext(f) == "gemspec");
-        if library && !self.is_web() && !self.dep("expo") && !self.dep("react-native") {
+        if library && !self.has_backend_server_evidence() {
             None
         } else {
             Some(State::Failing)
@@ -1482,9 +1038,8 @@ impl<'a> Project<'a> {
         );
         let run = re(
             &RUN,
-            r"\b(npm|pnpm|yarn|bun)\s+(run\s+)?(dev|start|serve|preview)\b|\b(npm|pnpm|yarn|bun)\s+run\s+[\w:-]+|\bcargo\s+run\b|\bgo\s+run\b|\bpython3?\s+(-m\s+\S+|\S+\.py)|\bflask\s+run\b|\buvicorn\b|\bmanage\.py\s+runserver\b|\brails\s+s(erver)?\b|\bbin/dev\b|\bdocker[\s-]compose\s+up\b|\bmake\s+(run|dev|start|serve)\b|\bdeno\s+(task|run)\b|\bhugo\s+server\b|\bjekyll\s+serve\b|\bartisan\s+serve\b|\bmix\s+phx\.server\b|\bnpx\s+[\w@/.-]+",
+            r"\b(npm|pnpm|yarn|bun)\s+(run\s+)?(dev|start|serve|preview)\b|\b(npm|pnpm|yarn|bun)\s+run\s+[\w:-]+|\bcargo\s+run\b|\bgo\s+run\b|\bpython3?\s+(-m\s+\S+|\S+\.py)|\bflask\s+run\b|\buvicorn\b|\bmanage\.py\s+runserver\b|\brails\s+s(erver)?\b|\bbin/dev\b|\bdocker[\s-]compose\s+up\b|\bmake\s+(run|dev|start|serve)\b|\bdeno\s+(task|run)\b|\bartisan\s+serve\b|\bmix\s+phx\.server\b|\bnpx\s+[\w@/.-]+",
         );
-        // Tools that fetch their own dependencies on first run.
         let no_install = re(
             &NO_INSTALL,
             r"\bcargo\s+run\b|\bgo\s+run\b|\bdocker[\s-]compose\s+up\b|\bdeno\s+(task|run)\b|\bnpx\s+[\w@/.-]+",
@@ -1492,7 +1047,6 @@ impl<'a> Project<'a> {
         if !run.is_match(&text) || !(install.is_match(&text) || no_install.is_match(&text)) {
             return State::Failing;
         }
-        // Every named script exists.
         let script = re(
             &SCRIPT,
             r"\b(npm|pnpm|yarn|bun)\s+run\s+([\w:.-]+)|\b(npm)\s+(start|test)\b|\b(pnpm|yarn)\s+(dev|start|build|preview|serve|lint)\b",
@@ -1521,7 +1075,7 @@ impl<'a> Project<'a> {
         let mut missing = 0usize;
         let in_migrations = |f: &str| {
             f.split('/')
-                .any(|s| s == "migrations" || s == "migrate" || s == "db")
+                .any(|s| matches!(s, "migrations" | "migrate" | "db" | "alembic"))
         };
         for f in &self.files {
             if !in_migrations(f) {
@@ -1550,6 +1104,18 @@ impl<'a> Project<'a> {
                     }
                 }
                 "js" | "ts" | "cjs" | "mjs" if f.contains("migrations/") => {
+                    let Some(facts) = self.fact(f) else { continue };
+                    if !facts.migration_seen {
+                        continue;
+                    }
+                    seen += 1;
+                    if facts.migration_missing {
+                        missing += 1;
+                    }
+                }
+                "py" if f.to_ascii_lowercase().contains("alembic/versions/")
+                    || f.to_ascii_lowercase().contains("migrations/versions/") =>
+                {
                     let Some(facts) = self.fact(f) else { continue };
                     if !facts.migration_seen {
                         continue;
@@ -1590,335 +1156,137 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn app_icons(&self) -> State {
-        let dirs = [
-            "",
-            "public/",
-            "static/",
-            "app/",
-            "src/app/",
-            "src/",
-            "assets/",
-            "src/assets/",
-            "web/",
-            "public/icons/",
-            "static/icons/",
-            "public/images/",
+    fn health_endpoints(&self) -> Option<State> {
+        if self.notes_only() {
+            return None;
+        }
+        let health_deps = [
+            "@nestjs/terminus",
+            "fastify-healthcheck",
+            "@godaddy/terminus",
+            "express-healthcheck",
+            "lightship",
         ];
-        let in_dirs = |f: &str| {
-            dirs.iter()
-                .any(|d| f.starts_with(d) && !f[d.len()..].contains('/'))
-        };
-        let image = |f: &str| {
-            matches!(
-                ext(f).to_ascii_lowercase().as_str(),
-                "ico" | "svg" | "png" | "jpg" | "jpeg" | "webp" | "avif" | "gif"
-            )
-        };
-        // Next's icon routes: `app/icon.tsx` and `app/apple-icon.tsx` draw the
-        // icon in code. The exact lower-case name in the app folder only, so
-        // a component such as `src/Icon.tsx` is never one.
-        let next_route = |f: &str, stem: &str| {
-            ["app/", "src/app/"].iter().any(|d| {
-                f.strip_prefix(d).is_some_and(|n| {
-                    ["tsx", "jsx", "ts", "js"]
-                        .iter()
-                        .any(|e| n == format!("{stem}.{e}"))
-                })
-            })
-        };
-        let mut favicon = self.any(|f| {
-            next_route(f, "icon")
-                || (in_dirs(f) && image(f) && {
-                    let n = name(f).to_ascii_lowercase();
-                    n.starts_with("favicon")
-                        || matches!(n.as_str(), "icon.svg" | "icon.png" | "icon.ico")
-                })
-        });
-        // A sized PNG named as an icon: `logo192.png`, `pwa-512x512.png`.
-        static SIZE: OnceLock<Regex> = OnceLock::new();
-        let size = re(&SIZE, r"(^|[^0-9])(180|192|512)([^0-9]|$)");
-        let mut large = self.any(|f| {
-            in_dirs(f) && image(f) && {
-                let n = name(f).to_ascii_lowercase();
-                [
-                    "apple-touch-icon",
-                    "apple-icon",
-                    "icon-192",
-                    "icon-512",
-                    "android-chrome-",
-                ]
+        let py_health_deps = ["django-health-check", "py-healthcheck"];
+        if health_deps.iter().any(|d| self.any_dep(d))
+            || ["requirements.txt", "pyproject.toml", "Pipfile"]
                 .iter()
-                .any(|p| n.starts_with(p))
-                    || (n.ends_with(".png")
-                        && size.is_match(&n)
-                        && ["icon", "android-chrome", "logo", "touch", "pwa"]
-                            .iter()
-                            .any(|w| n.contains(w)))
-            }
-        }) || self.any(|f| next_route(f, "apple-icon"))
-            || self.any(|f| {
-                next_route(f, "manifest") && self.fact(f).is_some_and(|facts| facts.has_icons)
-            });
-        for f in self.files.iter().filter(|f| {
-            (UI_EXTS.contains(&ext(f)) || TEMPLATE_EXTS.contains(&ext(f))) && !is_test_path(f)
-        }) {
-            let Some(facts) = self.fact(f) else { continue };
-            for (rel, href) in &facts.icon_links {
-                // An icon written into the page itself is still an icon.
-                if href.starts_with("data:image/") {
-                    favicon |= rel.split_whitespace().any(|r| r == "icon");
-                    continue;
-                }
-                let Some(target) = self.icon_target(f, href) else {
-                    continue;
-                };
-                if image(&target) {
-                    favicon |= rel.split_whitespace().any(|r| r == "icon");
-                    large |= rel == "apple-touch-icon";
-                }
-                if rel == "manifest" {
-                    large |= self.manifest_has_icon(&target);
-                }
-            }
+                .any(|m| py_health_deps.iter().any(|d| self.other_dep(m, d)))
+        {
+            return Some(State::Checked);
         }
-        for f in &self.files {
-            if matches!(
-                name(f),
-                "manifest.json" | "site.webmanifest" | "manifest.webmanifest"
-            ) {
-                large |= self.manifest_has_icon(f);
-            }
-        }
-        if favicon && large {
-            State::Checked
-        } else {
-            State::Failing
-        }
-    }
-
-    /// Resolve local URLs against the source folder and conventional public roots.
-    fn icon_target(&self, file: &str, url: &str) -> Option<String> {
-        if url.contains(":") || url.starts_with("//") {
-            return None;
-        }
-        let url = url.split(['?', '#']).next()?;
-        let path = if url.starts_with('/') {
-            PathBuf::from(url.trim_start_matches('/'))
-        } else {
-            Path::new(file).parent()?.join(url)
-        };
-        let mut parts = Vec::new();
-        for part in path.components() {
-            match part {
-                std::path::Component::Normal(p) => parts.push(p.to_str()?),
-                std::path::Component::ParentDir => {
-                    parts.pop()?;
-                }
-                std::path::Component::CurDir => {}
-                _ => return None,
-            }
-        }
-        let target = parts.join("/");
-        [
-            target.clone(),
-            format!("public/{target}"),
-            format!("static/{target}"),
-        ]
-        .into_iter()
-        .find(|f| self.has(f))
-    }
-
-    fn manifest_has_icon(&self, f: &str) -> bool {
-        self.fact(f).is_some_and(|facts| {
-            facts.manifest_icons.iter().any(|src| {
-                let Some(target) = self.icon_target(f, src) else {
-                    return false;
-                };
-                self.has(&target)
-                    && matches!(
-                        ext(&target).to_ascii_lowercase().as_str(),
-                        "png" | "svg" | "ico" | "webp" | "jpg" | "jpeg"
-                    )
-            })
-        })
-    }
-
-    fn not_found_page(&self) -> Option<State> {
-        static NEXT_APP: OnceLock<Regex> = OnceLock::new();
-        static PAGE_404: OnceLock<Regex> = OnceLock::new();
-        let next_app = re(
-            &NEXT_APP,
-            r"^(src/)?app/(.*/)?not-found\.(tsx|jsx|ts|js|mdx)$",
-        );
-        let page_404 = |prefix: &str, f: &str| {
-            f.strip_prefix(prefix)
-                .is_some_and(|rest| re(&PAGE_404, r"^404(\.[a-z]+|/index\.[a-z]+)$").is_match(rest))
-        };
-        let found = if self.dep("next") {
-            self.any(|f| next_app.is_match(f) || page_404("pages/", f) || page_404("src/pages/", f))
-        } else if self.dep("nuxt") {
-            ["error.vue", "app/error.vue", "src/error.vue"]
-                .iter()
-                .any(|f| self.has(f))
-        } else if self.dep("@sveltejs/kit") {
-            self.any(|f| f.starts_with("src/routes/") && name(f) == "+error.svelte")
-        } else if self.dep("astro") {
-            self.any(|f| page_404("src/pages/", f))
-        } else if self.dep("@remix-run/react") || self.dep("@react-router/dev") {
-            let root_boundary = ["app/root.tsx", "app/root.jsx", "app/root.ts", "app/root.js"]
-                .iter()
-                .any(|f| self.has(f) && self.fact(f).is_some_and(|fact| fact.error_boundary));
-            root_boundary || self.any(|f| f.starts_with("app/routes/") && name(f).starts_with("$."))
-        } else if self.dep("gatsby") {
-            self.any(|f| page_404("src/pages/", f))
-        } else if self.hugo() {
-            self.any(|f| {
-                f == "layouts/404.html"
-                    || (f.starts_with("themes/") && f.ends_with("/layouts/404.html"))
-            })
-        } else if self.jekyll() {
-            ["404.html", "404.md"].iter().any(|f| self.has(f))
-        } else if self.other_dep("composer.json", "laravel/framework") {
-            self.any(|f| f.starts_with("resources/views/errors/404."))
-        } else if self.other_dep("Gemfile", "rails") {
-            self.has("public/404.html") || self.any(|f| f.starts_with("app/views/errors/not_found"))
-        } else if self.has("index.html") || self.has("public/index.html") {
-            // A static 404, or the client router's catch-all route.
-            ["404.html", "public/404.html", "static/404.html"]
-                .iter()
-                .any(|f| self.has(f))
-                || self
-                    .files
-                    .iter()
-                    .filter(|f| {
-                        f.starts_with("src/")
-                            && matches!(ext(f), "tsx" | "jsx" | "ts" | "js" | "vue")
-                    })
-                    .any(|f| self.fact(f).is_some_and(|fact| fact.catch_all))
-        } else {
-            return None;
-        };
-        Some(if found {
-            State::Checked
-        } else {
-            State::Failing
-        })
-    }
-
-    fn social_previews(&self) -> State {
         if self.any(|f| {
-            let n = name(f);
-            n.starts_with("opengraph-image.") || n.starts_with("twitter-image.")
+            let lower = f.to_ascii_lowercase();
+            let base = name(&lower);
+            !is_test_path(f)
+                && (matches!(
+                    base,
+                    "health.ts"
+                        | "health.js"
+                        | "health.py"
+                        | "healthz.ts"
+                        | "healthz.js"
+                        | "healthz.py"
+                        | "healthcheck.ts"
+                        | "healthcheck.js"
+                        | "healthcheck.py"
+                ) || lower.contains("/health/route.")
+                    || lower.contains("/healthz/route.")
+                    || lower.contains("api/health."))
         }) {
-            return State::Checked;
+            return Some(State::Checked);
         }
-        let found = self
+        let candidates: Vec<&String> = self
             .files
             .iter()
             .filter(|f| {
-                let e = ext(f);
-                TEMPLATE_EXTS.contains(&e)
-                    || matches!(
-                        e,
-                        "html" | "htm" | "astro" | "svelte" | "vue" | "tsx" | "jsx" | "ts" | "js"
-                    )
+                Self::is_container_file(f)
+                    || (BACKEND_CODE_EXTS.contains(&ext(f)) && !is_test_path(f) && !is_minified(f))
             })
-            .filter(|f| !is_test_path(f))
-            .any(|f| self.fact(f).is_some_and(|facts| facts.social_preview));
-        if found {
-            State::Checked
-        } else {
-            State::Failing
+            .collect();
+        let mut iter = candidates.into_iter();
+        while let Some(f) = iter.next() {
+            let Some(facts) = self.fact(f) else {
+                if self.missing.borrow().contains(f.as_str()) {
+                    self.prefetch_after(f, iter);
+                    return None;
+                }
+                continue;
+            };
+            if facts.has_healthcheck_docker || facts.has_health_endpoint {
+                return Some(State::Checked);
+            }
         }
+        self.has_backend_server_evidence().then_some(State::Failing)
     }
 
-    /// Pages, routes or content named privacy and terms, at the root or in
-    /// the directories pages live in.
-    fn legal_pages(&self) -> State {
-        const DIRS: &[&str] = &[
-            "pages/",
-            "app/",
-            "routes/",
-            "src/pages/",
-            "src/app/",
-            "src/routes/",
-            "src/views/",
-            "src/screens/",
-            "content/",
-            "src/content/",
-            "public/",
-            "static/",
-            "legal/",
-            "src/legal/",
-            "templates/",
-            "views/",
-            "app/views/",
-            "resources/views/",
-            "_pages/",
-            "site/",
+    fn structured_logging(&self) -> Option<State> {
+        if self.notes_only() {
+            return None;
+        }
+        let js_loggers = [
+            "pino",
+            "winston",
+            "bunyan",
+            "roarr",
+            "tslog",
+            "consola",
+            "nestjs-pino",
+            "@opentelemetry/api-logs",
         ];
-        let named = |f: &str, names: &[&str]| {
-            let in_place = !f.contains('/') || DIRS.iter().any(|d| f.starts_with(d));
-            in_place
-                && PAGE_EXTS.contains(&ext(f))
-                && !is_test_path(f)
-                && f.split('/').any(|seg| {
-                    let seg = seg.to_ascii_lowercase();
-                    let stem = seg.split('.').next().unwrap_or("");
-                    names.contains(&stem.trim_start_matches('(').trim_end_matches(')'))
-                })
-        };
-        let privacy = self.any(|f| {
-            named(
-                f,
-                &[
-                    "privacy",
-                    "privacy-policy",
-                    "privacy_policy",
-                    "privacypolicy",
-                    "datenschutz",
-                ],
-            )
-        });
-        let terms = self.any(|f| {
-            named(
-                f,
-                &[
-                    "terms",
-                    "tos",
-                    "terms-of-service",
-                    "terms_of_service",
-                    "terms-of-use",
-                    "terms_of_use",
-                    "terms-and-conditions",
-                    "terms_and_conditions",
-                    "termsofservice",
-                ],
-            )
-        });
-        if privacy && terms {
-            State::Checked
-        } else {
-            State::Failing
+        let py_loggers = [
+            "structlog",
+            "loguru",
+            "python-json-logger",
+            "aws-lambda-powertools",
+            "picologging",
+        ];
+        if js_loggers.iter().any(|d| self.any_dep(d))
+            || ["requirements.txt", "pyproject.toml", "Pipfile"]
+                .iter()
+                .any(|m| py_loggers.iter().any(|d| self.other_dep(m, d)))
+        {
+            return Some(State::Checked);
         }
+        let candidates: Vec<&String> = self
+            .files
+            .iter()
+            .filter(|f| BACKEND_CODE_EXTS.contains(&ext(f)) && !is_test_path(f) && !is_minified(f))
+            .collect();
+        let mut unstructured = false;
+        let mut iter = candidates.into_iter();
+        while let Some(f) = iter.next() {
+            let Some(facts) = self.fact(f) else {
+                if self.missing.borrow().contains(f.as_str()) {
+                    self.prefetch_after(f, iter);
+                    return None;
+                }
+                continue;
+            };
+            if facts.has_structured_logger {
+                return Some(State::Checked);
+            }
+            unstructured |= facts.has_unstructured_log;
+        }
+        unstructured.then_some(State::Failing)
     }
 
-    fn error_tracking(&self) -> State {
+    fn error_tracking(&self) -> Option<State> {
+        if self.notes_only() || (!self.has_manifest && !self.has_backend_code()) {
+            return None;
+        }
         let js = [
             "rollbar",
-            "logrocket",
-            "raygun4js",
-            "highlight.run",
-            "@datadog/browser-rum",
-            "trackjs",
-            "airbrake-js",
+            "dd-trace",
+            "newrelic",
+            "pino-sentry",
+            "@opentelemetry/sdk-node",
+            "@opentelemetry/api",
         ];
         let js_prefixes = [
             "@sentry/",
             "@bugsnag/",
             "@honeybadger-io/",
-            "@highlight-run/",
             "@airbrake/",
             "@appsignal/",
         ];
@@ -1929,6 +1297,10 @@ impl<'a> Project<'a> {
             ("requirements.txt", "bugsnag"),
             ("requirements.txt", "rollbar"),
             ("requirements.txt", "honeybadger"),
+            ("requirements.txt", "ddtrace"),
+            ("pyproject.toml", "ddtrace"),
+            ("requirements.txt", "opentelemetry-sdk"),
+            ("pyproject.toml", "opentelemetry-sdk"),
             ("Gemfile", "sentry-ruby"),
             ("Gemfile", "sentry-rails"),
             ("Gemfile", "bugsnag"),
@@ -1944,120 +1316,38 @@ impl<'a> Project<'a> {
             ("composer.json", "sentry/sentry"),
             ("composer.json", "bugsnag/bugsnag-laravel"),
         ];
-        let found = js.iter().any(|d| self.any_dep(d))
+        if js.iter().any(|d| self.any_dep(d))
             || js_prefixes.iter().any(|p| self.dep_prefix(p))
             || other.iter().any(|(m, w)| self.other_dep(m, w))
-            || self.captures_errors();
-        if found {
-            State::Checked
-        } else {
-            State::Failing
-        }
-    }
-
-    /// Error capture with no package to show for it: a provider's loader
-    /// script in a page, or exceptions sent from code over the provider's
-    /// own API (PostHog's `$exception` events and `capture_exceptions`, a
-    /// Sentry ingest address). Comments don't count.
-    fn captures_errors(&self) -> bool {
-        const CODE: &[&str] = &[
-            "js", "jsx", "ts", "tsx", "mjs", "cjs", "svelte", "vue", "astro", "html", "htm", "py",
-            "rb", "go", "php", "erb", "ex", "exs", "rs",
-        ];
-        self.files
-            .iter()
-            .filter(|f| {
-                (CODE.contains(&ext(f)) || TEMPLATE_EXTS.contains(&ext(f)))
-                    && !is_test_path(f)
-                    && !is_minified(f)
-            })
-            .any(|f| self.fact(f).is_some_and(|facts| facts.captures_errors))
-    }
-
-    fn reduced_motion(&self) -> Option<State> {
-        let motion_dep = [
-            "framer-motion",
-            "motion",
-            "gsap",
-            "animejs",
-            "@react-spring/web",
-            "react-spring",
-            "lottie-web",
-            "@formkit/auto-animate",
-        ]
-        .iter()
-        .any(|d| self.any_dep(d));
-        let mut has_ui = false;
-        let mut has_motion = motion_dep;
-        for f in self
-            .files
-            .iter()
-            .filter(|f| STYLE_EXTS.contains(&ext(f)) && !is_test_path(f) && !is_minified(f))
         {
-            if UI_EXTS.contains(&ext(f)) {
-                has_ui = true;
-            }
-            let Some(facts) = self.fact(f) else { continue };
-            if facts.motion_guard {
-                return Some(State::Checked);
-            }
-            // `animate-none` turns an animation off; it is not one.
-            has_motion |= facts.has_motion;
-        }
-        if !has_ui {
-            return None;
-        }
-        Some(if has_motion {
-            State::Failing
-        } else {
-            State::Checked
-        })
-    }
-
-    fn design_tokens(&self) -> Option<State> {
-        if self.any(|f| {
-            let n = name(f).to_ascii_lowercase();
-            n == "tokens.json"
-                || n.ends_with(".tokens.json")
-                || n.starts_with("design-tokens")
-                || n.starts_with("tokens.css")
-        }) {
             return Some(State::Checked);
         }
-        let mut project_colors = BTreeSet::new();
-        let mut used_colors = BTreeSet::new();
-        let mut hardcoded = 0usize;
-        let mut ui = false;
-        for f in &self.files {
-            let e = ext(f);
-            let tailwind_config = name(f).starts_with("tailwind.config.");
-            if !(tailwind_config || STYLE_EXTS.contains(&e)) || is_test_path(f) || is_minified(f) {
+        let candidates: Vec<&String> = self
+            .files
+            .iter()
+            .filter(|f| BACKEND_CODE_EXTS.contains(&ext(f)) && !is_test_path(f) && !is_minified(f))
+            .collect();
+        let mut iter = candidates.into_iter();
+        while let Some(f) = iter.next() {
+            let Some(facts) = self.fact(f) else {
+                if self.missing.borrow().contains(f.as_str()) {
+                    self.prefetch_after(f, iter);
+                    return None;
+                }
                 continue;
-            }
-            if UI_EXTS.contains(&e) {
-                ui = true;
-            }
-            let Some(facts) = self.fact(f) else { continue };
-            project_colors.extend(facts.design_vars.iter().cloned());
-            used_colors.extend(facts.design_uses.iter().cloned());
-            if facts.design_tailwind_colors
-                || facts.design_theme
-                || !project_colors.is_disjoint(&used_colors)
-            {
+            };
+            if facts.captures_errors {
                 return Some(State::Checked);
             }
-            if UI_EXTS.contains(&e) {
-                hardcoded += facts.hardcoded_colors;
-            }
         }
-        (ui && hardcoded >= 20).then_some(State::Failing)
+        Some(State::Failing)
     }
 
     fn giant_files(&self) -> (Vec<(String, usize)>, Option<State>) {
         const SOURCE: &[&str] = &[
-            "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "astro", "py", "rb", "go",
-            "rs", "java", "kt", "swift", "php", "css", "scss", "sass", "less", "html", "c", "cc",
-            "cpp", "h", "hpp", "cs", "ex", "exs", "dart", "scala", "m", "mm", "lua", "zig",
+            "js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "rb", "go", "rs", "java", "kt",
+            "swift", "php", "c", "cc", "cpp", "h", "hpp", "cs", "ex", "exs", "dart", "scala",
+            "m", "mm", "lua", "zig", "sql", "prisma", "graphql", "gql",
         ];
         let mut giant = Vec::new();
         let mut any = false;
@@ -2075,6 +1365,7 @@ impl<'a> Project<'a> {
                             | "gen"
                             | "migrations"
                             | "migrate"
+                            | "alembic"
                             | "fixtures"
                             | "__fixtures__"
                             | "__snapshots__"
@@ -2098,7 +1389,6 @@ impl<'a> Project<'a> {
                 continue;
             }
             let lines = facts.giant_lines.unwrap_or(0);
-            // Long lines on average: minified or data, not hand-written.
             if lines > GIANT_LINES && facts.bytes / lines.max(1) < 200 {
                 giant.push((f.clone(), lines));
             }
@@ -2113,10 +1403,6 @@ impl<'a> Project<'a> {
         (giant, state)
     }
 
-    /// Key formats in tracked files, and tracked env files. Without git,
-    /// the walked files (env files there are expected, so not counted).
-    /// The locations to show (at most five), the state, and whether the
-    /// walk stood in for git.
     fn secrets(&self) -> (Vec<SecretHit>, Option<State>, bool) {
         let tracked = self.src.tracked();
         let in_git = !matches!(tracked, Tracked::NotRepo);
@@ -2129,7 +1415,6 @@ impl<'a> Project<'a> {
                     .filter(|f| !f.split('/').any(|s| s == "node_modules"))
                     .collect()
             }
-            // A git that failed or timed out: nothing is proven.
             Tracked::Failed | Tracked::Unscanned => return (Vec::new(), None, false),
             Tracked::NotRepo => self.files.clone(),
         };
@@ -2146,17 +1431,13 @@ impl<'a> Project<'a> {
         for f in &files {
             let n = name(f);
             let env = is_env_file(n);
-            // Outside git an env file is where keys belong.
             if env && !in_git {
                 continue;
             }
             if is_lockfile(n) || is_binary_ext(ext(f)) {
                 continue;
             }
-            // Its own budget, so the other checks' reads never cost this one.
             reads += 1;
-            // The whole file, within what's left of the budget: a key past
-            // a per-file cap would pass unseen.
             let left = MAX_SECRET_BYTES.saturating_sub(bytes);
             let read = if reads > MAX_SECRET_READS {
                 SecretRead::OverBudget { read_bytes: 0 }
@@ -2169,7 +1450,6 @@ impl<'a> Project<'a> {
                 | SecretRead::OverBudget { read_bytes }
                 | SecretRead::Text { read_bytes, .. } => *read_bytes,
             };
-            // Every byte read counts, skipped binaries included.
             bytes += read_bytes;
             let facts = match read {
                 SecretRead::Text { facts, .. } => facts,
@@ -2179,7 +1459,6 @@ impl<'a> Project<'a> {
                     return (hits, found.then_some(State::Failing), !in_git);
                 }
             };
-            // A tracked env file: a value under a secret-looking name.
             if env {
                 for l in facts.env_lines {
                     hit(
@@ -2204,7 +1483,6 @@ impl<'a> Project<'a> {
             }
         }
         drop(hit);
-        // A capped list proves no pass.
         let state = if found {
             Some(State::Failing)
         } else {
@@ -2216,6 +1494,7 @@ impl<'a> Project<'a> {
 
 fn is_test_path(f: &str) -> bool {
     let lower = f.to_ascii_lowercase();
+    let base = name(&lower);
     lower.split('/').any(|s| {
         matches!(
             s,
@@ -2230,7 +1509,8 @@ fn is_test_path(f: &str) -> bool {
         )
     }) || lower.contains(".test.")
         || lower.contains(".spec.")
-        || lower.contains(".stories.")
+        || base.starts_with("test_")
+        || base.ends_with("_test.py")
 }
 
 fn is_minified(f: &str) -> bool {
@@ -2306,8 +1586,6 @@ fn is_binary_ext(e: &str) -> bool {
     )
 }
 
-/// Well-known key formats with realistic lengths, so docs and the patterns
-/// themselves don't match.
 const KEY_FORMATS: &[(&str, &str)] = &[
     (r"\bAKIA[0-9A-Z]{16}\b", "AWS access key"),
     (r"\b[sr]k_live_[0-9A-Za-z]{24,}", "Stripe live key"),
@@ -2326,7 +1604,6 @@ const KEY_FORMATS: &[(&str, &str)] = &[
     ),
     (r"\bAIza[0-9A-Za-z_-]{35}\b", "Google API key"),
     (
-        // A header alone (a comment, a string a check looks for) is no key.
         r"-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----(?:\s|\\[nr])*[A-Za-z0-9+/=]{64}",
         "private key",
     ),
@@ -2343,91 +1620,6 @@ fn secrets_regex() -> &'static Regex {
     })
 }
 
-/// A Tailwind `transition` utility: a specific one (`transition-transform`,
-/// `hover:transition`, `transition duration-200`) anywhere, since prose
-/// doesn't spell those; a bare `transition` only inside a class value or
-/// `@apply`.
-fn tailwind_transition(text: &str) -> bool {
-    static SPECIFIC: OnceLock<Regex> = OnceLock::new();
-    static CLASSES: OnceLock<Regex> = OnceLock::new();
-    static BARE: OnceLock<Regex> = OnceLock::new();
-    let specific = re(
-        &SPECIFIC,
-        r#"(?:^|[\s"'`{])(?:[^\s"'`{}]*:)*transition-(?:all|colors|opacity|shadow|transform)(?:$|[\s"'`};])|(?:^|[\s"'`{])(?:[^\s"'`{}]*:)+transition(?:$|[\s"'`};])|\btransition\s+(?:duration|ease|delay)-"#,
-    );
-    if specific.is_match(text) {
-        return true;
-    }
-    let classes = re(
-        &CLASSES,
-        r#"(?s)(?:\bclass(?:Name)?|:class)\s*=\s*(?:"[^"]{0,2000}"|'[^']{0,2000}'|`[^`]{0,2000}`)|@apply\b[^;]{0,300};"#,
-    );
-    let bare = re(&BARE, r#"(?:^|[\s"'`{])transition(?:$|[\s"'`};])"#);
-    if classes.find_iter(text).any(|m| bare.is_match(m.as_str())) {
-        return true;
-    }
-    // A braced value (`className={...}`) runs to its matching brace, so
-    // template interpolations and nested objects stay inside it.
-    static OPEN: OnceLock<Regex> = OnceLock::new();
-    let open = re(&OPEN, r#"(?:\bclass(?:Name)?|:class)\s*=\s*\{"#);
-    open.find_iter(text).any(|m| {
-        let mut depth = 1usize;
-        let rest = &text[m.end()..];
-        let mut end = rest.len();
-        // Braces inside '...', "..." or `...` are text, not code,
-        // and so are comments; a backslash escapes the next character.
-        let mut quote: Option<char> = None;
-        let mut comment: Option<char> = None;
-        let mut chars = rest.char_indices().take(4000).peekable();
-        while let Some((i, c)) = chars.next() {
-            if let Some(kind) = comment {
-                let next = chars.peek().map(|(_, n)| *n);
-                if (kind == '/' && c == '\n') || (kind == '*' && c == '*' && next == Some('/')) {
-                    comment = None;
-                    if kind == '*' {
-                        chars.next();
-                    }
-                }
-                continue;
-            }
-            if let Some(q) = quote {
-                if c == '\\' {
-                    chars.next();
-                } else if c == q {
-                    quote = None;
-                }
-                continue;
-            }
-            if c == '/' {
-                if let Some((_, n @ ('/' | '*'))) = chars.peek().copied() {
-                    comment = Some(n);
-                    chars.next();
-                    continue;
-                }
-            }
-            match c {
-                // A template is text too; its `${}` braces balance inside it.
-                '\'' | '"' | '`' => quote = Some(c),
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = i;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let end = rest
-            .char_indices()
-            .nth(4000)
-            .map_or(end, |(i, _)| end.min(i));
-        bare.is_match(&rest[..end])
-    })
-}
-
-/// The kind of a matched key. Never returns the value.
 fn secret_kind(matched: &str) -> Option<&'static str> {
     static EACH: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let each = EACH.get_or_init(|| {
@@ -2441,7 +1633,6 @@ fn secret_kind(matched: &str) -> Option<&'static str> {
         .map(|(_, k)| *k)
 }
 
-/// A capped read's text; `None` for a binary one.
 fn text_of(buf: Vec<u8>) -> Option<String> {
     if buf.iter().take(8192).any(|b| *b == 0) {
         return None;
@@ -2449,8 +1640,6 @@ fn text_of(buf: Vec<u8>) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// An obvious stand-in rather than a key: EXAMPLE, an ascending run of
-/// six (abcdef, 123456), or one character six times in a row.
 fn is_placeholder(key: &str) -> bool {
     if key.to_ascii_uppercase().contains("EXAMPLE") {
         return true;
@@ -2471,9 +1660,6 @@ fn is_placeholder(key: &str) -> bool {
     false
 }
 
-/// Lines of an env file that hold a non-empty value under a secret-looking
-/// name segment (or a URL with a password), skipping public names and stand-ins.
-/// Only line numbers leave this function, never names or values.
 fn secret_env_lines(text: &str) -> Vec<usize> {
     const PUBLIC: &[&str] = &[
         "PUBLIC_",
@@ -2520,7 +1706,6 @@ fn secret_env_lines(text: &str) -> Vec<usize> {
     out
 }
 
-/// Environment examples and references are not literal credentials.
 fn env_placeholder(value: &str) -> bool {
     static REFERENCE: OnceLock<Regex> = OnceLock::new();
     let lower = value.to_ascii_lowercase();
@@ -2540,83 +1725,26 @@ fn env_placeholder(value: &str) -> bool {
         || (value.starts_with('<') && value.ends_with('>'))
 }
 
-/// Cheap evidence-only comment removal, never used by the secret scanner.
 fn evidence_text(file: &str, text: &str) -> String {
     static BLOCK: OnceLock<Regex> = OnceLock::new();
-    static TEMPLATE: OnceLock<Regex> = OnceLock::new();
     let text = re(&BLOCK, r"(?s)<!--.*?-->|/\*.*?\*/").replace_all(text, " ");
-    // The template languages' own comments: Jinja and Twig `{# #}`, ERB and
-    // EJS `<%# %>`, Blade `{{-- --}}`, Handlebars `{{! }}`, Liquid's block.
-    static HANDLEBARS: OnceLock<Regex> = OnceLock::new();
-    let text = if TEMPLATE_EXTS.contains(&ext(file)) {
-        let text = re(
-            &TEMPLATE,
-            r"(?s)\{#.*?#\}|<%#.*?%>|\{\{--.*?--\}\}|\{%-?\s*comment\s*-?%\}.*?\{%-?\s*endcomment\s*-?%\}",
-        )
-        .replace_all(&text, " ");
-        // Only in Handlebars: Blade's `{!! $html !!}` opens the same way.
-        if ext(file) == "hbs" {
-            std::borrow::Cow::Owned(
-                re(&HANDLEBARS, r"(?s)\{\{!--.*?--\}\}|\{\{!.*?\}\}")
-                    .replace_all(&text, " ")
-                    .into_owned(),
-            )
-        } else {
-            text
-        }
-    } else {
-        text
-    };
     let slash = matches!(
         ext(file),
-        "js" | "jsx"
-            | "ts"
-            | "tsx"
-            | "mjs"
-            | "cjs"
-            | "vue"
-            | "svelte"
-            | "astro"
-            | "scss"
-            | "less"
-            | "go"
-            | "rs"
-            | "php"
+        "js" | "jsx" | "ts" | "tsx" | "mts" | "cts" | "mjs" | "cjs" | "go" | "rs" | "php"
     );
     let hash = matches!(
         ext(file),
         "yml" | "yaml" | "sh" | "py" | "rb" | "toml" | "php" | "ex" | "exs"
-    );
-    // Indented templates comment a line and everything indented under it:
-    // Pug `//`, Haml `-#` and `/`, Slim `/`.
-    let indented = |l: &str| match ext(file) {
-        "pug" => l.starts_with("//"),
-        "haml" => l.starts_with("-#") || l.starts_with('/'),
-        "slim" => l.starts_with('/'),
-        _ => false,
-    };
-    let mut under: Option<usize> = None;
+    ) || Project::is_container_file(file);
     text.lines()
         .filter(|line| {
             let l = line.trim_start();
-            let depth = line.len() - l.len();
-            if let Some(d) = under {
-                if l.is_empty() || depth > d {
-                    return false;
-                }
-                under = None;
-            }
-            if indented(l) {
-                under = Some(depth);
-                return false;
-            }
             !(slash && l.starts_with("//") || hash && l.starts_with('#'))
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// A closed list: anything outside these non-test operations may run tests.
 fn ci_known_non_test_commands(text: &str) -> bool {
     static SEPARATOR: OnceLock<Regex> = OnceLock::new();
     static KNOWN: OnceLock<Regex> = OnceLock::new();
@@ -2655,15 +1783,9 @@ fn ci_commands(text: &str) -> String {
             let command = c[2].trim();
             block = matches!(command, "" | "|" | ">" | "|-" | ">-").then_some(c[1].len());
             if block.is_none() {
-                // An inline list, `script: [npm ci, npm test]`, is one
-                // command per entry.
                 match command.strip_prefix('[').and_then(|c| c.strip_suffix(']')) {
                     Some(list) => {
-                        // Split on the commas between entries, never on
-                        // one inside a quoted entry.
                         let (mut quote, mut entry) = (None, String::new());
-                        // A quote opens only at the start of an entry: an
-                        // apostrophe inside a plain one is just a letter.
                         for ch in list.chars().chain([',']) {
                             match (quote, ch) {
                                 (None, '"' | '\'') if entry.trim().is_empty() => quote = Some(ch),
@@ -2676,11 +1798,7 @@ fn ci_commands(text: &str) -> String {
                                 _ => entry.push(ch),
                             }
                         }
-                        // A quote that never closed: keep what's left as one
-                        // command nobody can classify, so nothing is claimed.
                         if quote.is_some() {
-                            // The marker alone: the entry's own words
-                            // must not reach the test matcher.
                             out.push_str("unreadable-list-entry\n");
                         }
                     }
@@ -2702,13 +1820,12 @@ fn ci_commands(text: &str) -> String {
     out
 }
 
-/// Only Markdown code containing a command, not surrounding prose.
 fn readme_commands(text: &str) -> String {
     static INLINE: OnceLock<Regex> = OnceLock::new();
     static COMMAND: OnceLock<Regex> = OnceLock::new();
     let command = re(
         &COMMAND,
-        r"^\s*(?:\$\s*)?(?:npx|npm|pnpm|yarn|bun|pip3?|poetry|uv|bundle|composer|mix|go|deno|make|bin/setup|bin/dev|cargo|python3?|flask|uvicorn|rails|docker|hugo|jekyll|artisan)\b",
+        r"^\s*(?:\$\s*)?(?:npx|npm|pnpm|yarn|bun|pip3?|poetry|uv|bundle|composer|mix|go|deno|make|bin/setup|bin/dev|cargo|python3?|flask|uvicorn|rails|docker|artisan)\b",
     );
     let project_command = |line: &str| {
         let words: Vec<_> = line
@@ -2747,7 +1864,6 @@ fn readme_commands(text: &str) -> String {
                 out.push('\n');
             }
         } else if (line.starts_with("    ") || line.starts_with('\t')) && project_command(line) {
-            // An indented code block, Markdown's or reStructuredText's.
             out.push_str(line);
             out.push('\n');
         } else {

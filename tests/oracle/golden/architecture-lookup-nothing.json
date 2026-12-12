@@ -1,0 +1,7 @@
+{
+  "stdout": "Nothing matches patina in ARCHITECTURE.md (frontmatter and sections), .platypus/architecture.json.\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

@@ -1,9 +1,0 @@
-{
-  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"[platypus@1] Design hook findings requiring review in src/page.html (1 issue(s)):\\n- L1 [dark-glow] Glowing shadow accents. Colored glow shadows — a zero-offset chromatic halo (box- or text-shadow) on any background, or any colored blurred shadow on a dark background — are the default \\\"cool\\\" look of AI-generated UIs. Use neutral elevation shadows and subtle, purposeful lighting instead.\\n\\nFix real issues. For false positives or intentional exceptions, run `<HOOK_ADMIN_CMD> ignore-value <rule> \\\"<value>\\\" --reason \\\"<why>\\\"` (use `\\\"*\\\"` with `--file <path>` if no value shown); ask before `ignore-file`/`ignore-rule`. Unsure: leave as is and note why.\"}}",
-  "stderr": "",
-  "exit": 0,
-  "signal": null,
-  "files": {
-    ".platypus/hook.cache.json": "{\"version\":1,\"sessions\":{\"s1\":{\"updatedAt\": <EPOCH>,\"files\":{\"<WS>/src/page.html\":{\"editCount\":1,\"findings\":[\"dark-glow:Zero-offset box-shadow glow (#8b5cf6)#1\"]}},\"footerShown\":true,\"reportedFindings\":[\"ea2cf6beb5f599f408d773fa10a3a59fdf457b08bd73b494b8e61513d9175dfa\"]}}}"
-  }
-}

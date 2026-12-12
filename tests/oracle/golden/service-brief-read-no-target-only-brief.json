@@ -1,0 +1,7 @@
+{
+  "stdout": "---\nversion: 1\nslug: \"src-routes-orders-ts\"\nprimary_target: \"src/routes/orders.ts\"\nrelated_targets: [\"src/services/billing.ts\"]\n---\n\n# Service brief: Orders API\n\nHandles order creation and idempotency keys.\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

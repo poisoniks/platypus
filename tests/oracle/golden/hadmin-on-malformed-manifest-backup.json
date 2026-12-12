@@ -1,5 +1,5 @@
 {
-  "stdout": "Design hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. Installed or repaired hook manifests for: .claude, .cursor. Backed up malformed manifest(s): .cursor/hooks.json.bak.\n",
+  "stdout": "Architecture hook enabled for this project (wrote .platypus/config.json). Recorded local hook consent in .platypus/config.local.json. Installed or repaired hook manifests for: .claude, .cursor. Backed up malformed manifest(s): .cursor/hooks.json.bak.\n",
   "stderr": "",
   "exit": 0,
   "signal": null,

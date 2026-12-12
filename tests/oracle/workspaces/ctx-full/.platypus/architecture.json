@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "topology": "modular-monolith",
+  "api": {
+    "style": "rest",
+    "versioning": "url-prefix",
+    "pagination": "cursor",
+    "errorEnvelope": "rfc9457"
+  },
+  "data": {
+    "idFormat": "uuidv7",
+    "migrations": "sql"
+  },
+  "layers": {
+    "order": ["routes", "services", "db"]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "stdout": "---\nversion: 1\nslug: \"src-server-ts\"\nprimary_target: \"src/server.ts\"\nrelated_targets: []\n---\n\n# Service brief: A\n",
+  "stderr": "",
+  "exit": 0,
+  "signal": null,
+  "files": {}
+}

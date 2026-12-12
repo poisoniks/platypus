@@ -56,7 +56,8 @@ impl Fixture {
             std::thread::current().id()
         ));
         fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("app.tsx"), "const title = 'PACK_MARKER';").unwrap();
+        fs::write(path.join("SYSTEM.md"), "# System\n").unwrap();
+        fs::write(path.join("app.ts"), "const title = 'PACK_MARKER';").unwrap();
         Self(path)
     }
     fn run(&self, args: &[&str], input: &str, pack: InstalledPack) -> (i32, String) {
@@ -89,9 +90,9 @@ fn cli_file_paths_compose_hooks_and_none_stays_empty() {
     let f = Fixture::new();
     for verb in ["detect", ""] {
         let args = if verb.is_empty() {
-            vec!["app.tsx", "--json", "--no-config"]
+            vec!["app.ts", "--json", "--no-config"]
         } else {
-            vec![verb, "app.tsx", "--json", "--no-config"]
+            vec![verb, "app.ts", "--json", "--no-config"]
         };
         let baseline = f.run(&args, "", InstalledPack::NONE);
         let output = f.run(&args, "", installed());
@@ -114,7 +115,7 @@ fn cli_hooks_receive_source_hooks() {
         let event = serde_json::json!({
             "session_id": format!("{verb}-app"), "cwd": f.0,
             "hook_event_name": "PostToolUse", "tool_name": "Write",
-            "tool_input": {"file_path": f.0.join("app.tsx"), "content": fs::read_to_string(f.0.join("app.tsx")).unwrap()}
+            "tool_input": {"file_path": f.0.join("app.ts"), "content": fs::read_to_string(f.0.join("app.ts")).unwrap()}
         })
         .to_string();
         let baseline = f.run(&[verb], &event, InstalledPack::NONE);
@@ -128,7 +129,7 @@ fn cli_hooks_receive_source_hooks() {
 fn cli_stop_pass_reports_only_pack_findings_the_session_added() {
     let f = Fixture::new();
     fs::write(f.0.join("package.json"), "{}").unwrap();
-    let file = f.0.join("app.tsx");
+    let file = f.0.join("app.ts");
     let before = "const title = 'PACK_MARKER';\n";
     let after = format!("{before}const added = 'PACK_ADDED';\n");
     for (session, pack) in [("none", InstalledPack::NONE), ("pack", installed())] {

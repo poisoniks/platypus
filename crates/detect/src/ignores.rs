@@ -205,7 +205,7 @@ fn format_config(label: &str, config: &DetectionConfig) -> String {
         format!("  ignoreFiles:  {}", none_or(&config.ignore_files)),
         format!("  ignoreValues: {}", format_values(&config.ignore_values)),
         format!(
-            "  designSystem: {}",
+            "  architecture: {}",
             if config.design_system_enabled == Some(false) {
                 "disabled"
             } else {
