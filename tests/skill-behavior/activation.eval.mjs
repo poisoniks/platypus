@@ -23,7 +23,7 @@
  *
  * Knobs (environment):
  *   ACTIVATION_MODELS=claude-sonnet-5,gemini-3.7-flash  model lineup (default shown)
- *   ACTIVATION_VARIANTS=current,previous                descriptions to compare (see VARIANTS;
+ *   ACTIVATION_VARIANTS=current,claude-code,bare        descriptions to compare (see VARIANTS;
  *                                                       claude-code and bare model Claude Code's listing)
  *   ACTIVATION_DESCRIPTION_FILE=path.txt                add a draft description as variant "file"
  *   ACTIVATION_SAMPLES=2                                samples per case (default 2)
@@ -34,11 +34,11 @@
  *   ACTIVATION_OUT=path.json                            write raw results
  *   ACTIVATION_REPORT=path.json                         re-print a report from saved results
  *
- * Cost: the default run is 54 cases x 2 samples x 2 models = 216 single-step
+ * Cost: the default run is 43 cases x 2 samples x 2 models = 172 single-step
  * calls, about 2k input tokens each: roughly $1 on Sonnet and cents on Gemini.
  * Each extra variant adds the same again. ACTIVATION_STEPS=4 roughly doubles
- * the Sonnet cost even with prompt caching. Keys come from the repo-root .env;
- * a model whose key is unset is skipped.
+ * the Sonnet cost even with prompt caching. Keys come from ~/.config/platypus/dev.env
+ * or environment variables; a model whose key is unset is skipped.
  */
 import { generateText, stepCountIs, tool } from 'ai';
 import { z } from 'zod';
@@ -81,11 +81,11 @@ if (process.env.ACTIVATION_DESCRIPTION_FILE) {
   VARIANTS.file = fs.readFileSync(process.env.ACTIVATION_DESCRIPTION_FILE, 'utf8').trim();
 }
 
-// Floors for the node --test gate, per model family. The baseline (README)
-// measured 55% (Sonnet) and 89% (Gemini) recall for the shipped description
-// at n=3; the floors leave room for sampling noise at n=2.
+// Floors for the node --test gate, per model family. Kept conservative enough
+// to allow sampling noise at n=2; update with measured baselines in README.md.
 const GATES = {
   anthropic: { recall: 0.4, documentRecall: 0.5 },
+  openai: { recall: 0.6, documentRecall: 0.5 },
   google: { recall: 0.75, documentRecall: 0.5 },
   default: { recall: 0.4, documentRecall: 0.5 },
 };
@@ -149,7 +149,7 @@ async function runOne(modelId, description, prompt, steps) {
         maxOutputTokens: 2048,
       });
       const calls = result.steps.flatMap((st) => st.toolCalls ?? []);
-      // A response can load several skills (frontend-dev, then platypus).
+      // A response can load several skills (e.g. code-review, then platypus).
       // Any platypus load counts; otherwise report the first skill named.
       const loaded = calls
         .filter((t) => t.toolName === 'Skill')

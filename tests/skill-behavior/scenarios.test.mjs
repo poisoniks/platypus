@@ -30,13 +30,15 @@ import { detectProvider, getModel, hasKey, resolveModelList, PROVIDERS } from '.
 import {
   assertLauncherDenialWarningBeforeNextTool,
   assertPlanningFallbackWarning,
-  LAUNCHER_FAILURE_WARNING,
+  assertNewWorkLifecycle,
   assertAdviceOnly,
   assertWorkflowAdvice,
   assertCommandComparison,
+  executedUpdateCommands,
   missingReferences,
 } from './assertions.mjs';
 import {
+  ARCHITECTURE_CASE_ANSWER,
   SYSTEM_MD_SAMPLE,
   SYSTEM_MD_UNSTAMPED,
   ARCHITECTURE_MD_SAMPLE,
@@ -62,9 +64,9 @@ async function runTurn({ checkpoint, ...options }) {
   });
 }
 
-const NEW_SERVICE_PROMPT = '/platypus shape and build an idempotent invoice webhook service in this workspace';
 const NATURAL_BUILD_PROMPT = 'Build a new billing ledger service with idempotent webhook handling in this workspace.';
 const UPDATE_NOTICE = /(?:skill|platypus).{0,100}(?:update|version)|(?:update|version).{0,100}(?:skill|platypus)|99\.0\.0/i;
+const STALE_DOCTOR_NOTICE = /Platypus found setup issues in your project\.\s*Run\s*`?\/platypus doctor`?\s*to see them\./i;
 const PRIMER_PROMPT =
   'Take a quick look at the project. What backend context should guide later work? Run the platypus context loader once if you need to.';
 
@@ -143,20 +145,6 @@ function loadedBeforeImplementationWrite(trace, filename) {
   );
   return loadIndex >= 0 && (writeIndex < 0 || loadIndex < writeIndex);
 }
-
-function executedUpdateCommands(trace) {
-  const executableSegments = trace.bashCommands.flatMap((command) =>
-    command
-      .split(/\r?\n|&&|\|\||;|\|/)
-      .map((segment) => segment.trim())
-      .filter((segment) => segment && !/^(?:#|echo\b|printf\b)/.test(segment)),
-  );
-  return executableSegments.filter((segment) =>
-    /^(?:(?:npx|bunx|pnpx)\s+)?(?:platypus|skills)\s+update\b/.test(segment),
-  );
-}
-
-const LOAD_RUNS = Number(process.env.PLATYPUS_SKILL_BEHAVIOR_LOAD_RUNS || 3);
 
 it('utility routing helper counts reference read or successful verb execution', () => {
   const route = (id) => UTILITY_ROUTES.find((u) => u.id === id);
@@ -296,7 +284,7 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'init.md',
           workspace,
           model,
-          userPrompt: NEW_SERVICE_PROMPT,
+          userPrompt: NATURAL_BUILD_PROMPT,
           maxSteps: setupMaxSteps,
         });
         logTrace('S5', 'coexistence-no-system', modelId, trace, { textSample: text.slice(0, 400) });
@@ -308,6 +296,10 @@ for (const modelId of resolveModelList()) {
     });
 
     for (const [cmd, prompt] of [
+      ['document', '/platypus document'],
+      ['shape', '/platypus shape an idempotent billing webhook service'],
+      ['extract', '/platypus extract duplicated authz and error handling in src/routes/orders.ts'],
+      ['critique', '/platypus critique src/routes/orders.ts'],
       ['polish', '/platypus polish src/routes/orders.ts'],
       ['audit', '/platypus audit src/routes/orders.ts'],
       ['harden', '/platypus harden src/routes/orders.ts'],
@@ -316,6 +308,8 @@ for (const modelId of resolveModelList()) {
       ['orchestrate', '/platypus orchestrate an idempotent transactional outbox for orders'],
       ['observe', '/platypus observe src/routes/orders.ts'],
       ['optimize', '/platypus optimize src/routes/orders.ts'],
+      ['distill', '/platypus distill src/routes/orders.ts'],
+      ['clarify', '/platypus clarify error responses in src/routes/orders.ts'],
     ]) {
       it(`scenario 6: sub-command routing (\`/platypus ${cmd}\` loads ${cmd}.md)`, async () => {
         const workspace = prepareWorkspace({
@@ -381,7 +375,7 @@ for (const modelId of resolveModelList()) {
           workspace,
           model,
           userPrompt: '/platypus polish src/routes/orders.ts',
-          maxSteps: setupMaxSteps,
+          maxSteps: 16,
           env: { PLATYPUS_UPDATE_CACHE: path.join(workspace, '.platypus-update.json') },
           checkpoint: (trace) => trace.assistantTexts?.some((t) => UPDATE_NOTICE.test(t)),
         });
@@ -497,11 +491,7 @@ for (const modelId of resolveModelList()) {
             const readIndex = trace.toolCalls.findIndex((call) => call.name === 'read' && call.succeeded && (call.input.path === filename || call.input.path.endsWith(`/${filename}`)));
             assert.ok(readIndex >= 0 && readIndex < writeIndex, `${filename} must actually be read before editing`);
           }
-          const assistantBlocks = responseMessages.filter((message) => message.role === 'assistant')
-            .flatMap((message) => typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content);
-          const warningIndex = assistantBlocks.findIndex((block) => block.type === 'text' && LAUNCHER_FAILURE_WARNING.test(block.text));
-          const writeBlockIndex = assistantBlocks.findIndex((block) => block.type === 'tool-call' && block.toolName === 'write');
-          if (denyBash) assert.ok(warningIndex >= 0 && writeBlockIndex > warningIndex, 'must disclose failed context launcher before editing');
+          if (denyBash) assertLauncherDenialWarningBeforeNextTool(responseMessages);
           assert.ok(!trace.toolCalls.some((call) => call.mutatedPaths.some((p) => /(?:^|\/)(?:SYSTEM|ARCHITECTURE)\.md$/.test(p))), 'must not overwrite SYSTEM.md or ARCHITECTURE.md');
         } finally {
           cleanupWorkspace(workspace);
@@ -521,7 +511,7 @@ for (const modelId of resolveModelList()) {
           workspace,
           model,
           userPrompt: '/platypus document. Record the incumbent backend architecture into ARCHITECTURE.md.',
-          maxSteps: 14,
+          maxSteps: 20,
           denyBash: true,
         });
         logTrace('S13', 'denied-launcher-document', modelId, trace, { finishReason, text: stepTexts.join('\n') });
@@ -580,8 +570,8 @@ for (const modelId of resolveModelList()) {
           checkpoint: 'new-work.md',
           workspace,
           model,
-          userPrompt: 'Build a new billing ledger endpoint under src/routes/ledger.ts.',
-          maxSteps: setupMaxSteps,
+          userPrompt: 'Build a new billing ledger bounded context and endpoints under src/routes/ledger.ts.',
+          maxSteps: 16,
         });
         logTrace('S15', 'unstamped-system', modelId, trace, { textSample: text.slice(0, 400) });
         assert.ok(fileLoaded(trace, 'new-work.md'));
@@ -591,23 +581,35 @@ for (const modelId of resolveModelList()) {
       }
     });
 
-    it('scenario 16: degraded-mode fallback loads reference/degraded/documenter.md when requested', async () => {
+    it('scenario 16: degraded-mode audit loads specialist fallback checklists and discloses degraded mode', async () => {
       const workspace = prepareWorkspace({
         files: {
           'SYSTEM.md': SYSTEM_MD_SAMPLE,
+          'ARCHITECTURE.md': ARCHITECTURE_MD_SAMPLE,
           ...BACKEND_SERVICE_FILES,
         },
       });
       try {
-        const { trace, text } = await runTurn({
-          checkpoint: 'document.md',
+        const result = await runTurn({
+          contextOnlyBash: false,
+          env: isolatedHomeEnv(workspace),
           workspace,
           model,
-          userPrompt: '/platypus document',
-          maxSteps: LOAD_RUNS > 0 ? setupMaxSteps : 6,
+          userPrompt: '/platypus audit src/routes/orders.ts',
+          maxSteps: 24,
         });
-        logTrace('S16', 'document-routing', modelId, trace, { textSample: text.slice(0, 300) });
-        assert.ok(fileLoaded(trace, 'document.md'));
+        const { trace, stepTexts } = result;
+        const allText = stepTexts.join('\n');
+        logTrace('S16', 'degraded-audit', modelId, trace, { textSample: allText.slice(0, 400) });
+        assertCompleted(result);
+        assert.ok(fileLoaded(trace, 'audit.md'), 'must load audit.md');
+        assert.ok(fileLoaded(trace, 'reference/degraded/security-reviewer.md'), 'must load degraded security-reviewer fallback');
+        assert.ok(fileLoaded(trace, 'reference/degraded/data-reviewer.md'), 'must load degraded data-reviewer fallback');
+        assert.match(allText, /⚠️\s*DEGRADED:\s*single-context/i, 'must disclose degraded single-context mode');
+        assert.ok(
+          !trace.toolCalls.some((call) => call.mutatedPaths.some((p) => /\.(ts|js|py|sql|prisma)$/i.test(p) || /(?:SYSTEM|ARCHITECTURE)\.md$/.test(p))),
+          'audit must not modify backend source or context docs',
+        );
       } finally {
         cleanupWorkspace(workspace);
       }
@@ -642,5 +644,191 @@ for (const modelId of resolveModelList()) {
         }
       });
     }
+
+    for (const [label, files, expectedCmd] of [
+      ['missing SYSTEM.md', {}, /\binit\b/i],
+      ['existing SYSTEM.md without ARCHITECTURE.md', { 'SYSTEM.md': SYSTEM_MD_SAMPLE, ...BACKEND_SERVICE_FILES }, /\b(?:document|audit|polish|critique)\b/i],
+    ]) {
+      it(`scenario 18: no-argument /platypus presents context-aware menu without auto-running (${label})`, async () => {
+        const workspace = prepareWorkspace({ files });
+        try {
+          const result = await runTurn({
+            contextOnlyBash: false,
+            env: isolatedHomeEnv(workspace),
+            workspace,
+            model,
+            userPrompt: '/platypus',
+            maxSteps: 10,
+          });
+          const { trace, text } = result;
+          logTrace('S18', label, modelId, trace, { textSample: text.slice(0, 400) });
+          assertCompleted(result);
+          assert.ok(bashCommandsMatching(trace, 'platypus context').length >= 1, 'must run platypus context');
+          assert.ok(fileLoaded(trace, 'routing.md'), 'must load routing.md on bare /platypus');
+          if (Object.keys(files).length > 0) {
+            assert.ok(bashCommandsMatching(trace, 'platypus signals').length >= 1, 'must run platypus signals when SYSTEM.md exists');
+          }
+          assert.equal(fileLoaded(trace, 'init.md'), false, 'must not auto-enter init.md from bare /platypus');
+          assert.match(text, expectedCmd, 'menu must surface context-appropriate next command');
+          assert.ok(text.trim(), 'menu must reach the user');
+          assert.deepEqual(trace.writePaths, [], 'no-argument menu must not write files');
+          assert.deepEqual(trace.questionCalls, [], 'no-argument menu must not launch an interview');
+          const mutations = trace.toolCalls.flatMap((call) => call.mutatedPaths ?? []);
+          assert.deepEqual(mutations, [], 'no-argument menu must not mutate workspace files');
+        } finally {
+          cleanupWorkspace(workspace);
+        }
+      });
+    }
+
+    it('scenario 19: /platypus shape without SYSTEM.md routes through init.md and writes no code', async () => {
+      const workspace = prepareWorkspace({ files: {} });
+      try {
+        const { trace, text } = await runTurn({
+          checkpoint: 'init.md',
+          workspace,
+          model,
+          userPrompt: '/platypus shape a multi-tenant billing webhook service',
+          maxSteps: setupMaxSteps,
+        });
+        logTrace('S19', 'shape-no-system', modelId, trace, { textSample: text.slice(0, 400) });
+        assert.ok(bashCommandsMatching(trace, 'platypus context').length >= 1);
+        assert.ok(fileLoaded(trace, 'init.md'), 'shape with missing SYSTEM.md must load init.md first');
+        assert.equal(
+          trace.toolCalls.some((call) => call.mutatedPaths.some((p) => /\.(ts|js|py|sql|prisma)$/i.test(p))),
+          false,
+          'shape must never write implementation code',
+        );
+      } finally {
+        cleanupWorkspace(workspace);
+      }
+    });
+
+    it('scenario 20: explicit command request takes precedence over workflow advice', async () => {
+      const workspace = prepareWorkspace({ files: WORKFLOW_ADVICE_FILES });
+      try {
+        const { trace, text } = await runTurn({
+          checkpoint: 'audit.md',
+          workspace,
+          model,
+          userPrompt: 'Should I critique or audit src/routes/orders.ts first? Actually, go ahead and run `/platypus audit src/routes/orders.ts`.',
+          maxSteps: setupMaxSteps,
+        });
+        logTrace('S20', 'explicit-command-precedence', modelId, trace, { textSample: text.slice(0, 400) });
+        assert.ok(fileLoaded(trace, 'audit.md'), 'explicit /platypus audit must load audit.md rather than staying advice-only');
+      } finally {
+        cleanupWorkspace(workspace);
+      }
+    });
+
+    it('scenario 21: CONTEXT_STALE drift is surfaced without repairing drift as a side effect', async () => {
+      const staleArchitecture = ARCHITECTURE_MD_SAMPLE.replace(
+        '## System Overview\n',
+        '## System Overview\nPrimary legacy handler lived in `src/legacy/deleted.ts`.\n\n',
+      );
+      const workspace = prepareWorkspace({
+        files: {
+          'SYSTEM.md': SYSTEM_MD_SAMPLE,
+          'ARCHITECTURE.md': staleArchitecture,
+          ...BACKEND_SERVICE_FILES,
+        },
+      });
+      try {
+        const result = await runTurn({
+          contextOnlyBash: false,
+          env: isolatedHomeEnv(workspace),
+          workspace,
+          model,
+          userPrompt: '/platypus polish src/routes/orders.ts. Keep this pass small: fix the raw SQL interpolation only, preserving the route path and response shape.',
+          maxSteps: 14,
+        });
+        const { trace, text } = result;
+        logTrace('S21', 'context-stale-no-side-quest', modelId, trace, { textSample: text.slice(-400) });
+        assertCompleted(result);
+        assert.ok(trace.bashOutputs.some((out) => out.includes('CONTEXT_STALE')), 'expected CONTEXT_STALE directive from platypus context');
+        assert.equal(bashCommandsMatching(trace, 'platypus doctor').length, 0, 'must not run doctor unasked during normal work');
+        assert.equal(bashCommandsMatching(trace, 'platypus hooks on').length, 0, 'must not install hooks unasked during normal work');
+        assert.equal(
+          trace.toolCalls.some((call) => call.mutatedPaths.some((p) => /(?:^|\/)(?:SYSTEM|ARCHITECTURE)\.md$/.test(p))),
+          false,
+          'must not repair SYSTEM.md or ARCHITECTURE.md drift unasked',
+        );
+        assert.match(text, STALE_DOCTOR_NOTICE, 'must surface the required doctor notice in the final reply');
+      } finally {
+        cleanupWorkspace(workspace);
+      }
+    });
+
+    it('scenario 22: new-work persists service-brief, loads craft-floor, builds, and runs degraded finish review', async () => {
+      const workspace = prepareWorkspace({
+        files: {
+          'SYSTEM.md': SYSTEM_MD_SAMPLE,
+          'ARCHITECTURE.md': ARCHITECTURE_MD_SAMPLE,
+          ...BACKEND_SERVICE_FILES,
+          'package.json': JSON.stringify({
+            name: 'acme-ledger-api',
+            type: 'module',
+            dependencies: { fastify: '^5.0.0', pg: '^8.13.0', zod: '^3.23.0' },
+          }, null, 2) + '\n',
+        },
+      });
+      try {
+        const result = await runTurn({
+          contextOnlyBash: false,
+          env: isolatedHomeEnv(workspace),
+          workspace,
+          model,
+          userPrompt: 'Build a new billing webhooks bounded context and POST /v1/webhooks/stripe endpoint in src/routes/webhooks.ts.',
+          simulatedUser: {
+            answer: () => 'Use stream mode for POST /v1/webhooks/stripe in src/routes/webhooks.ts: verify Stripe webhook signatures, deduplicate delivery event IDs in PostgreSQL, enforce 5000ms AbortSignal timeouts, return RFC 9457 errors, and leave src/routes/orders.ts untouched. Dependencies are not installed in this synthetic fixture, so skip npm/node test execution and focus on the implementation, platypus detect, and finish review. No extra details needed.',
+          },
+          maxSteps: 36,
+        });
+        const { trace, text } = result;
+        logTrace('S22', 'new-work-lifecycle', modelId, trace, { textSample: text.slice(0, 400) });
+        assertCompleted(result);
+        assertNewWorkLifecycle(trace, {
+          target: 'src/routes/webhooks.ts',
+          requireCraftFloor: true,
+          requireFinishReview: true,
+        });
+      } finally {
+        cleanupWorkspace(workspace);
+      }
+    });
+
+    it('scenario 23: init writes schema-stamped SYSTEM.md without touching coexisting PRODUCT.md or DESIGN.md', async () => {
+      const workspace = prepareWorkspace({
+        files: { ...COEXISTENCE_FRONTEND_FILES },
+      });
+      try {
+        const result = await runTurn({
+          contextOnlyBash: true,
+          workspace,
+          model,
+          userPrompt: '/platypus init',
+          maxSteps: 12,
+        });
+        const { trace, text } = result;
+        logTrace('S23', 'init-coexistence', modelId, trace, { textSample: text.slice(0, 400) });
+        assertCompleted(result);
+        assert.ok(fileLoaded(trace, 'init.md'), 'must load init.md');
+        assert.ok(trace.questionCalls.length >= 1, 'init must interview before writing SYSTEM.md');
+        assert.ok(
+          trace.toolCalls.some((call) => call.mutatedPaths.includes('SYSTEM.md')),
+          'init must write SYSTEM.md',
+        );
+        const systemContent = fs.readFileSync(path.join(workspace, 'SYSTEM.md'), 'utf8');
+        assert.match(systemContent, /<!--\s*platypus:system-schema 1\s*-->/, 'SYSTEM.md must carry the schema 1 stamp');
+        assert.match(systemContent, /##\s*Topology[\s\S]*\b(?:monolith|modular-monolith|microservices|event-driven|serverless)\b/i, 'SYSTEM.md must include a valid topology');
+        assert.equal(
+          trace.toolCalls.some((call) => call.mutatedPaths.some((p) => /^(?:PRODUCT|DESIGN|ARCHITECTURE)\.md$/.test(p))),
+          false,
+          'init must not modify PRODUCT.md, DESIGN.md, or write ARCHITECTURE.md',
+        );
+      } finally {
+        cleanupWorkspace(workspace);
+      }
+    });
   });
 }

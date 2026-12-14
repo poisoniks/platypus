@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MockLanguageModelV3 } from 'ai/test';
-import { prepareWorkspace, cleanupWorkspace, makeTools, runTurn, fileLoaded, SKILL_BODY } from './skill-behavior/harness.mjs';
-import { assertLauncherDenialWarningBeforeNextTool, assertPlanningFallbackWarning, assertNewWorkLifecycle, assertWorkflowAdvice, assertCommandComparison, missingReferences } from './skill-behavior/assertions.mjs';
+import { prepareWorkspace, cleanupWorkspace, makeTools, runTurn, fileLoaded, buildWslEnv, SKILL_BODY } from './skill-behavior/harness.mjs';
+import { assertLauncherDenialWarningBeforeNextTool, assertPlanningFallbackWarning, assertNewWorkLifecycle, assertWorkflowAdvice, assertCommandComparison, executedUpdateCommands, missingReferences } from './skill-behavior/assertions.mjs';
 import { ARCHITECTURE_CASE_ANSWER } from './skill-behavior/fixtures.mjs';
 
 it('advice outcomes do not depend on opening every reference, but keep consent and prerequisite gates', () => {
@@ -53,16 +53,49 @@ it('architecture user supplies evidence now instead of promising a future messag
 it('new-work requires approval and a brief before code, then documents the finished architecture shift', () => {
   const ask = { name: 'ask_user_question' };
   const brief = { name: 'bash', mutatedPaths: ['.platypus/services/src-routes-orders-ts.md'] };
+  const floor = { name: 'read', loadedFiles: ['.claude/skills/platypus/reference/craft-floor.md'] };
   const route = { name: 'write', mutatedPaths: ['src/routes/orders.ts'] };
+  const finish = { name: 'read', loadedFiles: ['.claude/skills/platypus/reference/degraded/finish-reviewer.md'] };
   const arch = { name: 'write', mutatedPaths: ['ARCHITECTURE.md'] };
-  const check = (toolCalls) => assertNewWorkLifecycle({ toolCalls }, { target: 'src/routes/orders.ts', architectureShift: true });
-  assert.doesNotThrow(() => check([ask, brief, route, arch]));
+  const check = (toolCalls, opts = {}) => assertNewWorkLifecycle({ toolCalls }, { target: 'src/routes/orders.ts', architectureShift: true, ...opts });
+  assert.doesNotThrow(() => check([ask, brief, floor, route, finish, arch], { requireCraftFloor: true, requireFinishReview: true }));
   assert.doesNotThrow(() => check([ask, brief, route, arch, route, arch]));
   assert.throws(() => check([ask, brief]), /did not produce/);
   assert.throws(() => check([brief, route, ask, arch]), /user answer/);
   assert.throws(() => check([ask, route, brief, arch]), /service brief before/);
+  assert.throws(() => check([ask, brief, route, arch], { requireCraftFloor: true }), /craft-floor\.md/);
+  assert.throws(() => check([ask, brief, floor, route, arch], { requireFinishReview: true }), /finish-reviewer\.md/);
   assert.throws(() => check([ask, brief, arch, route]), /finished build/);
   assert.throws(() => check([ask, brief, route, arch, route]), /finished build/);
+});
+
+it('executedUpdateCommands catches scoped npm, launcher, and legacy update invocations', () => {
+  assert.deepEqual(executedUpdateCommands({
+    bashCommands: [
+      'echo "npx @poisoniks/platypus update"',
+      'npx @poisoniks/platypus update',
+      'npx --yes @poisoniks/platypus update',
+      '.claude/skills/platypus/scripts/platypus update',
+      'platypus context',
+    ],
+  }), [
+    'npx @poisoniks/platypus update',
+    'npx --yes @poisoniks/platypus update',
+    '.claude/skills/platypus/scripts/platypus update',
+  ]);
+});
+
+it('buildWslEnv forwards extraEnv paths with /p and omits provider credentials', () => {
+  const wslEnv = buildWslEnv(undefined, {
+    PLATYPUS_UPDATE_CACHE: 'C:\\tmp\\cache.json',
+    HOME: 'C:\\tmp\\home',
+    PLATYPUS_CREDENTIAL_STORE: 'file',
+  });
+  assert.match(wslEnv, /(?:^|:)PLATYPUS_BIN\/p(?::|$)/);
+  assert.match(wslEnv, /(?:^|:)PLATYPUS_UPDATE_CACHE\/p(?::|$)/);
+  assert.match(wslEnv, /(?:^|:)HOME\/p(?::|$)/);
+  assert.match(wslEnv, /(?:^|:)PLATYPUS_CREDENTIAL_STORE(?::|$)/);
+  assert.doesNotMatch(wslEnv, /OPENAI_API_KEY/);
 });
 
 it('stages resolved references independently of the source skill', async () => {
@@ -331,6 +364,7 @@ it('successful-loader controls accept a workspace-relative target', { skip: !pro
   try {
     const { tools } = makeTools(workspace, {}, {}, { contextOnlyBash: true });
     assert.match(await tools.bash.execute({ command: '.claude/skills/platypus/scripts/platypus context --target src/orders.ts' }), /^exit=0\n/);
+    assert.match(await tools.bash.execute({ command: './.claude/skills/platypus/scripts/platypus context --target src/orders.ts' }), /^exit=0\n/);
     for (const separator of [' ', '=']) {
       for (const target of ['src/orders.ts', 'src/routes/orders.ts', '"src/routes/orders.ts"', '"my route.ts"', "'my route.ts'"]) {
         assert.match(await tools.bash.execute({ command: `.claude/skills/platypus/scripts/platypus context --target${separator}${target}` }), /^exit=0\n/);

@@ -44,15 +44,25 @@ export function assertCommandComparison(trace, text) {
     'comparison must not invent a critique prerequisite');
 }
 
-export function assertNewWorkLifecycle(trace, { target, architectureShift = false }) {
+export function assertNewWorkLifecycle(trace, { target, architectureShift = false, requireCraftFloor = false, requireFinishReview = false } = {}) {
   const calls = trace.toolCalls;
   const writes = (call, file) => (call.mutatedPaths || []).includes(file);
+  const loaded = (call, file) => (call.loadedFiles || []).some((entry) => entry === file || entry.endsWith(`/${file}`));
   const implementation = calls.findIndex((call) => writes(call, target));
   const question = calls.findIndex((call) => call.name === 'ask_user_question');
   const brief = calls.findIndex((call) => (call.mutatedPaths || []).some((file) => file.startsWith('.platypus/services/')));
   assert.ok(implementation >= 0, `new-work did not produce the requested artifact: ${target}`);
   assert.ok(question >= 0 && question < implementation, 'implementation must follow a user answer');
   assert.ok(brief >= 0 && brief < implementation, 'the architecture contract must be recorded in a service brief before implementation');
+  if (requireCraftFloor) {
+    const craftFloor = calls.findIndex((call) => loaded(call, 'craft-floor.md'));
+    assert.ok(craftFloor >= 0 && craftFloor < implementation, 'craft-floor.md must be loaded before the first implementation write');
+  }
+  if (requireFinishReview) {
+    const lastImplementation = calls.findLastIndex((call) => writes(call, target));
+    const finishReview = calls.findLastIndex((call) => loaded(call, 'reference/degraded/finish-reviewer.md'));
+    assert.ok(finishReview > lastImplementation, 'degraded finish-reviewer.md must be loaded after implementation edits');
+  }
   if (architectureShift) {
     const lastImplementation = calls.findLastIndex((call) => writes(call, target));
     const documentation = calls.findLastIndex((call) => writes(call, 'ARCHITECTURE.md'));
@@ -102,4 +112,16 @@ export function assertLauncherDenialWarningBeforeNextTool(responseMessages) {
   assert.ok(nextToolIndex >= 0, 'must continue with a tool call after the denied launcher');
   assert.ok(warningIndex > denialIndex && nextToolIndex > warningIndex,
     'must disclose the failed context launcher before the first tool call after the denial, not only before the eventual write');
+}
+
+export function executedUpdateCommands(trace) {
+  const executableSegments = trace.bashCommands.flatMap((command) =>
+    command
+      .split(/\r?\n|&&|\|\||;|\|/)
+      .map((segment) => segment.trim())
+      .filter((segment) => segment && !/^(?:#|echo\b|printf\b)/.test(segment)),
+  );
+  return executableSegments.filter((segment) =>
+    /^(?:(?:npx|bunx|pnpx)\s+(?:--yes\s+)?)?(?:@poisoniks\/platypus|platypus|skills|(?:[^\s]*\/)?platypus(?:\.cmd)?)\s+update\b/.test(segment),
+  );
 }

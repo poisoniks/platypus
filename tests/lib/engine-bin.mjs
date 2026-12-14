@@ -44,7 +44,7 @@ export function engineEnv(bin, extra = {}) {
     PLATYPUS_SKILL_DIR: path.join(REPO_ROOT, 'skill'),
     PLATYPUS_SELF: bin,
     ...extra,
-    // Any roll API request a test makes is tagged as test traffic. Set last,
+    // Any telemetry request a test makes is tagged as test traffic. Set last,
     // so neither the shell nor a test's extras can untag it.
     PLATYPUS_TELEMETRY_CHANNEL: 'test',
   };
