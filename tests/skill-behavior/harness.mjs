@@ -173,16 +173,38 @@ function safeResolve(root, userPath) {
 }
 
 function isContextOnlyCommand(workspace, command) {
-  const match = command.trim().match(/^\.claude\/skills\/platypus\/scripts\/platypus context(?: --target(?: |=)(?:"([a-zA-Z0-9_./+ -]+)"|'([a-zA-Z0-9_./+ -]+)'|([a-zA-Z0-9_./+-]+)))?$/);
+  const match = command.trim().match(/^(?:\.\/)?\.claude\/skills\/platypus\/scripts\/platypus context(?: --target(?: |=)(?:"([a-zA-Z0-9_./+ -]+)"|'([a-zA-Z0-9_./+ -]+)'|([a-zA-Z0-9_./+-]+)))?$/);
   if (!match) return false;
   const target = match[1] ?? match[2] ?? match[3];
   return target === undefined || (!target.startsWith('-') && typeof safeResolve(workspace, target) === 'string');
 }
 
+const WSL_PATH_ENV_VARS = new Set([
+  'HOME',
+  'XDG_CONFIG_HOME',
+  'OPENCODE_CONFIG_DIR',
+  'PLATYPUS_HOME',
+  'PLATYPUS_UPDATE_CACHE',
+  'PLATYPUS_SKILL_DIR',
+]);
+
+export function buildWslEnv(baseWslEnv, extraEnv = {}) {
+  const entries = [
+    baseWslEnv,
+    'PLATYPUS_BIN/p',
+    'PLATYPUS_QUESTION_DISABLED',
+    'PLATYPUS_TELEMETRY_CHANNEL',
+  ];
+  for (const key of Object.keys(extraEnv)) {
+    entries.push(WSL_PATH_ENV_VARS.has(key) ? `${key}/p` : key);
+  }
+  return [...new Set(entries.filter(Boolean))].join(':');
+}
+
 function execBash(workspace, command, timeoutMs = 20_000, extraEnv = {}) {
   return new Promise((resolve) => {
-    // Model credentials belong to generateText, not to child image helpers.
-    // Real decision pages have browser E2E; this suite has a structured user.
+    // Model credentials belong to generateText, never to child shells.
+    // Real decision pages have browser E2E; this suite uses a structured user.
     const shellEnv = withoutProviderKeys({ ...process.env, ...extraEnv });
     const childEnv = {
       ...shellEnv,
@@ -191,18 +213,10 @@ function execBash(workspace, command, timeoutMs = 20_000, extraEnv = {}) {
       PLATYPUS_TELEMETRY_CHANNEL: 'test',
     };
     if (process.platform === 'win32') {
-      childEnv.WSLENV = [
-        process.env.WSLENV,
-        'PLATYPUS_BIN/p',
-        'PLATYPUS_QUESTION_DISABLED',
-        'PLATYPUS_TELEMETRY_CHANNEL',
-        'OPENAI_API_KEY',
-      ].filter(Boolean).join(':');
+      childEnv.WSLENV = buildWslEnv(process.env.WSLENV, withoutProviderKeys(extraEnv));
     }
     const proc = spawn('bash', ['-lc', command], {
       cwd: workspace,
-      // The agent may roll against the live API: tag its roll and choice
-      // requests as test traffic so they stay out of the choice dataset.
       env: childEnv,
     });
     let stdout = '';
