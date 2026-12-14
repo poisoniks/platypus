@@ -106,5 +106,5 @@ jobs:
         run: |
           set -e
           tag="${GITHUB_REF_NAME}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "engine $tag" \
+          gh release create "$tag" --latest=false --repo "$GITHUB_REPOSITORY" --title "engine $tag" \
             --notes "Prebuilt engine binaries ($tag). See https://github.com/poisoniks/platypus" out/*

@@ -80,6 +80,12 @@ test('1Password read uses a pipe, checks the pinned key, writes only a public si
     assert.throws(() => signReleaseBundle({ zipPath, version: '4.2.0', trustedKeys,
       secretReference, readSecret() { throw new Error('SECRET that must not leak'); },
     }), /Could not read.*1Password/);
+    const keyFile = path.join(root, 'signing-key.pem');
+    writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    signReleaseBundle({ zipPath, version: '4.2.0', trustedKeys, secretReference: '', keyFile });
+    const fileEnv = JSON.parse(readFileSync(`${zipPath}.sig.json`, 'utf8'));
+    assert.ok(verify(null, signaturePayload(fileEnv), createPublicKey(privateKey),
+      Buffer.from(fileEnv.signature, 'hex')));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

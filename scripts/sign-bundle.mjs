@@ -62,26 +62,36 @@ function readFrom1Password(reference, account) {
 
 export function signReleaseBundle({ zipPath, version, trustedKeys = readTrustedKeys(),
   secretReference = process.env.PLATYPUS_SIGNING_KEY_REF ?? localSetting('platypus.signingKeyRef'),
+  keyFile = process.env.PLATYPUS_SIGNING_KEY_FILE ?? localSetting('platypus.signingKeyFile'),
   account = process.env.OP_ACCOUNT ?? localSetting('platypus.signingAccount'), readSecret = readFrom1Password }) {
-  if (!secretReference?.startsWith('op://')) {
-    throw new Error('Set PLATYPUS_SIGNING_KEY_REF to the 1Password private-key reference (op://vault/item/field).');
+  const useOp = Boolean(secretReference?.startsWith('op://'));
+  if (!useOp && !keyFile) {
+    throw new Error('Set PLATYPUS_SIGNING_KEY_REF to the 1Password private-key reference (op://vault/item/field), or PLATYPUS_SIGNING_KEY_FILE to a local PKCS#8 PEM file.');
   }
   if (typeof version !== 'string' || version.length > 128 || !VERSION_PATTERN.test(version)) throw new Error('Invalid skill version for signing.');
   if (statSync(zipPath).size > MAX_BUNDLE_BYTES) throw new Error('Invalid bundle size for signing.');
   const bytes = readFileSync(zipPath);
   let pem;
-  try {
-    const secret = readSecret(secretReference, account);
-    pem = Buffer.isBuffer(secret) ? secret : Buffer.from(secret);
-  } catch {
-    // Child-process exceptions can contain stdout/stderr. Never propagate them.
-    throw new Error('Could not read the signing key from 1Password. Check CLI integration and unlock the vault.');
+  if (useOp) {
+    try {
+      const secret = readSecret(secretReference, account);
+      pem = Buffer.isBuffer(secret) ? secret : Buffer.from(secret);
+    } catch {
+      // Child-process exceptions can contain stdout/stderr. Never propagate them.
+      throw new Error('Could not read the signing key from 1Password. Check CLI integration and unlock the vault.');
+    }
+  } else {
+    try {
+      pem = Buffer.from(readFileSync(keyFile));
+    } catch {
+      throw new Error('Could not read the local signing key file.');
+    }
   }
   let privateKey;
   try {
     privateKey = createPrivateKey(pem);
   } catch {
-    throw new Error('The 1Password field is not a valid PKCS#8 private key.');
+    throw new Error(useOp ? 'The 1Password field is not a valid PKCS#8 private key.' : 'The signing key file is not a valid PKCS#8 private key.');
   } finally {
     pem.fill(0);
   }
