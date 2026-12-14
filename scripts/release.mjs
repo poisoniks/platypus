@@ -391,10 +391,15 @@ try {
   step(`Creating GitHub release ${tag}`);
   const artifactArgs = cfg.artifacts.map((a) => `"${a}"`).join(' ');
   const title = `${cfg.label} ${version}${beta ? ' (beta)' : ''}`;
-  // A beta is a prerelease and never GitHub's "latest" release.
-  const betaFlags = beta ? ' --prerelease --latest=false' : '';
+  // A beta is a prerelease and never GitHub's "latest" release. Non-skill
+  // releases (CLI) also pass --latest=false so /releases/latest stays on skill-v*.
+  const releaseFlags = beta
+    ? ' --prerelease --latest=false'
+    : component !== 'skill'
+      ? ' --latest=false'
+      : '';
   runMutating(
-    `gh release create ${tag} --title "${title}" --notes-file "${releaseNotesFile}"${betaFlags}${artifactArgs ? ' ' + artifactArgs : ''}`
+    `gh release create ${tag} --title "${title}" --notes-file "${releaseNotesFile}"${releaseFlags}${artifactArgs ? ' ' + artifactArgs : ''}`
   );
 
 } finally {

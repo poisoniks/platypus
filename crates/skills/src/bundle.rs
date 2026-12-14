@@ -120,7 +120,11 @@ fn ureq_fetch(url: &str) -> Result<FetchResponse, String> {
 /// on the whole transfer (see [`IDLE_TIMEOUT`]).
 fn ureq_fetch_with(url: &str, connect: std::time::Duration, idle: std::time::Duration) -> Result<FetchResponse, String> {
     let agent = download_agent(url, connect, idle).redirects(0).build();
-    match agent.get(url).call() {
+    match agent
+        .get(url)
+        .set("User-Agent", concat!("platypus/", env!("CARGO_PKG_VERSION")))
+        .call()
+    {
         Ok(res) => Ok(FetchResponse {
             status: res.status(),
             location: res.header("location").map(str::to_string),
@@ -499,15 +503,116 @@ impl From<BundleError> for String {
     }
 }
 
+const GITHUB_LATEST_BUNDLE_URL: &str = "https://github.com/poisoniks/platypus/releases/latest/download/universal.zip";
+const GITHUB_RELEASES_API_URL: &str = "https://api.github.com/repos/poisoniks/platypus/releases?per_page=30";
+const GITHUB_RELEASE_DOWNLOAD_PREFIX: &str = "https://github.com/poisoniks/platypus/releases/download/";
+const MAX_RELEASES_API_BYTES: u64 = 1024 * 1024;
+
 /// The resolver that redirects to the signed release for this install's channel.
-/// Stable asks exactly what engines before channels asked; beta adds
-/// `?channel=beta`. `PLATYPUS_UPDATE_HOST` (the boot update check's host) moves
-/// it too, so a staging or preview deploy can serve both; the bundle is still
-/// verified against the compiled keyring wherever it came from.
+/// Used when `PLATYPUS_UPDATE_HOST` is configured (staging or custom mirror);
+/// otherwise bundle downloads resolve directly against GitHub Releases.
 fn bundle_resolver_url(env: &util::Env) -> Option<String> {
     let host = update_host(env)?;
     let channel = platypus_context::channel::resolve(env);
     Some(format!("{host}/api/download/bundle/universal{}", platypus_context::channel::bundle_query(channel)))
+}
+
+fn resolve_via_redirect(
+    resolver: &str,
+    fetch: &mut dyn FnMut(&str) -> Result<FetchResponse, String>,
+) -> Result<(String, String), BundleError> {
+    use BundleError::{Download, Verify};
+    let response = fetch(resolver).map_err(Download)?;
+    if (500..600).contains(&response.status) {
+        if let Ok(url) = url::Url::parse(resolver) {
+            return Err(status_error(response.status, &url));
+        }
+    }
+    if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+        // An error status is the server failing; any other answer is not
+        // the pinned release redirect.
+        let error = format!("Expected a signed bundle release redirect (HTTP {})", response.status);
+        return Err(if response.status >= 400 { Download(error) } else { Verify(error) });
+    }
+    let location = response.location.ok_or_else(|| Verify("Missing bundle release redirect".into()))?;
+    let version = bundle_signature::release_version(&location).map_err(Verify)?;
+    Ok((location, version))
+}
+
+fn resolve_via_github(
+    channel: platypus_context::channel::Channel,
+    fetch: &mut dyn FnMut(&str) -> Result<FetchResponse, String>,
+) -> Result<(String, String), BundleError> {
+    use platypus_context::channel::Channel;
+    use BundleError::{Download, Verify};
+
+    if channel == Channel::Stable {
+        let response = fetch(GITHUB_LATEST_BUNDLE_URL).map_err(Download)?;
+        if (500..600).contains(&response.status) {
+            if let Ok(url) = url::Url::parse(GITHUB_LATEST_BUNDLE_URL) {
+                return Err(status_error(response.status, &url));
+            }
+        }
+        if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            if let Some(location) = response.location {
+                if let Ok(version) = bundle_signature::release_version(&location) {
+                    return Ok((location, version));
+                }
+            }
+        }
+    }
+
+    let response = fetch(GITHUB_RELEASES_API_URL).map_err(Download)?;
+    if (500..600).contains(&response.status) {
+        if let Ok(url) = url::Url::parse(GITHUB_RELEASES_API_URL) {
+            return Err(status_error(response.status, &url));
+        }
+    }
+    if response.status != 200 {
+        return Err(if let Ok(url) = url::Url::parse(GITHUB_RELEASES_API_URL) {
+            status_error(response.status, &url)
+        } else {
+            Download(format!("GitHub releases lookup failed (HTTP {})", response.status))
+        });
+    }
+    let mut body = Vec::new();
+    response
+        .body
+        .take(MAX_RELEASES_API_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| Download(e.to_string()))?;
+    if body.len() as u64 > MAX_RELEASES_API_BYTES {
+        return Err(Download("GitHub releases response too large".into()));
+    }
+    let releases: Vec<serde_json::Value> =
+        serde_json::from_slice(&body).map_err(|e| Verify(format!("Invalid GitHub releases response: {e}")))?;
+
+    for release in releases {
+        if release.get("draft").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
+        if channel == Channel::Stable && release.get("prerelease").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
+        let Some(tag) = release.get("tag_name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let location = format!("{GITHUB_RELEASE_DOWNLOAD_PREFIX}{tag}/universal.zip");
+        let Ok(version) = bundle_signature::release_version(&location) else {
+            continue;
+        };
+        let has_asset = |wanted: &str| {
+            release
+                .get("assets")
+                .and_then(|v| v.as_array())
+                .is_some_and(|assets| assets.iter().any(|a| a.get("name").and_then(|n| n.as_str()) == Some(wanted)))
+        };
+        if has_asset("universal.zip") && has_asset("universal.zip.sig.json") {
+            return Ok((location, version));
+        }
+    }
+
+    Err(Download(format!("No {} skill release found on GitHub.", channel.as_str())))
 }
 
 fn download_remote_bundle(
@@ -523,10 +628,9 @@ fn download_and_extract_signed_bundle(
     fetch: &mut dyn FnMut(&str) -> Result<FetchResponse, String>,
     keys: &TrustedKeys,
 ) -> Result<String, BundleError> {
-    use BundleError::{Download, Unpack, Verify};
-    let resolver = bundle_resolver_url(&sys.env).ok_or_else(|| {
-        Download("Remote bundle host is not configured; pass --from <path> or set PLATYPUS_UPDATE_HOST".into())
-    })?;
+    use BundleError::{Unpack, Verify};
+    let channel = platypus_context::channel::resolve(&sys.env);
+    let resolver = bundle_resolver_url(&sys.env);
     let tmp = util::tmpdir(&sys.env);
     let staging = util::mkdtemp(&jsp::join(&[&tmp, "platypus-update-"])).map_err(Unpack)?;
     let tmp_zip = jsp::join(&[&staging, "bundle.zip"]);
@@ -534,20 +638,10 @@ fn download_and_extract_signed_bundle(
     let result = (|| -> Result<(), BundleError> {
         // Resolve once, then request both assets from that exact release. Never
         // pair a latest-version lookup with a independently changing ZIP URL.
-        let response = fetch(&resolver).map_err(Download)?;
-        if (500..600).contains(&response.status) {
-            if let Ok(url) = url::Url::parse(&resolver) {
-                return Err(status_error(response.status, &url));
-            }
-        }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            // An error status is the server failing; any other answer is not
-            // the pinned release redirect.
-            let error = format!("Expected a signed bundle release redirect (HTTP {})", response.status);
-            return Err(if response.status >= 400 { Download(error) } else { Verify(error) });
-        }
-        let location = response.location.ok_or_else(|| Verify("Missing bundle release redirect".into()))?;
-        let version = bundle_signature::release_version(&location).map_err(Verify)?;
+        let (location, version) = match resolver.as_deref() {
+            Some(url) => resolve_via_redirect(url, fetch)?,
+            None => resolve_via_github(channel, fetch)?,
+        };
         download_file_capped(&format!("{location}.sig.json"), &tmp_signature, fetch, MAX_SIGNATURE_BYTES)?;
         download_file_capped(&location, &tmp_zip, fetch, MAX_DOWNLOAD_BYTES)?;
         let signature = std::fs::read(&tmp_signature).map_err(|e| Unpack(e.to_string()))?;
@@ -1548,6 +1642,81 @@ mod tests {
             assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0, "staging leak in {case}");
             assert_eq!(requested[0], resolver);
             assert_eq!(requested[1], format!("{release}.sig.json"));
+            util::rm_rf(&root);
+        }
+    }
+
+    #[test]
+    fn github_releases_fallback_resolves_stable_and_beta_without_update_host() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let keys = [("test-only".into(), hex(key.public_key().as_ref()))].into();
+        let zip = zip_bytes(&[(".claude/skills/platypus/SKILL.md", b"github skill")]);
+        let digest = format!("{:x}", Sha256::digest(&zip));
+        let sign = |ver: &str| {
+            let payload = format!("platypus-skill-bundle-v1\ntest-only\nskill-v{ver}\nuniversal.zip\n{}\n{digest}\n", zip.len());
+            serde_json::to_vec(&serde_json::json!({
+                "schema": 1, "keyId": "test-only", "version": ver, "artifact": "universal.zip",
+                "size": zip.len(), "sha256": digest, "signature": hex(key.sign(payload.as_bytes()).as_ref()),
+            })).unwrap()
+        };
+
+        // Case 1: /releases/latest redirects straight to skill-v0.1.0 (no API call needed).
+        let root = tmp_dir("gh-latest");
+        let sys = Sys::new([("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone())].into(), root.clone());
+        let release_010 = "https://github.com/poisoniks/platypus/releases/download/skill-v0.1.0/universal.zip";
+        let sig_010 = sign("0.1.0");
+        let mut requested = Vec::new();
+        let mut fetch = |url: &str| -> Result<FetchResponse, String> {
+            requested.push(url.to_string());
+            if url == GITHUB_LATEST_BUNDLE_URL {
+                Ok(FetchResponse { status: 302, location: Some(release_010.into()), body: Box::new(std::io::empty()) })
+            } else if url == format!("{release_010}.sig.json") {
+                Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(sig_010.clone())) })
+            } else if url == release_010 {
+                Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(zip.clone())) })
+            } else {
+                panic!("Unexpected URL: {url}");
+            }
+        };
+        let staging = download_and_extract_signed_bundle(&sys, &mut fetch, &keys).unwrap();
+        assert_eq!(std::fs::read_to_string(format!("{staging}/.claude/skills/platypus/SKILL.md")).unwrap(), "github skill");
+        assert_eq!(requested, vec![GITHUB_LATEST_BUNDLE_URL, &format!("{release_010}.sig.json"), release_010]);
+        util::rm_rf(&staging);
+        util::rm_rf(&root);
+
+        // Case 2: /releases/latest points to cli-v0.1.0, so fallback queries Releases API; beta picks prerelease.
+        let api_json = serde_json::to_vec(&serde_json::json!([
+            { "tag_name": "cli-v0.1.0", "draft": false, "prerelease": false, "assets": [] },
+            { "tag_name": "skill-v0.2.0-beta.1", "draft": false, "prerelease": true, "assets": [{ "name": "universal.zip" }, { "name": "universal.zip.sig.json" }] },
+            { "tag_name": "skill-v0.1.0", "draft": false, "prerelease": false, "assets": [{ "name": "universal.zip" }, { "name": "universal.zip.sig.json" }] }
+        ])).unwrap();
+        for (channel, expected_ver) in [("", "0.1.0"), ("beta", "0.2.0-beta.1")] {
+            let root = tmp_dir(&format!("gh-api-{channel}"));
+            let mut env: util::Env = [("TMPDIR".into(), root.clone()), ("TEMP".into(), root.clone()), ("HOME".into(), root.clone()), ("USERPROFILE".into(), root.clone())].into();
+            if !channel.is_empty() {
+                env.insert("PLATYPUS_CHANNEL".into(), channel.into());
+            }
+            let sys = Sys::new(env, root.clone());
+            let expected_url = format!("https://github.com/poisoniks/platypus/releases/download/skill-v{expected_ver}/universal.zip");
+            let sig = sign(expected_ver);
+            let mut fetch = |url: &str| -> Result<FetchResponse, String> {
+                if url == GITHUB_LATEST_BUNDLE_URL {
+                    Ok(FetchResponse { status: 302, location: Some("https://github.com/poisoniks/platypus/releases/download/cli-v0.1.0/universal.zip".into()), body: Box::new(std::io::empty()) })
+                } else if url == GITHUB_RELEASES_API_URL {
+                    Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(api_json.clone())) })
+                } else if url == format!("{expected_url}.sig.json") {
+                    Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(sig.clone())) })
+                } else if url == expected_url {
+                    Ok(FetchResponse { status: 200, location: None, body: Box::new(std::io::Cursor::new(zip.clone())) })
+                } else {
+                    panic!("Unexpected URL: {url}");
+                }
+            };
+            let staging = download_and_extract_signed_bundle(&sys, &mut fetch, &keys).unwrap();
+            assert_eq!(std::fs::read_to_string(format!("{staging}/.claude/skills/platypus/SKILL.md")).unwrap(), "github skill");
+            util::rm_rf(&staging);
             util::rm_rf(&root);
         }
     }
