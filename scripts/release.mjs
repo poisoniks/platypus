@@ -17,7 +17,7 @@
 // regenerated harness directories drift from what is committed.
 
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkEngineRelease } from './check-engine-release.mjs';
@@ -398,9 +398,21 @@ try {
     : component !== 'skill'
       ? ' --latest=false'
       : '';
-  runMutating(
-    `gh release create ${tag} --title "${title}" --notes-file "${releaseNotesFile}"${releaseFlags}${artifactArgs ? ' ' + artifactArgs : ''}`
-  );
+  const ghCmd = `gh release create ${tag} --title "${title}" --notes-file "${releaseNotesFile}"${releaseFlags}${artifactArgs ? ' ' + artifactArgs : ''}`;
+  if (dryRun) {
+    console.log(`  [dry-run] ${ghCmd}`);
+  } else if (spawnSync('gh', ['--version'], { stdio: 'ignore' }).status === 0) {
+    execSync(ghCmd, { cwd: repoRoot, stdio: 'inherit' });
+  } else {
+    await createGithubReleaseApi({
+      tag,
+      title,
+      notes,
+      prerelease: beta,
+      makeLatest: !beta && component === 'skill',
+      artifacts: cfg.artifacts,
+    });
+  }
 
 } finally {
   if (!dryRun) {
@@ -507,6 +519,68 @@ function htmlToMarkdown(html) {
   return md.trim();
 }
 
+
+async function createGithubReleaseApi({ tag, title, notes, prerelease, makeLatest, artifacts }) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.GITHUB_PLATYPUS_PAT;
+  if (!token) {
+    fail('gh CLI is not installed and no GH_TOKEN, GITHUB_TOKEN, or GITHUB_PLATYPUS_PAT is set.');
+  }
+  const repoPath = REPO_URL.replace(/^https:\/\/github\.com\//, '');
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'platypus-release',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  const hasArtifacts = artifacts.length > 0;
+  const createRes = await fetch(`https://api.github.com/repos/${repoPath}/releases`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tag_name: tag,
+      name: title,
+      body: notes,
+      draft: hasArtifacts,
+      prerelease,
+      make_latest: makeLatest ? 'true' : 'false',
+    }),
+  });
+  if (!createRes.ok) {
+    fail(`GitHub release create failed (${createRes.status}): ${await createRes.text()}`);
+  }
+  const release = await createRes.json();
+  if (!hasArtifacts) return;
+
+  const uploadBase = release.upload_url.replace(/\{.*$/, '');
+  try {
+    for (const rel of artifacts) {
+      const abs = path.join(repoRoot, rel);
+      const name = path.basename(rel);
+      const bytes = readFileSync(abs);
+      const contentType = name.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+      const upRes = await fetch(`${uploadBase}?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': contentType },
+        body: bytes,
+      });
+      if (!upRes.ok) {
+        throw new Error(`Upload failed for ${name} (${upRes.status}): ${await upRes.text()}`);
+      }
+      ok(`uploaded ${name}`);
+    }
+    const pubRes = await fetch(release.url, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ draft: false, make_latest: makeLatest ? 'true' : 'false' }),
+    });
+    if (!pubRes.ok) {
+      throw new Error(`Failed to publish draft release (${pubRes.status}): ${await pubRes.text()}`);
+    }
+  } catch (err) {
+    await fetch(release.url, { method: 'DELETE', headers }).catch(() => {});
+    fail(err.message);
+  }
+}
 
 // The engine release: verify, tag, push. CI does the building and publishing
 // (release-engine.yml), so the maintainer's machine never needs five

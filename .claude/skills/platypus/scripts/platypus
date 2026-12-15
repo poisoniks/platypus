@@ -111,6 +111,12 @@ manifest="$dir/engine-checksums.txt"
 : "${PLATYPUS_SKILL_DIR:=$skill_dir}"
 : "${PLATYPUS_SELF:=$0}"
 export PLATYPUS_SKILL_DIR PLATYPUS_SELF
+if [ -n "${WSL_INTEROP:-}${WSL_DISTRO_NAME:-}" ]; then
+  case ":${WSLENV:-}:" in
+    *:PLATYPUS_SKILL_DIR/p:*) ;;
+    *) export WSLENV="${WSLENV:+$WSLENV:}PLATYPUS_SKILL_DIR/p" ;;
+  esac
+fi
 
 if [ -n "${PLATYPUS_BIN:-}" ] && [ -x "${PLATYPUS_BIN}" ]; then
   exec "${PLATYPUS_BIN}" "$@"
