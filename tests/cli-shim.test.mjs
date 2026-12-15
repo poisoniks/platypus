@@ -39,7 +39,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG_PATH = path.join(REPO, 'package.json');
 const VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'))
-  .optionalDependencies['@poisoniks/platypus-cli-darwin-arm64'];
+  .optionalDependencies['@poisoniks/platypus-cli-linux-x64'];
 const TARGET = `${{ darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform] || process.platform}`
   + `-${{ arm64: 'arm64', x64: 'x64' }[process.arch] || process.arch}`;
 const PLATFORM_PKG = `@poisoniks/platypus-cli-${TARGET}`;

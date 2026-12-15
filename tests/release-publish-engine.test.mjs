@@ -36,18 +36,18 @@ describe('release publish-engine steps', () => {
     const win = assetName('windows-x64');
     assert.equal(win, 'platypus-windows-x64.exe');
     assert.equal(fs.readFileSync(path.join(out, `${win}.sha256`), 'utf8'), `${sha256('binary for windows-x64')}  ${win}\n`);
-    assert.equal(Object.keys(verifyAssets(out)).length, 5);
+    assert.equal(Object.keys(verifyAssets(out)).length, ENGINE_TARGETS.length);
   });
 
-  it('layout refuses when a target is missing, so the five publish together', () => {
+  it('layout refuses when a target is missing, so all targets publish together', () => {
     assert.throws(() => layout(artifacts(path.join(tmp, 'b'), 'linux-arm64'), path.join(tmp, 'out-b')), /missing platypus-linux-arm64/);
   });
 
   it('verifyAssets refuses an asset that does not match its sidecar', () => {
     const out = path.join(tmp, 'out-c');
     layout(artifacts(path.join(tmp, 'c')), out);
-    fs.writeFileSync(path.join(out, assetName('darwin-x64')), 'tampered');
-    assert.throws(() => verifyAssets(out), /platypus-darwin-x64 does not match its \.sha256/);
+    fs.writeFileSync(path.join(out, assetName('linux-x64')), 'tampered');
+    assert.throws(() => verifyAssets(out), /platypus-linux-x64 does not match its \.sha256/);
   });
 
   it('reuse downloads the published assets and verifies them', async () => {
@@ -74,16 +74,16 @@ describe('release publish-engine steps', () => {
     const staged = [];
     const results = await publishPlatformPackages('9.9.9', out, {
       root: REPO,
-      published: async (target) => target === 'darwin-arm64',
+      published: async (target) => target === 'linux-arm64',
       publish: (dir) => {
         const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
         const bin = fs.readdirSync(path.join(dir, 'bin'))[0];
         staged.push([pkg.name, pkg.version, fs.readFileSync(path.join(dir, 'bin', bin), 'utf8')]);
       },
     });
-    assert.deepEqual(results.map((r) => r.status), ['skipped', 'published', 'published', 'published', 'published']);
+    assert.deepEqual(results.map((r) => r.status), ENGINE_TARGETS.map((t) => (t === 'linux-arm64' ? 'skipped' : 'published')));
     assert.deepEqual(staged.find(([name]) => name === '@poisoniks/platypus-cli-windows-x64'), ['@poisoniks/platypus-cli-windows-x64', '9.9.9', 'binary for windows-x64']);
-    assert.equal(staged.length, 4);
+    assert.equal(staged.length, ENGINE_TARGETS.length - 1);
   });
 
   it('a dry run stages but never publishes, and unverified assets are refused before anything', async () => {
@@ -91,7 +91,7 @@ describe('release publish-engine steps', () => {
     layout(artifacts(path.join(tmp, 'e')), out);
     let calls = 0;
     const dry = await publishPlatformPackages('9.9.9', out, { root: REPO, dryRun: true, published: async () => false, publish: () => { calls++; } });
-    assert.deepEqual(dry.map((r) => r.status), Array(5).fill('dry-run'));
+    assert.deepEqual(dry.map((r) => r.status), Array(ENGINE_TARGETS.length).fill('dry-run'));
     assert.equal(calls, 0);
     fs.writeFileSync(path.join(out, assetName('linux-x64')), 'tampered');
     await assert.rejects(publishPlatformPackages('9.9.9', out, { root: REPO, published: async () => false, publish: () => { calls++; } }), /does not match/);

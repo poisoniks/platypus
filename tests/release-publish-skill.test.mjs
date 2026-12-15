@@ -11,13 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { checkRecorded, patchArchives, signWithKey, verifyEnvelope } from '../scripts/release-publish-skill.mjs';
+import { ENGINE_TARGETS, assetName } from '../scripts/fetch-engine.mjs';
 import { createProviderZip } from '../scripts/lib/zip.js';
 import { readZipEntry } from '../scripts/lib/archive-patch.mjs';
 import { publicKeyHex } from '../scripts/sign-bundle.mjs';
 
 const RECORDED = [
   '# Engine binary digests',
-  ...['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'windows-x64.exe'].map((t, i) => `4.14.0 platypus-${t} ${String(i).repeat(64)}`),
+  ...ENGINE_TARGETS.map((t, i) => `4.14.0 ${assetName(t)} ${String(i).repeat(64)}`),
   '',
 ].join('\n');
 
@@ -44,10 +45,11 @@ describe('release publish-skill steps', () => {
     assert.equal(readZipEntry(fs.readFileSync(path.join(dist, 'universal.zip')), '.agents/skills/platypus/scripts/engine-checksums.txt').toString(), RECORDED);
   });
 
-  it('accepts only five recorded lines for one engine version', () => {
+  it('accepts only the configured target lines for one engine version', () => {
     assert.equal(checkRecorded(RECORDED), '4.14.0');
-    assert.throws(() => checkRecorded(RECORDED.replace(/^4\.14\.0 platypus-linux-x64/m, '4.13.9 platypus-linux-x64')), /five lines for one engine version/);
-    assert.throws(() => checkRecorded(RECORDED.split('\n').slice(0, 4).join('\n')), /five lines/);
+    const countRe = new RegExp(`${ENGINE_TARGETS.length} lines for one engine version`);
+    assert.throws(() => checkRecorded(RECORDED.replace(/^4\.14\.0 platypus-linux-x64/m, '4.13.9 platypus-linux-x64')), countRe);
+    assert.throws(() => checkRecorded(RECORDED.split('\n').slice(0, ENGINE_TARGETS.length).join('\n')), new RegExp(`${ENGINE_TARGETS.length} lines`));
   });
 
   it('signs with a key, and verify accepts exactly those bytes for that version', () => {

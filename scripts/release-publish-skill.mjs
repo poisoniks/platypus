@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTrustedKeys, signBundle, signaturePayload } from './sign-bundle.mjs';
+import { ENGINE_TARGETS } from './fetch-engine.mjs';
 import { patchTgz, patchZip } from './lib/archive-patch.mjs';
 
 export const NEEDS_LOCAL_SIGNING = 3;
@@ -39,12 +40,12 @@ export function patchArchives({ zipPath, tgzPath, text }) {
   return { zip: zip.replaced, tgz: tgz.replaced };
 }
 
-/** The recorded checksums must list five assets for one engine version. */
+/** The recorded checksums must list every target asset for one engine version. */
 export function checkRecorded(text) {
   const lines = text.split('\n').filter((l) => l.trim() && !l.startsWith('#'));
   const versions = new Set(lines.map((l) => l.split(/\s+/)[0]));
-  if (lines.length !== 5 || versions.size !== 1 || !lines.every((l) => /^\S+ platypus-\S+ [0-9a-f]{64}$/.test(l))) {
-    throw new Error(`the recorded engine-checksums.txt is not five lines for one engine version:\n${text}`);
+  if (lines.length !== ENGINE_TARGETS.length || versions.size !== 1 || !lines.every((l) => /^\S+ platypus-\S+ [0-9a-f]{64}$/.test(l))) {
+    throw new Error(`the recorded engine-checksums.txt is not ${ENGINE_TARGETS.length} lines for one engine version:\n${text}`);
   }
   return [...versions][0];
 }

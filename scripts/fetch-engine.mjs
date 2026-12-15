@@ -26,7 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_DOWNLOAD_BASE = 'https://github.com/poisoniks/platypus/releases/download';
-export const ENGINE_TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'windows-x64'];
+// macOS targets (darwin-arm64, darwin-x64) temporarily disabled due to GitHub macos-15 runner capacity.
+export const ENGINE_TARGETS = ['linux-x64', 'linux-arm64', 'windows-x64'];
 
 export function readEngineVersion(root = ROOT) {
   return fs.readFileSync(path.join(root, 'ENGINE_VERSION'), 'utf-8').trim();

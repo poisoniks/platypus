@@ -104,11 +104,11 @@ describe('engine checksum manifest', () => {
   it('reports a release asset with no line', async () => {
     const { root, manifest } = stageRoot();
     await recordEngineChecksums({ version: VERSION, base, root });
-    const kept = fs.readFileSync(manifest, 'utf8').split('\n').filter((line) => !line.includes(assetName('darwin-arm64')));
+    const kept = fs.readFileSync(manifest, 'utf8').split('\n').filter((line) => !line.includes(assetName('linux-arm64')));
     fs.writeFileSync(manifest, kept.join('\n'));
     const problems = await manifestProblems(root);
     assert.equal(problems.length, 1);
-    assert.equal(problems[0].target, 'darwin-arm64');
+    assert.equal(problems[0].target, 'linux-arm64');
   });
 });
 
