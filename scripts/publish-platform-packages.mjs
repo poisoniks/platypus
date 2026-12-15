@@ -131,9 +131,10 @@ function checkPins(version) {
 }
 
 function npmWhoami() {
-  const res = spawnSync('npm', ['whoami', '--registry', NPM_REGISTRY], { encoding: 'utf-8' });
+  const res = spawnSync('npm', ['whoami', '--registry', NPM_REGISTRY], { encoding: 'utf-8', shell: process.platform === 'win32' });
   if (res.status !== 0) {
-    throw new Error(`npm is not logged in for ${NPM_REGISTRY} (npm whoami failed: ${(res.stderr || '').trim()}). Run \`npm login\` first.`);
+    const detail = (res.stderr || res.error?.message || '').trim();
+    throw new Error(`npm is not logged in for ${NPM_REGISTRY} (npm whoami failed: ${detail}). Run \`npm login\` first.`);
   }
   return res.stdout.trim();
 }
@@ -143,8 +144,8 @@ function npmPublish(dir, { dryRun, tag }) {
   // A release publishes to `beta`; promotion moves `latest` (REN-2841).
   if (tag) args.push('--tag', tag);
   if (dryRun) args.push('--dry-run');
-  const res = spawnSync('npm', args, { cwd: dir, stdio: 'inherit' });
-  if (res.status !== 0) throw new Error(`npm publish failed in ${dir} (exit ${res.status})`);
+  const res = spawnSync('npm', args, { cwd: dir, stdio: 'inherit', shell: process.platform === 'win32' });
+  if (res.status !== 0) throw new Error(`npm publish failed in ${dir} (exit ${res.status ?? res.error?.message})`);
 }
 
 function parseArgs(argv) {
