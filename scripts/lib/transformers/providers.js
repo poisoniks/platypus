@@ -8,6 +8,8 @@
  *   (default 'skills'; Muse uses 'custom-skills')
  * - hooksManifestDir: optional dot-directory the hook manifest is written
  *   under when the harness reads it from outside configDir (Antigravity)
+ * - agentsManifestDir: optional dot-directory the agents folder is written
+ *   under when the harness reads it from outside configDir (Antigravity)
  * - displayName: human-readable name for log output (e.g. 'Claude Code')
  * - providerTags: markdown block tags kept for this target (e.g. <codex>...</codex>)
  * - frontmatterFields: which optional fields to emit beyond name + description
@@ -207,6 +209,11 @@ export const PROVIDERS = {
     configDir: '.agent',
     displayName: 'Antigravity',
     frontmatterFields: ['license', 'compatibility', 'metadata', 'allowed-tools'],
+    // Antigravity custom subagents live at `.agents/agents/<name>.md`
+    // (project) or `~/.gemini/config/agents/<name>.md` (user), alongside
+    // `.agents/hooks.json`.
+    agentFormat: 'antigravity-md',
+    agentsManifestDir: '.agents',
     emitHooks: 'antigravity',
     // Antigravity discovers workspace hooks from `.agents/hooks.json` (or
     // global `~/.gemini/config/hooks.json`), not from beside its skills in

@@ -131,6 +131,12 @@ fn create_fake_universal_bundle(root: &str, providers: &[&str]) -> String {
             "---\nname: platypus-asset-producer\ndescription: Produces assets.\n---\nCopilot producer body.\n",
         );
     }
+    if providers.contains(&".agent") {
+        write(
+            &format!("{bundle_root}/.agents/agents/platypus-finish-reviewer.md"),
+            "---\nname: platypus-finish-reviewer\ndescription: Reviews a finished build.\nsubagent: true\nmainAgent: false\nmodel: inherit\ntools:\n  - read_file\n  - run_command\n  - manage_task\n  - search_web\n---\nAntigravity reviewer body.\n",
+        );
+    }
     bundle_root
 }
 
@@ -475,6 +481,72 @@ fn check_accepts_current_copilot_user_agents_in_home_rooted_checkout() {
     let r = run_cli(&["check"], &home, &env);
     assert!(r.stdout.contains("Skills are up to date"), "{}\n{}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("Updates available"), "{}", r.stdout);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn antigravity_install_and_update_place_agents_under_dot_agents() {
+    let root = temp_root("agents-antigravity-install");
+    let tmp = format!("{root}/project");
+    let home = format!("{root}/home");
+    let tmpdir = format!("{root}/tmp");
+    for d in [&tmp, &home, &tmpdir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::create_dir_all(format!("{tmp}/.git")).unwrap();
+    let bundle_root = create_fake_universal_bundle(&tmp, &[".agent"]);
+    let env = base_env(&home, &tmpdir, &bundle_root);
+    let agent_path = format!("{tmp}/.agents/agents/platypus-finish-reviewer.md");
+    let legacy_agent_path = format!("{tmp}/.agent/agents/platypus-finish-reviewer.md");
+    // Seed a global copy to verify project install does not emit a shadowing warning.
+    write(&format!("{home}/.gemini/config/agents/platypus-finish-reviewer.md"), "global copy\n");
+
+    let r = run_cli(&["install", "-y", "--no-hooks", "--providers=antigravity"], &tmp, &env);
+    assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("Installed Antigravity agents into:"), "{}", r.stdout);
+    assert!(!r.stderr.contains("shadow"), "{}", r.stderr);
+    assert!(std::path::Path::new(&agent_path).exists());
+    assert!(!std::path::Path::new(&legacy_agent_path).exists());
+
+    std::fs::remove_file(&agent_path).unwrap();
+    let r = run_cli(&["update", "-y", "--no-hooks"], &tmp, &env);
+    assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("Updated"), "{}", r.stdout);
+    assert!(r.stdout.contains("Installed Antigravity agents into:"), "{}", r.stdout);
+    assert!(std::path::Path::new(&agent_path).exists());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn antigravity_global_install_and_check_use_gemini_config_agents() {
+    let root = temp_root("agents-antigravity-global");
+    let project = format!("{root}/project");
+    let home = format!("{root}/home");
+    let tmpdir = format!("{root}/tmp");
+    for d in [&project, &home, &tmpdir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::create_dir_all(format!("{project}/.git")).unwrap();
+    let bundle_root = create_fake_universal_bundle(&root, &[".agent"]);
+    let env = base_env(&home, &tmpdir, &bundle_root);
+    let user_agent = format!("{home}/.gemini/config/agents/platypus-finish-reviewer.md");
+
+    let r = run_cli(
+        &["install", "-y", "--scope=global", "--no-hooks", "--providers=antigravity"],
+        &project,
+        &env,
+    );
+    assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("Installed Antigravity agents into:"), "{}", r.stdout);
+    assert!(std::path::Path::new(&user_agent).exists());
+    assert!(!std::path::Path::new(&format!("{project}/.agents/agents")).exists());
+
+    let r = run_cli(&["check"], &home, &env);
+    assert!(r.stdout.contains("Skills are up to date"), "{}\n{}", r.stdout, r.stderr);
+
+    write(&user_agent, "stale agent\n");
+    let r = run_cli(&["check"], &home, &env);
+    assert!(r.stdout.contains("Updates available"), "{}\n{}", r.stdout, r.stderr);
     std::fs::remove_dir_all(&root).ok();
 }
 

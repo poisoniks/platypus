@@ -702,9 +702,9 @@ function assembleUniversal(distDir) {
     }
   }
 
-  // A hook manifest the harness reads from outside its configDir
-  // (Antigravity: `.agents/hooks.json`) is copied on its own, after every
-  // provider dir, so it lands where the harness looks.
+  // A hook manifest or agents dir the harness reads from outside its configDir
+  // (Antigravity: `.agents/hooks.json`, `.agents/agents/`) is copied on its own,
+  // after every provider dir, so it lands where the harness looks.
   for (const { provider, hooksManifestDir, hooksManifestRel } of providerConfigs) {
     if (!hooksManifestDir || !hooksManifestRel) continue;
     const src = path.join(distDir, provider, hooksManifestDir, hooksManifestRel);
@@ -712,6 +712,14 @@ function assembleUniversal(distDir) {
     const dest = path.join(universalDir, hooksManifestDir, hooksManifestRel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
+  }
+
+  for (const { provider, agentsManifestDir } of providerConfigs) {
+    if (!agentsManifestDir) continue;
+    const src = path.join(distDir, provider, agentsManifestDir, 'agents');
+    if (!fs.existsSync(src)) continue;
+    const dest = path.join(universalDir, agentsManifestDir, 'agents');
+    copyDirSync(src, dest);
   }
 
   // Add a visible README so macOS users don't see an empty folder
@@ -728,7 +736,7 @@ This folder contains skills for all supported tools:
   .dsh/       -> DeepSeek Harness
   .gemini/    -> Gemini CLI
   .codex/     -> Codex custom agents (Codex skills use .agents/)
-  .agents/    -> Codex CLI (and hooks.json, the Antigravity backend detector hook)
+  .agents/    -> Codex CLI (plus hooks.json and agents/ for Antigravity)
   .agent/     -> Antigravity
   .github/    -> GitHub Copilot
   .grok/      -> Grok Build
@@ -827,11 +835,12 @@ async function build() {
       }
     }
 
-    for (const { provider, configDir, agentFormat } of Object.values(PROVIDERS)) {
+    for (const { provider, configDir, agentFormat, agentsManifestDir } of Object.values(PROVIDERS)) {
       if (!agentFormat) continue;
 
-      const agentsSrc = path.join(DIST_DIR, provider, configDir, 'agents');
-      const agentsDest = path.join(ROOT_DIR, configDir, 'agents');
+      const dir = agentsManifestDir || configDir;
+      const agentsSrc = path.join(DIST_DIR, provider, dir, 'agents');
+      const agentsDest = path.join(ROOT_DIR, dir, 'agents');
 
       if (fs.existsSync(agentsDest)) fs.rmSync(agentsDest, { recursive: true, force: true });
       if (fs.existsSync(agentsSrc)) {

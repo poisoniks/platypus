@@ -125,6 +125,7 @@ All harnesses support the `{skill-name}/SKILL.md` directory structure with optio
 
 | Harness | Native directory | File format |
 |---------|------------------|-------------|
+| Antigravity | `.agents/agents/` (project), `~/.gemini/config/agents/` (global) | Markdown with YAML frontmatter (`subagent: true`, `mainAgent: false`, native `tools`) |
 | Claude Code | `.claude/agents/` (installed plugin) | Markdown with YAML frontmatter |
 | Grok Build | `.grok/agents/` (project) and plugin `agents/` | Markdown with YAML frontmatter (Claude-compatible) |
 | Codex CLI | `<skill>/agents/` (nested, auto-discovered) | TOML |
@@ -135,6 +136,7 @@ Platypus keeps canonical agent prompts under `skill/agents/` and emits provider-
 
 | Harness | Who can spawn a subagent |
 |---------|--------------------------|
+| Antigravity | Programmatically via `invoke_subagent` (built-in types plus `.agents/agents/` and `~/.gemini/config/agents/`). |
 | Claude Code | Programmatically, from within the skill/agent flow. |
 | Grok Build | Programmatically via `spawn_subagent` (built-in types plus project/user agents under `.grok/agents/`). |
 | Codex CLI | Only if the user has allowed sub-agents / parallel work; otherwise the skill must ask once, then stop (see `skill/reference/critique.md` `<codex>` gate). |
