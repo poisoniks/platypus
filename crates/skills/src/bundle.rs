@@ -1010,26 +1010,39 @@ pub struct AgentResult {
 
 struct AgentArtifact {
     ext: &'static str,
+    dir: &'static str,
     user_dir: fn(&str) -> String,
     user_shadows_project: bool,
 }
 
 fn agent_artifact(provider: &str) -> Option<AgentArtifact> {
     match provider {
+        // Antigravity custom subagents live at `.agents/agents/platypus-*.md`
+        // (project) or `~/.gemini/config/agents/platypus-*.md` (user); project
+        // agents take precedence over user agents.
+        ".agent" => Some(AgentArtifact {
+            ext: ".md",
+            dir: ".agents",
+            user_dir: |home| jsp::join(&[home, ".gemini", "config", "agents"]),
+            user_shadows_project: false,
+        }),
         // Claude Code's agents live at `.claude/agents/platypus-*.md`;
         // project agents take precedence over user agents (upstream 7b945856).
         ".claude" => Some(AgentArtifact {
             ext: ".md",
+            dir: ".claude",
             user_dir: |home| jsp::join(&[home, ".claude", "agents"]),
             user_shadows_project: false,
         }),
         ".github" => Some(AgentArtifact {
             ext: ".agent.md",
+            dir: ".github",
             user_dir: |home| jsp::join(&[home, ".copilot", "agents"]),
             user_shadows_project: true,
         }),
         ".cursor" => Some(AgentArtifact {
             ext: ".md",
+            dir: ".cursor",
             user_dir: |home| jsp::join(&[home, ".cursor", "agents"]),
             user_shadows_project: false,
         }),
@@ -1043,14 +1056,14 @@ fn provider_agents_up_to_date(bundle_dir: &str, root: &str, provider: &str, scop
     let Some(artifact) = agent_artifact(provider) else {
         return Ok(true);
     };
-    let src_dir = jsp::join(&[bundle_dir, provider, "agents"]);
+    let src_dir = jsp::join(&[bundle_dir, artifact.dir, "agents"]);
     if !util::exists(&src_dir) {
         return Ok(true);
     }
     let dest_dir = if scope == Some(Scope::User) {
         (artifact.user_dir)(root)
     } else {
-        jsp::join(&[root, provider, "agents"])
+        jsp::join(&[root, artifact.dir, "agents"])
     };
     for name in util::read_dir_names(&src_dir).unwrap_or_default() {
         if !name.ends_with(artifact.ext) {
@@ -1072,7 +1085,7 @@ pub fn copy_provider_agents(sys: &Sys, bundle_dir: &str, root: &str, providers: 
     let mut results = Vec::new();
     for provider in providers {
         let Some(artifact) = agent_artifact(provider) else { continue };
-        let src_dir = jsp::join(&[bundle_dir, provider, "agents"]);
+        let src_dir = jsp::join(&[bundle_dir, artifact.dir, "agents"]);
         if !util::exists(&src_dir) {
             continue;
         }
@@ -1087,7 +1100,7 @@ pub fn copy_provider_agents(sys: &Sys, bundle_dir: &str, root: &str, providers: 
         let dest_dir = if scope == Some(Scope::User) {
             (artifact.user_dir)(root)
         } else {
-            jsp::join(&[root, provider, "agents"])
+            jsp::join(&[root, artifact.dir, "agents"])
         };
         util::mkdir_p(&dest_dir)?;
         for name in &agent_files {

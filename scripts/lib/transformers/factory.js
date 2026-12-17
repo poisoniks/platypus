@@ -204,6 +204,78 @@ function renderAgentBody(agent, { providerTags, placeholderKey, allSkillNames, s
   return body.replace(/\{\{scripts_path\}\}/g, scriptsPath);
 }
 
+// Antigravity subagents live at `.agents/agents/<name>.md` (project) or
+// `~/.gemini/config/agents/<name>.md` (user). Omitting `tools` in Antigravity
+// falls back to a small read-only default set, and Antigravity has no
+// `disallowedTools` key, so we emit an explicit native `tools:` allowlist.
+const ANTIGRAVITY_DEFAULT_TOOLS = [
+  'read_file',
+  'edit_file',
+  'write_file',
+  'run_command',
+  'manage_task',
+  'search_web',
+];
+
+const ANTIGRAVITY_TOOL_MAP = {
+  Read: ['read_file'],
+  Glob: ['read_file'],
+  Grep: ['read_file'],
+  Edit: ['edit_file'],
+  MultiEdit: ['edit_file'],
+  Write: ['write_file'],
+  Bash: ['run_command', 'manage_task'],
+  WebSearch: ['search_web'],
+  WebFetch: ['search_web'],
+};
+
+function resolveAntigravityTools(agent) {
+  const list = (value) => String(value || '').split(',').map(t => t.trim()).filter(Boolean);
+  const declared = list(agent.tools);
+  const denied = list(agent.disallowedTools);
+
+  let tools;
+  if (declared.length > 0) {
+    tools = [];
+    for (const t of declared) {
+      const mapped = ANTIGRAVITY_TOOL_MAP[t] || [t];
+      for (const m of mapped) {
+        if (!tools.includes(m)) tools.push(m);
+      }
+    }
+  } else {
+    tools = [...ANTIGRAVITY_DEFAULT_TOOLS];
+  }
+
+  if (denied.length > 0) {
+    const deniedNative = new Set();
+    for (const t of denied) {
+      const mapped = ANTIGRAVITY_TOOL_MAP[t];
+      if (mapped) {
+        for (const m of mapped) deniedNative.add(m);
+      } else if (t !== 'NotebookEdit') {
+        deniedNative.add(t);
+      }
+    }
+    tools = tools.filter(t => !deniedNative.has(t));
+  }
+
+  return tools;
+}
+
+function buildAntigravityAgent(agent, body) {
+  const frontmatter = {
+    name: agent.name,
+    description: agent.description,
+    subagent: true,
+    mainAgent: false,
+    model: agent.model || 'inherit',
+    tools: resolveAntigravityTools(agent),
+  };
+
+  return `${generateYamlFrontmatter(frontmatter)}\n${body.trim()}\n`;
+}
+
 function buildAgentFile(config, agent, body) {
   if (config.agentFormat === 'codex-toml') {
     return {
@@ -230,6 +302,13 @@ function buildAgentFile(config, agent, body) {
     return {
       filename: `${agent.name}.md`,
       content: buildCursorAgent(agent, body),
+    };
+  }
+
+  if (config.agentFormat === 'antigravity-md') {
+    return {
+      filename: `${agent.name}.md`,
+      content: buildAntigravityAgent(agent, body),
     };
   }
 
@@ -431,7 +510,7 @@ export function createTransformer(config) {
     }
 
     if (config.agentFormat) {
-      const agentsDir = path.join(providerDir, `${configDir}/agents`);
+      const agentsDir = path.join(providerDir, config.agentsManifestDir || configDir, 'agents');
       for (const skill of skills) {
         const scriptsPath = `${configDir}/${skillsDirName}/${skill.name}/scripts`;
         for (const agent of skill.agents || []) {

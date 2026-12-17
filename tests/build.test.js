@@ -203,6 +203,7 @@ Do not redesign the approved crop.`;
     transformers.transformCodex(skills, DIST_DIR, patterns);
     transformers.transformGitHub(skills, DIST_DIR, patterns);
     transformers.transformCursor(skills, DIST_DIR, patterns);
+    transformers.transformAntigravity(skills, DIST_DIR, patterns);
 
     const claudeAgentPath = path.join(DIST_DIR, 'claude-code/.claude/agents/asset-producer.md');
     // Codex auto-discovers agents nested inside an installed skill, so the .toml
@@ -212,11 +213,14 @@ Do not redesign the approved crop.`;
     const copilotAgentPath = path.join(DIST_DIR, 'github/.github/agents/asset-producer.agent.md');
     // Cursor discovers repo-level subagents at .cursor/agents/<name>.md.
     const cursorAgentPath = path.join(DIST_DIR, 'cursor/.cursor/agents/asset-producer.md');
+    // Antigravity discovers repo-level subagents at .agents/agents/<name>.md.
+    const antigravityAgentPath = path.join(DIST_DIR, 'antigravity/.agents/agents/asset-producer.md');
 
     expect(fs.existsSync(claudeAgentPath)).toBe(true);
     expect(fs.existsSync(codexAgentPath)).toBe(true);
     expect(fs.existsSync(copilotAgentPath)).toBe(true);
     expect(fs.existsSync(cursorAgentPath)).toBe(true);
+    expect(fs.existsSync(antigravityAgentPath)).toBe(true);
 
     const claudeAgent = fs.readFileSync(claudeAgentPath, 'utf-8');
     expect(claudeAgent).toContain('name: asset-producer');
@@ -253,6 +257,15 @@ Do not redesign the approved crop.`;
     expect(cursorAgent).not.toContain('tools:');
     expect(cursorAgent).not.toContain('effort:');
     expect(cursorAgent).not.toContain('maxTurns:');
+
+    const antigravityAgent = fs.readFileSync(antigravityAgentPath, 'utf-8');
+    expect(antigravityAgent).toContain('name: asset-producer');
+    expect(antigravityAgent).toContain('subagent: true');
+    expect(antigravityAgent).toContain('mainAgent: false');
+    expect(antigravityAgent).toContain('model: inherit');
+    expect(antigravityAgent).toContain('  - read_file');
+    expect(antigravityAgent).toContain('  - write_file');
+    expect(antigravityAgent).not.toContain('  - edit_file');
   });
 
   test('integration: subagents keep every tool unless a harness can deny some (#1328)', () => {
@@ -270,6 +283,7 @@ Do not redesign the approved crop.`;
     transformers.transformClaudeCode(skills, DIST_DIR, patterns);
     transformers.transformGrok(skills, DIST_DIR, patterns);
     transformers.transformCursor(skills, DIST_DIR, patterns);
+    transformers.transformAntigravity(skills, DIST_DIR, patterns);
 
     const read = (rel) => fs.readFileSync(path.join(DIST_DIR, rel), 'utf-8');
     const claudeReviewer = read('claude-code/.claude/agents/reviewer.md');
@@ -284,6 +298,16 @@ Do not redesign the approved crop.`;
     // Cursor enforces read-only itself; the denylist still marks the reviewer.
     expect(read('cursor/.cursor/agents/reviewer.md')).toContain('readonly: true');
     expect(read('cursor/.cursor/agents/writer.md')).not.toContain('readonly:');
+
+    // Antigravity omits write_file/edit_file on reviewers and keeps the full toolset on writers.
+    const agyReviewer = read('antigravity/.agents/agents/reviewer.md');
+    expect(agyReviewer).toContain('  - read_file');
+    expect(agyReviewer).toContain('  - run_command');
+    expect(agyReviewer).not.toContain('write_file');
+    expect(agyReviewer).not.toContain('edit_file');
+    const agyWriter = read('antigravity/.agents/agents/writer.md');
+    expect(agyWriter).toContain('  - write_file');
+    expect(agyWriter).toContain('  - edit_file');
   });
 
   test('integration: verify transformations are correct', () => {
@@ -686,6 +710,69 @@ describe('Cursor subagent generation', () => {
   });
 });
 
+describe('Antigravity subagent generation', () => {
+  const ROOT = process.cwd();
+  const AGY_TEST_DIR = path.join(ROOT, 'test-tmp-antigravity-agents');
+  const DIST = path.join(AGY_TEST_DIR, 'dist');
+  const AGENTS_DIR = path.join(DIST, 'antigravity', '.agents', 'agents');
+
+  beforeEach(() => {
+    if (fs.existsSync(AGY_TEST_DIR)) fs.rmSync(AGY_TEST_DIR, { recursive: true, force: true });
+    fs.mkdirSync(AGY_TEST_DIR, { recursive: true });
+    const { skills } = utils.readSourceFiles(ROOT);
+    transformers.transformAntigravity(skills, DIST);
+  });
+
+  afterEach(() => {
+    if (fs.existsSync(AGY_TEST_DIR)) fs.rmSync(AGY_TEST_DIR, { recursive: true, force: true });
+  });
+
+  test('emits .agents/agents/<name>.md (not .agent/agents/) for every shipped agent', () => {
+    expect(fs.existsSync(path.join(DIST, 'antigravity', '.agent', 'agents'))).toBe(false);
+    const files = fs.readdirSync(AGENTS_DIR).sort();
+    expect(files).toEqual([
+      'platypus-data-reviewer.md',
+      'platypus-documenter.md',
+      'platypus-finish-reviewer.md',
+      'platypus-security-reviewer.md',
+    ]);
+  });
+
+  test('frontmatter maps subagent/mainAgent flags and Antigravity native tools', () => {
+    for (const name of fs.readdirSync(AGENTS_DIR)) {
+      const content = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf-8');
+      const frontmatter = content.split('---')[1];
+      expect(frontmatter).toContain(`name: ${name.replace(/\.md$/, '')}`);
+      expect(frontmatter).toContain('description: ');
+      expect(frontmatter).toContain('subagent: true');
+      expect(frontmatter).toContain('mainAgent: false');
+      expect(frontmatter).toContain('model: inherit');
+      expect(frontmatter).toContain('tools:');
+      expect(frontmatter).toContain('  - read_file');
+      expect(frontmatter).toContain('  - run_command');
+      expect(frontmatter).toContain('  - manage_task');
+      expect(frontmatter).toContain('  - search_web');
+      if (name === 'platypus-documenter.md') {
+        expect(frontmatter).toContain('  - edit_file');
+        expect(frontmatter).toContain('  - write_file');
+      } else {
+        expect(frontmatter).not.toContain('edit_file');
+        expect(frontmatter).not.toContain('write_file');
+      }
+    }
+  });
+
+  test('bodies are compiled and degraded fallbacks still ship under .agent/', () => {
+    for (const name of fs.readdirSync(AGENTS_DIR)) {
+      const content = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf-8');
+      expect(content).not.toContain('{{');
+      expect(content).not.toMatch(/<!--\s*rule:/);
+    }
+    const degradedDir = path.join(DIST, 'antigravity', '.agent', 'skills', 'platypus', 'reference', 'degraded');
+    expect(fs.existsSync(path.join(degradedDir, 'finish-reviewer.md'))).toBe(true);
+  });
+});
+
 // Regression guard for the gap that shipped literal `{{scripts_path}}` inside
 // the Codex dists' nested agent .toml: three separate code paths emit an agent
 // body, and one of them skipped placeholder substitution and rule-marker
@@ -711,6 +798,7 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
     transformers.transformClaudeCode(skills, DIST);
     transformers.transformGitHub(skills, DIST);
     transformers.transformGrok(skills, DIST);
+    transformers.transformAntigravity(skills, DIST);
     const surfaces = [
       'codex/.codex/skills/platypus/agents/platypus_finish_reviewer.toml',
       'agents/.agents/skills/platypus/agents/platypus_finish_reviewer.toml',
@@ -719,6 +807,7 @@ describe('agent bodies resolve placeholders on every surface that ships them', (
       'claude-code/.claude/agents/platypus-data-reviewer.md',
       'github/.github/agents/platypus-finish-reviewer.agent.md',
       'grok/.grok/agents/platypus-finish-reviewer.md',
+      'antigravity/.agents/agents/platypus-finish-reviewer.md',
       'codex/.codex/skills/platypus/reference/degraded/finish-reviewer.md',
     ];
     for (const relPath of surfaces) {
