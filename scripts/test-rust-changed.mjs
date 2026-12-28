@@ -116,7 +116,11 @@ child.on('close', (code, signal) => {
   const status = code === 0 ? 'ok' : `FAILED (exit ${code ?? signal})`;
   console.log(`${status}: ${passed} passed, ${failed} failed in ${secs}s`);
   for (const name of failures) console.log(`  FAILED ${name}`);
-  if (code !== 0 && !failures.length) console.log(`  see the log for the error: ${logPath}`);
+  if (code !== 0 && !failures.length) {
+    console.log(`  see the log for the error: ${logPath}`);
+    const tail = output.trimEnd().split(/\r?\n/).slice(-40).join('\n');
+    if (tail) console.log(tail);
+  }
   // exitCode rather than exit(): the log stream may still be flushing.
   process.exitCode = code ?? 1;
 });

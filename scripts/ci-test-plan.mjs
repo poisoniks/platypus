@@ -7,30 +7,50 @@ const eventName = process.env.GITHUB_EVENT_NAME || '';
 const localNoChanges = !eventName && !process.env.CI_CHANGED_FILES;
 const isSchedule = eventName === 'schedule';
 const changedFiles = localNoChanges || isSchedule ? [] : getChangedFiles();
-const forceDeterministic = localNoChanges || isSchedule || eventName === 'push' || eventName === 'workflow_dispatch';
+const forceDeterministic = localNoChanges || isSchedule || eventName === 'workflow_dispatch';
 const forceOptIn = eventName === 'workflow_dispatch';
 const RUST_PATTERNS = [
   /^crates\//,
   /^Cargo\.(toml|lock)$/,
   /^rust-toolchain\.toml$/,
-  /^tests\/oracle\//,
   /^\.github\/workflows\/ci\.yml$/,
 ];
-const rustChanged = changedFiles.some((file) => RUST_PATTERNS.some((re) => re.test(file)));
+const LAUNCHER_WINDOWS_PATTERNS = [
+  /^skill\/scripts\//,
+  /^scripts\/lib\/transformers\/hooks\.js$/,
+  /^tests\/launcher-download\.test\.mjs$/,
+  /^tests\/hook-build-windows\.test\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/ci-test-plan\.mjs$/,
+];
+const CLI_SHIM_FLOOR_PATTERNS = [
+  /^cli\/bin\//,
+  /^package\.json$/,
+  /^skill\/scripts\/engine-checksums\.txt$/,
+  /^tests\/cli-shim\.test\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/ci-test-plan\.mjs$/,
+];
+const matchesAny = (files, patterns) => files.some((file) => patterns.some((re) => re.test(file)));
+const rustChanged = matchesAny(changedFiles, RUST_PATTERNS);
+const launcherWindowsChanged = matchesAny(changedFiles, LAUNCHER_WINDOWS_PATTERNS);
+const cliShimFloorChanged = matchesAny(changedFiles, CLI_SHIM_FLOOR_PATTERNS);
 
 const plan = isSchedule
   ? {
     core: true,
     oracle: true,
     rust: true,
-    cli_remote_e2e: false,
+    launcher_windows: true,
+    cli_shim_floor: true,
     skill_behavior: false,
   }
   : {
     core: true,
     oracle: forceDeterministic || matchesSuiteTriggers('oracle', changedFiles),
     rust: forceDeterministic || rustChanged,
-    cli_remote_e2e: forceOptIn,
+    launcher_windows: forceDeterministic || launcherWindowsChanged,
+    cli_shim_floor: forceDeterministic || cliShimFloorChanged,
     skill_behavior: forceOptIn || matchesSuiteTriggers('skill-behavior', changedFiles),
   };
 
@@ -94,7 +114,8 @@ function printSummary(outputs, files) {
   console.log(`Deterministic suites: ${deterministic} rust=${outputs.rust}`);
   console.log(
     [
-      `cli_remote_e2e=${outputs.cli_remote_e2e}`,
+      `launcher_windows=${outputs.launcher_windows}`,
+      `cli_shim_floor=${outputs.cli_shim_floor}`,
       `skill_behavior=${outputs.skill_behavior}`,
     ].join(' '),
   );
