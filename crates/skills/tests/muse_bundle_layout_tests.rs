@@ -9,7 +9,11 @@
 use std::collections::HashMap;
 
 use platypus_common::jsp;
+#[cfg(unix)]
+use platypus_common::Io;
 use platypus_skills::bundle::{copy_provider_skills, is_up_to_date, refresh_provider_skills};
+#[cfg(unix)]
+use platypus_skills::bundle::link_provider_skills;
 use platypus_skills::providers::{is_user_only_provider, skills_dir_name, Scope, Sys};
 
 fn temp_root(name: &str) -> String {
