@@ -2,7 +2,7 @@
 name: platypus
 description: "Use when the user wants to design, review, audit, harden, optimize, simplify, or document backend systems, APIs, databases, and distributed workflows: REST/GraphQL/gRPC/webhook contracts, schemas and zero-downtime migrations, authz and tenant isolation, sagas/outbox/queues, observability (logs, traces, SLOs, health probes), resilience, and architectural docs (SYSTEM.md, ARCHITECTURE.md)."
 metadata:
-  version: 0.1.0
+  version: 0.1.1
 ---
 
 This skill gives you the tools and standards to build backend systems that are sound under real load, failure, and change. Work with production-grade code, explicit domain boundaries, and verifiable invariants.

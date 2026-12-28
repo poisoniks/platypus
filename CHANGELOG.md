@@ -3,6 +3,17 @@
 Release notes for Platypus skill (`## vX.Y.Z`), CLI (`## CLI vX.Y.Z`), and engine releases.
 Add release entries here when cutting a release PR (see `AGENTS.md`).
 
+## v0.1.1
+
+- **Native Google Antigravity subagent emission.** Adds native subagent generation for Google Antigravity in the skill build pipeline and updates harness documentation.
+- **Executable launcher permissions.** Restores `0755` executable mode on the Unix `platypus` launcher scripts across generated provider outputs.
+
+## CLI v0.1.1
+
+- **Google Antigravity subagent install support.** Installs native Antigravity subagent definitions via the CLI engine bundle layout.
+- **Cross-platform npm packaging.** Replaces shell-specific `prepack`/`postpack` commands with portable Node.js scripts and fixes Windows npm invocation in `publish-platform-packages.mjs`.
+- **CI and test reliability fixes.** Fixes `non_utf8_env` and Unix-only Rust test guards and improves PR CI gating.
+
 ## v0.1.0
 
 - **Initial Platypus backend skill release.** Consolidates 15 backend engineering commands (`/platypus init`, `document`, `shape`, `extract`, `critique`, `audit`, `contract`, `schema`, `orchestrate`, `observe`, `harden`, `optimize`, `distill`, `clarify`, `polish`) plus `doctor`, `foundations`, `hooks`, and `pin`.

@@ -1,6 +1,6 @@
 {
   "name": "@poisoniks/platypus",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Platypus Contributors",
   "description": "Backend architecture, API, data, and systems engineering fluency for AI harnesses: skills, CLI and static detector",
   "keywords": [
@@ -72,9 +72,9 @@
     "check:engine-release": "node scripts/check-engine-release.mjs"
   },
   "optionalDependencies": {
-    "@poisoniks/platypus-cli-linux-x64": "0.1.0",
-    "@poisoniks/platypus-cli-linux-arm64": "0.1.0",
-    "@poisoniks/platypus-cli-windows-x64": "0.1.0"
+    "@poisoniks/platypus-cli-linux-x64": "0.1.1",
+    "@poisoniks/platypus-cli-linux-arm64": "0.1.1",
+    "@poisoniks/platypus-cli-windows-x64": "0.1.1"
   },
   "devDependencies": {
     "@ai-sdk/anthropic": "^4.0.7",

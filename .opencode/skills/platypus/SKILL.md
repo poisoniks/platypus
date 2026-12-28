@@ -1,7 +1,7 @@
 ---
 name: platypus
 description: "Use when the user wants to design, review, audit, harden, optimize, simplify, or document backend systems, APIs, databases, and distributed workflows: REST/GraphQL/gRPC/webhook contracts, schemas and zero-downtime migrations, authz and tenant isolation, sagas/outbox/queues, observability (logs, traces, SLOs, health probes), resilience, and architectural docs (SYSTEM.md, ARCHITECTURE.md)."
-version: 0.1.0
+version: 0.1.1
 user-invocable: true
 argument-hint: "[init|document|shape|extract · critique|audit · contract|schema|orchestrate|observe · harden|optimize|distill|clarify|polish] [target]"
 license: Apache 2.0
