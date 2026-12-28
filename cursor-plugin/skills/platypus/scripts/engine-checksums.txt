@@ -2,6 +2,6 @@
 # The launchers, the npm shim, `platypus install` and scripts/fetch-engine.mjs verify
 # every engine download against this file. Written by
 # `node scripts/check-engine-release.mjs --record` after each engine release.
-0.1.0 platypus-linux-x64 26ca01ae27498e84dddd14a0743b32a88876c151f19a0c27579825f28ee12fe9
-0.1.0 platypus-linux-arm64 0f4f17bc5017f4ebda5174403fb688903cbd20b9705148585e9cf517355dd8e6
-0.1.0 platypus-windows-x64.exe cc16bb2c7877b7c63ff5833d651aeeae41f6fa10a3efa069bc32a75970b9761d
+0.1.1 platypus-linux-x64 6d3fb8de88fca0298e3128c0685c5a25080ea8cb5aa3f43eb8842d9ab71e86e6
+0.1.1 platypus-linux-arm64 ba2a5ee6841c4f5b579532a832d93e3cc0a1fc32657d082e3a9d7a8d6bcd707f
+0.1.1 platypus-windows-x64.exe 69d9ce7cb874bfbabcd34c6ab2ce8938b67eb1a4c0c9b99af2e6a8475d19fa11
