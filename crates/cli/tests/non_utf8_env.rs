@@ -29,10 +29,10 @@ fn detect_ignores_non_utf8_environment_values() {
     let dir = std::env::temp_dir().join(format!("platypus-non-utf8-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let fixture = dir.join("sample.css");
-    std::fs::write(&fixture, "body { color: #111; }\n").unwrap();
+    let fixture = dir.join("sample.ts");
+    std::fs::write(&fixture, "export const ok = true;\n").unwrap();
     let output = command_with_non_utf8_env()
-        .args(["detect", "--json", "--scope", "layout"])
+        .args(["detect", "--json", "--scope", "security"])
         .arg(&fixture)
         .output()
         .expect("run detect");
