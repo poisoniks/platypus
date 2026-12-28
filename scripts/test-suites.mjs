@@ -3,7 +3,6 @@ import path from 'node:path';
 
 export const DEFAULT_SUITES = ['core', 'oracle', 'plugin-e2e'];
 export const OPT_IN_SUITES = [
-  'cli-remote-e2e',
   'skill-behavior',
   'skill-activation',
 ];
@@ -90,7 +89,6 @@ export const SUITES = {
       /^tests\/oracle\//,
       /^tests\/fixtures\//,
       /^tests\/lib\/engine-bin\.mjs$/,
-      /^skill\/(reference\/|scripts\/)/,
     ],
     commands: [
       {
@@ -99,12 +97,6 @@ export const SUITES = {
         files: ['tests/oracle.test.mjs', 'tests/oracle/invocation.test.mjs'],
       },
     ],
-  },
-  'cli-remote-e2e': {
-    description: 'Remote CLI install/update smoke (moved to the engine repo; no tests here).',
-    optIn: true,
-    triggers: [...COMMON_INFRA_PATTERNS],
-    commands: [],
   },
   'plugin-e2e': {
     description: 'Install the committed ./plugin subtree into a real (sandboxed) Claude Code and assert skills, agents, and hooks all load. Skips when the claude CLI is not on PATH.',
@@ -129,7 +121,6 @@ export const SUITES = {
     description: 'LLM-backed protocol checkpoints, not full builds.',
     optIn: true,
     triggers: [
-      ...COMMON_INFRA_PATTERNS,
       /^skill\/SKILL\.src\.md$/,
       /^skill\/reference\//,
       /^ENGINE_VERSION$/,

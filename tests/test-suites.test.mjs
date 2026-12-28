@@ -15,7 +15,6 @@ describe('test suite registry', () => {
   it('keeps protocol checkpoints opt-in', () => {
     assert.deepEqual(suiteFiles(['skill-behavior']), ['tests/skill-behavior/scenarios.test.mjs']);
     assert.ok(OPT_IN_SUITES.includes('skill-behavior'));
-    assert.ok(OPT_IN_SUITES.includes('cli-remote-e2e'));
     assert.equal(DEFAULT_SUITES.includes('skill-behavior'), false);
   });
   it('assigns every test file to a default or opt-in suite', () => {

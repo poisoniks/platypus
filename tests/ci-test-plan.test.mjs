@@ -26,11 +26,12 @@ describe('ci-test-plan', () => {
     assert.equal(outputs.core, 'true');
     assert.equal(outputs.oracle, 'false');
     assert.equal(outputs.rust, 'false');
-    assert.equal(outputs.cli_remote_e2e, 'false');
+    assert.equal(outputs.launcher_windows, 'false');
+    assert.equal(outputs.cli_shim_floor, 'false');
     assert.equal(outputs.skill_behavior, 'false');
   });
 
-  it('routes engine and oracle changes to rust and oracle suites', () => {
+  it('routes engine and oracle changes to rust and oracle suites independently', () => {
     const rustOutputs = runPlan({
       GITHUB_EVENT_NAME: 'pull_request',
       CI_CHANGED_FILES: 'crates/cli/src/main.rs',
@@ -38,6 +39,7 @@ describe('ci-test-plan', () => {
 
     assert.equal(rustOutputs.core, 'true');
     assert.equal(rustOutputs.rust, 'true');
+    assert.equal(rustOutputs.oracle, 'false');
 
     const oracleOutputs = runPlan({
       GITHUB_EVENT_NAME: 'pull_request',
@@ -45,6 +47,23 @@ describe('ci-test-plan', () => {
     });
 
     assert.equal(oracleOutputs.oracle, 'true');
+    assert.equal(oracleOutputs.rust, 'false');
+  });
+
+  it('routes launcher and cli shim changes to their gated jobs', () => {
+    const launcherOutputs = runPlan({
+      GITHUB_EVENT_NAME: 'pull_request',
+      CI_CHANGED_FILES: 'skill/scripts/platypus.cmd',
+    });
+    assert.equal(launcherOutputs.launcher_windows, 'true');
+    assert.equal(launcherOutputs.cli_shim_floor, 'false');
+
+    const shimOutputs = runPlan({
+      GITHUB_EVENT_NAME: 'pull_request',
+      CI_CHANGED_FILES: 'cli/bin/cli.js',
+    });
+    assert.equal(shimOutputs.cli_shim_floor, 'true');
+    assert.equal(shimOutputs.launcher_windows, 'false');
   });
 
   it('routes skill setup changes to the skill behavior lane', () => {
@@ -57,35 +76,39 @@ describe('ci-test-plan', () => {
     assert.equal(outputs.rust, 'false');
   });
 
-  it('forces deterministic suites on push without forcing opt-in E2E suites', () => {
+  it('uses changed-file gating on push without forcing opt-in E2E suites', () => {
     const outputs = runPlan({
       GITHUB_EVENT_NAME: 'push',
       CI_CHANGED_FILES: 'README.md',
     });
 
     assert.equal(outputs.core, 'true');
-    assert.equal(outputs.oracle, 'true');
-    assert.equal(outputs.rust, 'true');
-    assert.equal(outputs.cli_remote_e2e, 'false');
+    assert.equal(outputs.oracle, 'false');
+    assert.equal(outputs.rust, 'false');
+    assert.equal(outputs.launcher_windows, 'false');
+    assert.equal(outputs.cli_shim_floor, 'false');
     assert.equal(outputs.skill_behavior, 'false');
   });
 
-  it('enables remote smoke suites on manual dispatch', () => {
+  it('enables suites on manual dispatch', () => {
     const outputs = runPlan({
       GITHUB_EVENT_NAME: 'workflow_dispatch',
       CI_CHANGED_FILES: 'README.md',
     });
 
-    assert.equal(outputs.cli_remote_e2e, 'true');
     assert.equal(outputs.skill_behavior, 'true');
     assert.equal(outputs.oracle, 'true');
     assert.equal(outputs.rust, 'true');
+    assert.equal(outputs.launcher_windows, 'true');
+    assert.equal(outputs.cli_shim_floor, 'true');
   });
 
   it('exposes planned suite outputs to workflow jobs', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf-8');
 
     assert.match(workflow, /oracle:\s*\$\{\{\s*steps\.plan\.outputs\.oracle\s*\}\}/);
+    assert.match(workflow, /launcher_windows:\s*\$\{\{\s*steps\.plan\.outputs\.launcher_windows\s*\}\}/);
+    assert.match(workflow, /cli_shim_floor:\s*\$\{\{\s*steps\.plan\.outputs\.cli_shim_floor\s*\}\}/);
     assert.match(workflow, /skill_behavior:\s*\$\{\{\s*steps\.plan\.outputs\.skill_behavior\s*\}\}/);
     assert.match(workflow, /\n  oracle:/);
     assert.match(workflow, /\n  skill-behavior:/);
@@ -96,7 +119,8 @@ describe('ci-test-plan', () => {
     assert.equal(outputs.core, 'true');
     assert.equal(outputs.oracle, 'true');
     assert.equal(outputs.rust, 'true');
-    assert.equal(outputs.cli_remote_e2e, 'false');
+    assert.equal(outputs.launcher_windows, 'true');
+    assert.equal(outputs.cli_shim_floor, 'true');
     assert.equal(outputs.skill_behavior, 'false');
   });
 
