@@ -1,7 +1,7 @@
 {
   "name": "platypus",
   "description": "Backend engineering fluency for AI harnesses. 1 skill with 15 commands (/platypus polish, /platypus audit, /platypus critique, etc.) and curated anti-pattern detection.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Platypus Contributors"
   },
