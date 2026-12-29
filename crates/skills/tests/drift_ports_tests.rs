@@ -1231,6 +1231,33 @@ fn user_scope_update_honors_the_projects_declined_hook_consent() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// `update --user` also honors hook consent recorded at home
+/// (`~/.platypus/config.local.json`) when the current folder has none.
+#[test]
+fn user_scope_update_honors_home_declined_hook_consent() {
+    let root = temp_root("cursor-home-declined");
+    let project = format!("{root}/project");
+    let home = format!("{root}/home");
+    let tmpdir = format!("{root}/tmp");
+    for dir in [&project, &home, &tmpdir] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    write(
+        &format!("{home}/.cursor/skills/platypus/SKILL.md"),
+        "---\nname: platypus\nversion: 1.0.0\n---\n",
+    );
+    platypus_skills::hook_manifest::set_hook_consent(&home, "declined").unwrap();
+    let bundle = create_fake_universal_bundle(&project, &[".cursor"]);
+    let env = base_env(&home, &tmpdir, &bundle);
+
+    let r = run_cli(&["update", "-y", "--user"], &project, &env);
+    assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
+
+    assert!(!std::path::Path::new(&format!("{project}/.platypus")).exists());
+    assert!(!std::path::Path::new(&format!("{home}/.cursor/hooks.json")).exists());
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// A fresh hook from `update --user` lands where `install --user` puts it:
 /// `~/.cursor/hooks.json`, naming the home launcher, never the project (#1190).
 #[test]

@@ -108,7 +108,7 @@ pub fn gemini_windows_launcher_hook_command(launcher: &str, verb: &str) -> Strin
     format!("if (Test-Path -LiteralPath {q}) {{ & {q} {verb} }}")
 }
 
-/// The launcher-era markers `context` and `doctor` treat as the design hook
+/// The launcher-era markers `context` and `doctor` treat as the architecture hook
 /// proper (the per-edit hook and Cursor's before-edit gate). Legacy siblings
 /// like `hook-probe` are admin-only and do not count as an installed hook.
 static LAUNCHER_DESIGN_HOOK: Lazy<Regex> = Lazy::new(|| {
@@ -121,7 +121,7 @@ pub fn is_design_hook_command(command: &str) -> bool {
     LAUNCHER_DESIGN_HOOK.is_match(&normalize_hook_separators(command))
 }
 
-/// True when `command` runs the design hook (`hook` / `hook-before-edit`) in
+/// True when `command` runs the architecture hook (`hook` / `hook-before-edit`) in
 /// the launcher spelling only. `context`'s automatic-hook scan uses this, not
 /// `is_design_hook_command`: a manifest that still names only the JS-era
 /// `.mjs` path is a stale pre-launcher install whose script no longer exists,
@@ -161,7 +161,7 @@ pub fn hook_program_token(command: &str) -> Option<String> {
     BARE.captures(&command).map(|m| m[1].to_string())
 }
 
-/// Cursor's design hook runs after the edit lands, like every other harness:
+/// Cursor's architecture hook runs after the edit lands, like every other harness:
 /// `postToolUse` filtered to Cursor's file-write tool. Cursor tests `matcher`
 /// as an unanchored regex against `tool_name`, and every agent file edit
 /// (whole-file write or search-replace) reports `tool_name: "Write"` with
