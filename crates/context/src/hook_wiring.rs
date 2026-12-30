@@ -168,7 +168,7 @@ fn agents_manifest() -> Value {
     )])
 }
 
-/// Cursor runs the post-edit design hook like the other harnesses (the
+/// Cursor runs the post-edit architecture hook like the other harnesses (the
 /// before-edit gate is retired). `merge_hook_manifests` strips Platypus
 /// entries from every event, so `on` also drops a leftover `preToolUse`
 /// gate entry while writing this one.

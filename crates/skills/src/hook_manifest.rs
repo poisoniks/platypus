@@ -116,6 +116,12 @@ fn home_provider_id(provider: &str) -> Option<&'static str> {
     }
 }
 
+/// True when a user-scope install writes the provider's hook under the user's
+/// home directory rather than into the current project.
+pub fn provider_uses_home_hook(provider: &str) -> bool {
+    matches!(provider, ".claude" | ".agent" | ".hermes") || home_provider_id(provider).is_some()
+}
+
 /// JS: expectedHookDests(root, providers)
 pub fn expected_hook_dests(root: &str, providers: &[&str]) -> Vec<String> {
     providers
@@ -1104,7 +1110,7 @@ pub fn repair_stale_hook_manifests(sys: &Sys, root: &str, providers: &[&'static 
 }
 
 /// JS: HOOK_EXPLAINER
-pub const HOOK_EXPLAINER: &str = "\nPlatypus can install a design hook for this project. It checks UI files\nafter your agent edits them and feeds the findings back to the agent, so\ndesign slop gets caught as you build. Change it later with\n/platypus hooks on|off.\n";
+pub const HOOK_EXPLAINER: &str = "\nPlatypus can install an architecture hook. It checks backend files after your\nagent edits them and feeds the findings back to the agent, so issues get\ncaught as you build. Change it later with /platypus hooks on|off.\n";
 
 /// JS: platypus-config.mjs#setHookConsent(root, value)
 pub fn set_hook_consent(root: &str, value: &str) -> Result<String, String> {

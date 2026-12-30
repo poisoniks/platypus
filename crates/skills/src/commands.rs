@@ -518,14 +518,16 @@ fn decide_hook_install(sys: &Sys, prompt: &mut Prompt, io: &mut Io, root: &str, 
     if targets.is_empty() {
         return Ok(false);
     }
-    match hook_manifest::get_hook_consent(root).as_deref() {
+    let consent = hook_manifest::get_hook_consent(root)
+        .or_else(|| if user_scope && root != sys.home { hook_manifest::get_hook_consent(&sys.home) } else { None });
+    match consent.as_deref() {
         Some("declined") => return Ok(false),
         Some("accepted") => return Ok(true),
         _ => {}
     }
     let installed = |p: &&'static str| {
         if user_scope {
-            let manifest_root = if *p == ".claude" { sys.home.as_str() } else { root };
+            let manifest_root = if matches!(*p, ".claude" | ".agent") { sys.home.as_str() } else { root };
             hook_installed_for_provider_at_scope(sys, manifest_root, p, true)
         } else {
             hook_installed_for_provider(sys, root, p)
@@ -538,9 +540,14 @@ fn decide_hook_install(sys: &Sys, prompt: &mut Prompt, io: &mut Io, root: &str, 
         return Ok(true);
     }
     io.out(HOOK_EXPLAINER);
-    let ans = prompt.ask(io, "Install the design hook? (Y/n) ")?;
+    let ans = prompt.ask(io, "Install the architecture hook? (Y/n) ")?;
     let accepted = !(ans == "n" || ans == "no");
-    hook_manifest::set_hook_consent(root, if accepted { "accepted" } else { "declined" }).map_err(Flow::Throw)?;
+    let consent_root = if user_scope && targets.iter().all(|p| hook_manifest::provider_uses_home_hook(p)) {
+        sys.home.as_str()
+    } else {
+        root
+    };
+    hook_manifest::set_hook_consent(consent_root, if accepted { "accepted" } else { "declined" }).map_err(Flow::Throw)?;
     Ok(accepted)
 }
 
@@ -1192,7 +1199,7 @@ fn update(flags: &[String], io: &mut Io) -> R<()> {
     let outcome: R<()> = (|| {
         let migrated = sys.migrate_unprefix_platypus(&root, scope, &providers);
         if migrated > 0 {
-            out(io, "Migrated a prefixed install back to /platypus (the i- prefix is no longer used).");
+            out(io, "Migrated a prefixed install back to /platypus.");
         }
         let refreshed = bundle::refresh_provider_skills(&sys, &tmp_dir, &root, &copy_providers, scope).map_err(Flow::Throw)?;
         let agents = bundle::copy_provider_agents(&sys, &tmp_dir, &root, &copy_providers, agent_scope).map_err(Flow::Throw)?;
@@ -1444,5 +1451,67 @@ mod global_copy_tests {
         assert_eq!(global_copy_line(true, ".claude", v("4.9.1"), v("4.9.1")), None);
         assert_eq!(global_copy_line(false, ".claude", v("4.8.0"), v("4.9.1")), None);
         assert_eq!(global_copy_line(true, ".claude", None, v("4.9.1")), None);
+    }
+}
+
+#[cfg(test)]
+mod hook_consent_tests {
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    use platypus_common::Io;
+
+    use super::{decide_hook_install, hook_manifest, Prompt, Sys};
+
+    #[test]
+    fn provider_uses_home_hook_matches_global_hook_destinations() {
+        for p in [".claude", ".agent", ".agents", ".cursor", ".grok", ".hermes"] {
+            assert!(hook_manifest::provider_uses_home_hook(p), "expected home hook for {p}");
+        }
+        for p in [".github", ".gemini"] {
+            assert!(!hook_manifest::provider_uses_home_hook(p), "expected project hook for {p}");
+        }
+    }
+
+    #[test]
+    fn hook_explainer_drops_impeccable_ui_copy() {
+        let lower = hook_manifest::HOOK_EXPLAINER.to_lowercase();
+        assert!(!lower.contains("design hook"), "{lower}");
+        assert!(!lower.contains("design slop"), "{lower}");
+        assert!(!lower.contains("ui files"), "{lower}");
+        assert!(lower.contains("architecture hook"), "{lower}");
+    }
+
+    #[test]
+    fn decide_hook_install_honors_home_consent_and_project_override() {
+        let base = std::env::temp_dir().join(format!("platypus-hook-consent-{}", std::process::id()));
+        let home = base.join("home");
+        let project = base.join("project");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let home_s = home.to_string_lossy().to_string();
+        let project_s = project.to_string_lossy().to_string();
+
+        let mut env = HashMap::new();
+        env.insert("HOME".to_string(), home_s.clone());
+        env.insert("USERPROFILE".to_string(), home_s.clone());
+        let sys = Sys::new(env.clone(), project_s.clone());
+
+        // Declined at home is honored in user scope when project has no consent.
+        hook_manifest::set_hook_consent(&home_s, "declined").unwrap();
+        let (mut io, _) = Io::captured("", project.clone(), env.clone());
+        let mut prompt = Prompt::new(&io);
+        let want = decide_hook_install(&sys, &mut prompt, &mut io, &project_s, &[".agent"], true, true).unwrap();
+        assert!(!want);
+        assert!(!Path::new(&format!("{project_s}/.platypus")).exists());
+
+        // Project-level override wins over home consent.
+        hook_manifest::set_hook_consent(&project_s, "accepted").unwrap();
+        let (mut io, _) = Io::captured("", project.clone(), env.clone());
+        let mut prompt = Prompt::new(&io);
+        let want = decide_hook_install(&sys, &mut prompt, &mut io, &project_s, &[".agent"], true, true).unwrap();
+        assert!(want);
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }
